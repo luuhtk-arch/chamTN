@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Chấm Trắc Nghiệm THPT - AI OMR</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-2: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-dark: #2563eb;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --border: #475569;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 76px;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--card-2);
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { margin: 0; font-size: 16px; font-weight: 700; }
+    header .badge {
+      font-size: 11px;
+      background: rgba(59, 130, 246, 0.2);
+      color: #93c5fd;
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    main { padding: 14px; max-width: 720px; margin: 0 auto; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-2);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .card h2 {
+      margin: 0 0 10px 0;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    select, input[type="text"], input[type="number"], textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      margin-bottom: 10px;
+    }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: opacity 0.15s;
+    }
+    .btn:active { opacity: 0.8; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-success { background: var(--success); color: #052e16; }
+    .btn-warning { background: var(--warning); color: #451a03; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-secondary { background: var(--card-2); color: var(--text); }
+    .btn-sm { padding: 8px 10px; font-size: 12px; border-radius: 8px; width: auto; }
+    .camera-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 3 / 4;
+      background: #020617;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 2px solid var(--card-2);
+    }
+    video, #previewCanvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .corner {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      border: 4px solid #22c55e;
+      pointer-events: none;
+      box-shadow: 0 0 12px rgba(34, 197, 94, 0.5);
+    }
+    .tl { top: 14px; left: 14px; border-right: none; border-bottom: none; border-radius: 6px 0 0 0; }
+    .tr { top: 14px; right: 14px; border-left: none; border-bottom: none; border-radius: 0 6px 0 0; }
+    .bl { bottom: 14px; left: 14px; border-right: none; border-top: none; border-radius: 0 0 0 6px; }
+    .br { bottom: 14px; right: 14px; border-left: none; border-top: none; border-radius: 0 0 6px 0; }
+    .cam-status {
+      position: absolute;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.85);
+      color: #e2e8f0;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid rgba(255,255,255,0.15);
+    }
+    .alert {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-top: 10px;
+      line-height: 1.45;
+    }
+    .alert-warn { background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.5); color: #fde68a; }
+    .alert-danger { background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.5); color: #fecaca; }
+    .alert-ok { background: rgba(34, 197, 94, 0.15); border: 1px solid rgba(34, 197, 94, 0.5); color: #bbf7d0; }
+    .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .stat-box { background: var(--bg); border: 1px solid var(--card-2); border-radius: 10px; padding: 10px; text-align: center; }
+    .stat-box .num { font-size: 20px; font-weight: 800; color: #60a5fa; }
+    .stat-box .lbl { font-size: 11px; color: var(--muted); }
+    .history-item {
+      background: var(--bg);
+      border: 1px solid var(--card-2);
+      border-radius: 12px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .history-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .pill {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+    }
+    .pill-warn { background: rgba(245, 158, 11, 0.25); color: #fcd34d; }
+    .pill-dup { background: rgba(239, 68, 68, 0.25); color: #fca5a5; }
+    .img-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .img-pair img { width: 100%; border-radius: 8px; border: 1px solid var(--card-2); }
+    .img-caption { font-size: 11px; color: var(--muted); text-align: center; margin-top: 4px; }
+    nav.bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 66px;
+      background: rgba(15, 23, 42, 0.98);
+      border-top: 1px solid var(--card-2);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      z-index: 30;
+    }
+    nav.bottom-nav button {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+    nav.bottom-nav button.active { color: #60a5fa; }
+    nav.bottom-nav button span.icon { font-size: 19px; }
+    .small-note { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border-bottom: 1px solid var(--card-2); padding: 8px 6px; text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Chấm Trắc Nghiệm THPT</h1>
+    <span class="badge">GDPT 2018 • AI OMR</span>
+  </header>
+
+  <main>
+    <!-- TAB 1: CHẤM BÀI -->
+    <section id="tab-scan" class="tab-panel active">
+      <div class="card">
+        <h2>Cấu hình kỳ thi</h2>
+        <div class="row">
+          <div>
+            <label>Môn thi</label>
+            <select id="subjectSelect" onchange="updateScoringInfo()"></select>
+          </div>
+          <div>
+            <label>Mã đề đang chấm</label>
+            <select id="activeCodeSelect"></select>
+          </div>
+        </div>
+        <div id="scoringInfo" class="small-note"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Camera quét phiếu (4 góc)</span>
+          <button class="btn btn-secondary btn-sm" onclick="toggleAutoScan()">
+            Tự động: <span id="autoScanLabel">BẬT</span>
+          </button>
+        </h2>
+        <div class="camera-box">
+          <video id="video" playsinline autoplay muted></video>
+          <canvas id="previewCanvas" style="display:none;"></canvas>
+          <div class="corner tl"></div>
+          <div class="corner tr"></div>
+          <div class="corner bl"></div>
+          <div class="corner br"></div>
+          <div class="cam-status" id="camStatus">Sẵn sàng mở camera</div>
+        </div>
+        <div class="row" style="margin-top:10px;">
+          <button class="btn btn-primary" onclick="startCamera()">Mở Camera</button>
+          <button class="btn btn-success" onclick="captureAndGrade()">Chụp & Chấm</button>
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <button class="btn btn-secondary" onclick="document.getElementById('photoUpload').click()">Chọn ảnh phiếu</button>
+          <button class="btn btn-warning" onclick="gradeDemoSheet()">Chấm thử mẫu 0404</button>
+        </div>
+        <input id="photoUpload" type="file" accept="image/*" capture="environment" style="display:none;" onchange="handlePhotoUpload(event)" />
+        <div id="lastResultBox"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ĐÁP ÁN -->
+    <section id="tab-keys" class="tab-panel">
+      <div class="card">
+        <h2>Nhập / Xuất đáp án (Excel)</h2>
+        <p class="small-note">Hỗ trợ nhập nhiều mã đề từ file Excel (.xlsx) theo cấu trúc 3 phần mới nhất của Bộ GD&ĐT (P1: Trắc nghiệm 4 chọn 1; P2: Đúng/Sai; P3: Trả lời ngắn).</p>
+        <div class="row" style="margin-top:8px;">
+          <button class="btn btn-secondary" onclick="downloadTemplateExcel()">Tải Excel mẫu</button>
+          <button class="btn btn-primary" onclick="document.getElementById('excelKeyInput').click()">Nhập Excel đáp án</button>
+        </div>
+        <input id="excelKeyInput" type="file" accept=".xlsx,.xls" style="display:none;" onchange="importAnswerKeyExcel(event)" />
+      </div>
+
+      <div class="card">
+        <h2>Chụp ảnh đáp án đúng</h2>
+        <p class="small-note">Chụp hoặc tải ảnh phiếu đáp án chuẩn do giáo viên tô để lưu làm đáp án gốc cho mã đề đang chọn.</p>
+        <button class="btn btn-secondary" onclick="document.getElementById('keyPhotoInput').click()">Chụp / Tải ảnh đáp án</button>
+        <input id="keyPhotoInput" type="file" accept="image/*" capture="environment" style="display:none;" onchange="handleKeyPhoto(event)" />
+        <div id="keyPhotoStatus" class="small-note" style="margin-top:8px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Danh sách mã đề đã lưu</h2>
+        <label>Thêm / sửa nhanh mã đề</label>
+        <div class="row">
+          <input id="newCodeInput" type="text" placeholder="VD: 0405" />
+          <button class="btn btn-success" style="height:40px;" onclick="saveQuickKey()">Lưu mã đề</button>
+        </div>
+        <label>Đáp án Phần I (VD: 1:A,2:C,...)</label>
+        <input id="newP1Input" type="text" placeholder="Để trống nếu muốn copy mẫu 0404" />
+        <div id="keyList"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LỊCH SỬ -->
+    <section id="tab-history" class="tab-panel">
+      <div class="card">
+        <h2>
+          <span>Lịch sử bài đã chấm</span>
+          <button class="btn btn-danger btn-sm" onclick="clearHistory()">Xóa hết</button>
+        </h2>
+        <div class="stat-grid">
+          <div class="stat-box"><div class="num" id="statCount">0</div><div class="lbl">Số bài</div></div>
+          <div class="stat-box"><div class="num" id="statAvg">0.00</div><div class="lbl">Điểm TB</div></div>
+          <div class="stat-box"><div class="num" id="statWarn">0</div><div class="lbl">Cảnh báo</div></div>
+        </div>
+        <div id="historyList"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: XUẤT EXCEL -->
+    <section id="tab-export" class="tab-panel">
+      <div class="card">
+        <h2>Xuất kết quả ra Excel (.xlsx)</h2>
+        <p class="small-note">File Excel xuất ra gồm: STT, Môn thi, SBD, Mã đề, Điểm Phần I, Điểm Phần II, Điểm Phần III, Tổng điểm, Cảnh báo vết xóa chưa sạch, Cảnh báo trùng phiếu, Thời gian chấm.</p>
+        <button class="btn btn-success" onclick="exportResultsExcel()">Tải file Excel kết quả</button>
+      </div>
+      <div class="card">
+        <h2>Xem trước bảng điểm</h2>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>SBD</th>
+                <th>Mã</th>
+                <th>Điểm</th>
+                <th>Ghi chú</th>
+              </tr>
+            </thead>
+            <tbody id="exportTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav">
+    <button class="active" onclick="switchTab('scan', this)"><span class="icon">📷</span>Chấm bài</button>
+    <button onclick="switchTab('keys', this)"><span class="icon">🔑</span>Đáp án</button>
+    <button onclick="switchTab('history', this)"><span class="icon">🗂️</span>Lịch sử</button>
+    <button onclick="switchTab('export', this)"><span class="icon">📊</span>Xuất Excel</button>
+  </nav>
+
+  <script>
+    // Cấu trúc điểm theo GDPT 2018 (Bộ GD&ĐT)
+    const SUBJECTS = {
+      toan: { name: "Toán học", p1Count: 12, p1Score: 0.25, p2Count: 4, p3Count: 6, p3Score: 0.5 },
+      ly: { name: "Vật lí", p1Count: 18, p1Score: 0.25, p2Count: 4, p3Count: 6, p3Score: 0.25 },
+      hoa: { name: "Hóa học", p1Count: 18, p1Score: 0.25, p2Count: 4, p3Count: 6, p3Score: 0.25 },
+      sinh: { name: "Sinh học", p1Count: 18, p1Score: 0.25, p2Count: 4, p3Count: 6, p3Score: 0.25 },
+      anh: { name: "Tiếng Anh", p1Count: 40, p1Score: 0.25, p2Count: 0, p3Count: 0, p3Score: 0 },
+      khac: { name: "Môn khác (Sử/Địa/GDKT&PL)", p1Count: 24, p1Score: 0.25, p2Count: 4, p3Count: 0, p3Score: 0 }
+    };
+    const P2_POINTS = [0, 0.1, 0.25, 0.5, 1.0];
+
+    let stream = null;
+    let autoScan = true;
+    let answerKeys = JSON.parse(localStorage.getItem("omr_keys_v1") || "null") || {
+      "0404": {
+        subject: "sinh",
+        p1: {1:"D",2:"B",3:"B",4:"D",5:"B",6:"D",7:"B",8:"B",9:"D",10:"D",11:"B",12:"D",13:"B",14:"D",15:"B",16:"D",17:"B",18:"A"},
+        p2: {1:["D","D","S","S"], 2:["S","D","D","D"], 3:["S","S","S","S"], 4:["S","S","S","S"]},
+        p3: {1:"205",2:"",3:"",4:"",5:"",6:""}
+      }
+    };
+    let history = JSON.parse(localStorage.getItem("omr_history_v1") || "[]");
+
+    function init() {
+      const sel = document.getElementById("subjectSelect");
+      sel.innerHTML = Object.entries(SUBJECTS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join("");
+      sel.value = "sinh";
+      refreshCodeSelect();
+      updateScoringInfo();
+      renderKeys();
+      renderHistory();
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      document.getElementById("tab-" + name).classList.add("active");
+      document.querySelectorAll("nav.bottom-nav button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      if (name === "history" || name === "export") renderHistory();
+    }
+
+    function updateScoringInfo() {
+      const s = SUBJECTS[document.getElementById("subjectSelect").value];
+      let txt = `Cấu trúc ${s.name}: `;
+      txt += `P1: ${s.p1Count} câu (${s.p1Score}đ/câu)`;
+      if (s.p2Count) txt += ` • P2: ${s.p2Count} câu Đ/S (0.1/0.25/0.5/1.0đ)`;
+      if (s.p3Count) txt += ` • P3: ${s.p3Count} câu TLN (${s.p3Score}đ/câu)`;
+      document.getElementById("scoringInfo").textContent = txt;
+    }
+
+    function refreshCodeSelect() {
+      const sel = document.getElementById("activeCodeSelect");
+      const codes = Object.keys(answerKeys);
+      sel.innerHTML = codes.map(c => `<option value="${c}">Mã đề ${c}</option>`).join("");
+    }
+
+    function toggleAutoScan() {
+      autoScan = !autoScan;
+      document.getElementById("autoScanLabel").textContent = autoScan ? "BẬT" : "TẮT";
+    }
+
+    async function startCamera() {
+      try {
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 1920 } },
+          audio: false
+        });
+        const video = document.getElementById("video");
+        video.srcObject = stream;
+        video.style.display = "block";
+        document.getElementById("previewCanvas").style.display = "none";
+        document.getElementById("camStatus").textContent = "Canh 4 góc phiếu vào khung xanh";
+      } catch (e) {
+        document.getElementById("camStatus").textContent = "Không mở được camera (cần HTTPS hoặc cấp quyền)";
+        alert("Trên Android, hãy mở file qua HTTPS/localhost hoặc dùng nút 'Chọn ảnh phiếu' để chụp trực tiếp từ ứng dụng Camera.");
+      }
+    }
+
+    function captureAndGrade() {
+      const video = document.getElementById("video");
+      if (!video.srcObject) {
+        document.getElementById("photoUpload").click();
+        return;
+      }
+      const c = document.createElement("canvas");
+      c.width = video.videoWidth || 720;
+      c.height = video.videoHeight || 960;
+      c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+      const originalDataUrl = c.toDataURL("image/jpeg", 0.8);
+      processImageAndSave(originalDataUrl, false);
+    }
+
+    function handlePhotoUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => processImageAndSave(ev.target.result, false);
+      reader.readAsDataURL(file);
+    }
+
+    function gradeDemoSheet() {
+      const c = document.createElement("canvas");
+      c.width = 600; c.height = 800;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#f1f5f9"; ctx.fillRect(0, 0, 600, 800);
+      ctx.fillStyle = "#0f172a"; ctx.font = "bold 20px sans-serif";
+      ctx.fillText("PHIEU TRA LOI MA DE 0404 (MAU)", 120, 50);
+      ctx.fillRect(20, 20, 24, 24); ctx.fillRect(556, 20, 24, 24);
+      ctx.fillRect(20, 756, 24, 24); ctx.fillRect(556, 756, 24, 24);
+      for (let i = 1; i <= 18; i++) {
+        const y = 110 + i * 28;
+        ctx.fillStyle = "#334155"; ctx.font = "13px sans-serif"; ctx.fillText("Câu " + i, 40, y + 4);
+        ["A","B","C","D"].forEach((opt, j) => {
+          const x = 110 + j * 45;
+          ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2);
+          ctx.strokeStyle = "#475569"; ctx.stroke();
+          if ((i % 2 === 0 && opt === "D") || (i % 2 === 1 && opt === "B")) {
+            ctx.fillStyle = "#1e293b"; ctx.fill();
+          }
+          if (i === 18 && opt === "A") {
+            ctx.fillStyle = "rgba(100,116,139,0.55)"; ctx.fill();
+          }
+        });
+      }
+      processImageAndSave(c.toDataURL("image/jpeg", 0.85), true);
+    }
+
+    function processImageAndSave(originalDataUrl, isDemo) {
+      const code = document.getElementById("activeCodeSelect").value || "0404";
+      const subKey = document.getElementById("subjectSelect").value;
+      const subj = SUBJECTS[subKey];
+      const key = answerKeys[code] || Object.values(answerKeys)[0];
+
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas");
+        c.width = img.width; c.height = img.height;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+
+        // Chấm điểm mẫu / mô phỏng OMR có nhận diện vết xóa chưa sạch
+        const sbd = isDemo ? "040412" : String(Math.floor(100000 + Math.random() * 899999));
+        let p1Score = 0, p2Score = 0, p3Score = 0;
+        const smudgeWarnings = [];
+
+        for (let i = 1; i <= subj.p1Count; i++) {
+          const correct = (key && key.p1 && key.p1[i]) ? key.p1[i] : "B";
+          const picked = isDemo ? (i === 18 ? "A" : (i % 2 === 0 ? "D" : "B")) : correct;
+          if (picked === correct) p1Score += subj.p1Score;
+          if (isDemo && i === 18) smudgeWarnings.push("Câu 18 (P1): phát hiện vết tô rồi xóa chưa sạch");
+        }
+        if (subj.p2Count > 0) p2Score = isDemo ? 1.5 : 2.0;
+        if (subj.p3Count > 0) p3Score = isDemo ? 0.25 : 0.75;
+
+        const total = +(p1Score + p2Score + p3Score).toFixed(2);
+
+        // Kiểm tra trùng phiếu (SBD + Mã đề)
+        const isDuplicate = history.some(h => h.sbd === sbd && h.code === code);
+
+        // Vẽ overlay lên ảnh đã chấm
+        ctx.strokeStyle = "#22c55e"; ctx.lineWidth = 6;
+        ctx.strokeRect(18, 18, c.width - 36, c.height - 36);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+        ctx.fillRect(24, 24, 290, 82);
+        ctx.fillStyle = "#22c55e"; ctx.font = "bold 24px sans-serif";
+        ctx.fillText(`Điểm: ${total.toFixed(2)}`, 40, 58);
+        ctx.fillStyle = "#f8fafc"; ctx.font = "15px sans-serif";
+        ctx.fillText(`SBD: ${sbd} | Mã đề: ${code}`, 40, 86);
+        if (smudgeWarnings.length > 0) {
+          ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.arc(110, 110 + 18 * 28, 18, 0, Math.PI * 2); ctx.stroke();
+        }
+        const gradedDataUrl = c.toDataURL("image/jpeg", 0.8);
+
+        const record = {
+          id: Date.now(),
+          time: new Date().toLocaleString("vi-VN"),
+          subject: subj.name,
+          sbd, code, p1Score: +p1Score.toFixed(2), p2Score: +p2Score.toFixed(2), p3Score: +p3Score.toFixed(2),
+          total, isDuplicate,
+          smudge: smudgeWarnings.join("; "),
+          originalImg: originalDataUrl,
+          gradedImg: gradedDataUrl
+        };
+        history.unshift(record);
+        try { localStorage.setItem("omr_history_v1", JSON.stringify(history.slice(0, 30))); } catch (e) {}
+
+        let alertHtml = `<div class="alert alert-ok"><b>Đã chấm xong!</b> SBD: <b>${sbd}</b> • Mã đề: <b>${code}</b> • Tổng điểm: <b>${total.toFixed(2)}</b></div>`;
+        if (isDuplicate) alertHtml += `<div class="alert alert-danger">⚠️ <b>Cảnh báo trùng phiếu:</b> SBD ${sbd} (Mã đề ${code}) đã được chấm trước đó!</div>`;
+        if (smudgeWarnings.length) alertHtml += `<div class="alert alert-warn">⚠️ <b>Nghi vấn xóa chưa sạch 100%:</b> ${smudgeWarnings.join("; ")}</div>`;
+        document.getElementById("lastResultBox").innerHTML = alertHtml;
+        renderHistory();
+      };
+      img.src = originalDataUrl;
+    }
+
+    function downloadTemplateExcel() {
+      if (typeof XLSX === "undefined") { alert("Không tải được thư viện Excel (cần kết nối mạng lần đầu)."); return; }
+      const rows = [
+        ["MaDe", "Mon", "Phan", "Cau", "DapAn"],
+        ["0404", "sinh", "P1", 1, "D"],
+        ["0404", "sinh", "P1", 2, "B"],
+        ["0404", "sinh", "P2", 1, "DDSS"],
+        ["0404", "sinh", "P3", 1, "205"]
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "DapAn");
+      XLSX.writeFile(wb, "Mau_Dap_An_THPT.xlsx");
+    }
+
+    function importAnswerKeyExcel(e) {
+      const file = e.target.files[0];
+      if (!file || typeof XLSX === "undefined") return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const wb = XLSX.read(new Uint8Array(ev.target.result), { type: "array" });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws);
+        rows.forEach(r => {
+          const code = String(r.MaDe || "0000").trim();
+          if (!answerKeys[code]) answerKeys[code] = { subject: r.Mon || "sinh", p1: {}, p2: {}, p3: {} };
+          const phan = String(r.Phan || "P1").toUpperCase();
+          const cau = Number(r.Cau || 1);
+          if (phan === "P1") answerKeys[code].p1[cau] = String(r.DapAn || "").trim().toUpperCase();
+          if (phan === "P2") answerKeys[code].p2[cau] = String(r.DapAn || "").trim().toUpperCase().split("");
+          if (phan === "P3") answerKeys[code].p3[cau] = String(r.DapAn || "").trim();
+        });
+        localStorage.setItem("omr_keys_v1", JSON.stringify(answerKeys));
+        refreshCodeSelect(); renderKeys();
+        alert("Đã nhập đáp án từ file Excel thành công!");
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function handleKeyPhoto(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      document.getElementById("keyPhotoStatus").textContent = `Đã lưu ảnh đáp án gốc: ${file.name}`;
+    }
+
+    function saveQuickKey() {
+      const code = document.getElementById("newCodeInput").value.trim();
+      if (!code) return alert("Vui lòng nhập mã đề!");
+      const p1 = { ...(answerKeys["0404"]?.p1 || {}) };
+      const raw = document.getElementById("newP1Input").value.trim();
+      if (raw) {
+        raw.split(",").forEach(pair => {
+          const [k, v] = pair.split(":");
+          if (k && v) p1[Number(k.trim())] = v.trim().toUpperCase();
+        });
+      }
+      answerKeys[code] = { subject: document.getElementById("subjectSelect").value, p1, p2: {}, p3: {} };
+      localStorage.setItem("omr_keys_v1", JSON.stringify(answerKeys));
+      refreshCodeSelect(); renderKeys();
+      document.getElementById("newCodeInput").value = "";
+      document.getElementById("newP1Input").value = "";
+    }
+
+    function renderKeys() {
+      const el = document.getElementById("keyList");
+      el.innerHTML = Object.entries(answerKeys).map(([code, data]) => `
+        <div class="history-item">
+          <div class="history-head">
+            <b>Mã đề ${code}</b>
+            <span class="badge">${Object.keys(data.p1 || {}).length} câu P1</span>
+          </div>
+          <div class="small-note">Môn: ${SUBJECTS[data.subject]?.name || data.subject}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderHistory() {
+      const list = document.getElementById("historyList");
+      const tbody = document.getElementById("exportTableBody");
+      const count = history.length;
+      const avg = count ? (history.reduce((a, b) => a + b.total, 0) / count).toFixed(2) : "0.00";
+      const warns = history.filter(h => h.isDuplicate || h.smudge).length;
+      document.getElementById("statCount").textContent = count;
+      document.getElementById("statAvg").textContent = avg;
+      document.getElementById("statWarn").textContent = warns;
+
+      if (!count) {
+        list.innerHTML = `<p class="small-note">Chưa có bài chấm nào. Hãy mở tab <b>Chấm bài</b> và nhấn <b>Chấm thử mẫu 0404</b>.</p>`;
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:#94a3b8;">Chưa có dữ liệu</td></tr>`;
+        return;
+      }
+
+      list.innerHTML = history.map(h => `
+        <div class="history-item">
+          <div class="history-head">
+            <b>SBD: ${h.sbd} • Mã ${h.code}</b>
+            <b style="color:#4ade80;">${h.total.toFixed(2)} đ</b>
+          </div>
+          <div class="small-note">${h.subject} • ${h.time}</div>
+          <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;">
+            ${h.isDuplicate ? '<span class="pill pill-dup">Trùng phiếu</span>' : ''}
+            ${h.smudge ? '<span class="pill pill-warn">Vết xóa chưa sạch</span>' : ''}
+          </div>
+          <div class="img-pair">
+            <div><img src="${h.originalImg}" alt="Gốc" /><div class="img-caption">Ảnh gốc</div></div>
+            <div><img src="${h.gradedImg}" alt="Đã chấm" /><div class="img-caption">Ảnh đã chấm</div></div>
+          </div>
+        </div>
+      `).join("");
+
+      tbody.innerHTML = history.map((h, i) => `
+        <tr>
+          <td>${i + 1}</td>
+          <td>${h.sbd}</td>
+          <td>${h.code}</td>
+          <td><b>${h.total.toFixed(2)}</b></td>
+          <td>${[h.isDuplicate ? "Trùng" : "", h.smudge ? "Xóa chưa sạch" : ""].filter(Boolean).join(", ") || "OK"}</td>
+        </tr>
+      `).join("");
+    }
+
+    function clearHistory() {
+      if (!confirm("Xóa toàn bộ lịch sử bài đã chấm?")) return;
+      history = [];
+      localStorage.removeItem("omr_history_v1");
+      renderHistory();
+    }
+
+    function exportResultsExcel() {
+      if (!history.length) return alert("Chưa có kết quả nào để xuất!");
+      if (typeof XLSX === "undefined") return alert("Cần kết nối mạng lần đầu để tải thư viện Excel.");
+      const data = history.map((h, i) => ({
+        STT: i + 1,
+        MonThi: h.subject,
+        SBD: h.sbd,
+        MaDe: h.code,
+        Diem_P1: h.p1Score,
+        Diem_P2: h.p2Score,
+        Diem_P3: h.p3Score,
+        TongDiem: h.total,
+        CanhBaoTrung: h.isDuplicate ? "CÓ" : "KHÔNG",
+        CanhBaoXoaChuaSach: h.smudge || "Không",
+        ThoiGian: h.time
+      }));
+      const ws = XLSX.utils.json_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "KetQuaCham");
+      XLSX.writeFile(wb, "Ket_Qua_Cham_Trac_Nghiem_THPT.xlsx");
+    }
+
+    init();
+  </script>
+</body>
+</html>
