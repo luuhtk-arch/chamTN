@@ -17,42 +17,19 @@
             color: #0f172a;
             -webkit-tap-highlight-color: transparent;
         }
-        /* Ẩn thanh cuộn ngang trên mobile */
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
         /* 4 ô vuông định vị khép kín trên Camera */
         .fiducial-box {
             position: absolute;
-            width: 56px;
-            height: 56px;
+            width: 52px;
+            height: 52px;
             border: 4px solid #ffffff;
-            background: rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.14);
             border-radius: 8px;
             box-shadow: 0 0 12px rgba(0, 0, 0, 0.5);
-            transition: all 0.25s ease;
-            pointer-events: none;
-        }
-        .fiducial-box.matched {
-            border-color: #10b981;
-            background: rgba(16, 185, 129, 0.28);
-            box-shadow: 0 0 18px rgba(16, 185, 129, 0.9);
-            transform: scale(1.06);
-        }
-        .fiducial-tl { top: 24px; left: 20px; }
-        .fiducial-tr { top: 24px; right: 20px; }
-        .fiducial-bl { bottom: 24px; left: 20px; }
-        .fiducial-br { bottom: 24px; right: 20px; }
-
-        /* Tỷ lệ khung phiếu mẫu chuẩn (4 góc đen + SBD/Mã đề + P.I 40 câu + P.II 8 câu + P.III 6 câu) */
-        .template-guide {
-            position: absolute;
-            top: 24px;
-            bottom: 24px;
-            left: 20px;
-            right: 20px;
-            border: 1.5px dashed rgba(255, 255, 255, 0.45);
-            border-radius: 10px;
+            transition: all 0.2s ease;
             pointer-events: none;
         }
         .fiducial-box.matched {
@@ -66,29 +43,26 @@
         .fiducial-bl { bottom: 14px; left: 14px; }
         .fiducial-br { bottom: 14px; right: 14px; }
 
-        /* Tỷ lệ khung phiếu mẫu chuẩn (4 góc đen + SBD/Mã đề + P.I 40 câu + P.II 8 câu + P.III 6 câu) */
         .template-guide {
             position: absolute;
             inset: 14px;
-            border: 1.5px dashed rgba(255, 255, 255, 0.35);
+            border: 1.5px dashed rgba(255, 255, 255, 0.4);
             border-radius: 8px;
             pointer-events: none;
         }
 
-        /* Hiệu ứng tia quét */
-        @keyframes scanLine {
-            0% { top: 8%; opacity: 0.2; }
-            50% { top: 88%; opacity: 0.9; }
-            100% { top: 8%; opacity: 0.2; }
+        @keyframes scanMove {
+            0% { top: 18px; opacity: 0.2; }
+            50% { opacity: 0.9; }
+            100% { top: calc(100% - 18px); opacity: 0.2; }
         }
         .scan-line {
             position: absolute;
-            left: 10%;
-            right: 10%;
+            left: 18px;
+            right: 18px;
             height: 2px;
             background: linear-gradient(90deg, transparent, #10b981, transparent);
-            box-shadow: 0 0 8px #10b981;
-            animation: scanLine 2.4s ease-in-out infinite;
+            animation: scanMove 2.2s linear infinite;
             pointer-events: none;
         }
     </style>
@@ -96,421 +70,391 @@
 <body class="min-h-screen flex flex-col">
 
     <!-- Header -->
-    <header class="bg-gradient-to-r from-blue-700 to-indigo-800 text-white shadow-md sticky top-0 z-30">
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
         <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-3">
-                <div class="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center font-extrabold text-lg border border-white/20">
-                    ✓
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center font-extrabold text-sm shadow">
+                    OMR
                 </div>
-                <div>
-                    <h1 class="text-base sm:text-lg font-bold leading-tight">Chấm Thi THPT 2025</h1>
-                    <p class="text-[11px] text-blue-100">Chuẩn BGD&amp;ĐT • Xử lý ảnh trực tiếp • Phát triển bởi TVL</p>
+                <div class="min-w-0">
+                    <h1 class="text-sm sm:text-base font-extrabold text-slate-800 truncate">Chấm Thi Trắc Nghiệm THPT 2025</h1>
+                    <p id="activeExamBadge" class="text-[11px] text-blue-600 font-semibold truncate">Đang tải...</p>
                 </div>
             </div>
-            <div class="flex items-center gap-2">
-                <span id="activeExamBadge" class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-white/15 border border-white/20 max-w-[200px] truncate">
-                    Chưa chọn bài thi
-                </span>
-                <button onclick="openCreateExamModal()" class="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 active:scale-95 transition rounded-lg text-xs sm:text-sm font-semibold shadow">
-                    + Tạo bài thi
-                </button>
-            </div>
+            <span class="hidden sm:inline-block text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">
+                Phát triển bởi TVL
+            </span>
         </div>
+
+        <!-- Tabs Navigation -->
+        <nav class="max-w-6xl mx-auto px-2 sm:px-4 flex gap-1 overflow-x-auto no-scrollbar border-t border-slate-100">
+            <button onclick="switchTab('exams')" data-tab="exams" class="tab-btn whitespace-nowrap px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-blue-600 text-blue-700 transition">
+                📁 Bài thi
+            </button>
+            <button onclick="switchTab('keys')" data-tab="keys" class="tab-btn whitespace-nowrap px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-600 hover:text-slate-800 transition">
+                🔑 Đáp án
+            </button>
+            <button onclick="switchTab('scan')" data-tab="scan" class="tab-btn whitespace-nowrap px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-600 hover:text-slate-800 transition">
+                📷 Chấm thi
+            </button>
+            <button onclick="switchTab('results')" data-tab="results" class="tab-btn whitespace-nowrap px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-600 hover:text-slate-800 transition flex items-center gap-1.5">
+                📊 Kết quả <span id="navResultCount" class="px-1.5 py-0.5 text-[10px] rounded-full bg-blue-100 text-blue-700">0</span>
+            </button>
+        </nav>
     </header>
 
-    <!-- Navigation Tabs -->
-    <nav class="bg-white border-b border-slate-200 sticky top-[60px] z-20 shadow-sm">
-        <div class="max-w-6xl mx-auto px-2 flex overflow-x-auto no-scrollbar">
-            <button data-tab="exams" onclick="switchTab('exams')" class="tab-btn flex-1 min-w-[90px] py-3 px-3 text-xs sm:text-sm font-semibold border-b-2 border-blue-600 text-blue-700 flex items-center justify-center gap-1.5 whitespace-nowrap">
-                <span>📁</span> Bài thi
-            </button>
-            <button data-tab="keys" onclick="switchTab('keys')" class="tab-btn flex-1 min-w-[90px] py-3 px-3 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-600 hover:text-blue-700 flex items-center justify-center gap-1.5 whitespace-nowrap">
-                <span>🔑</span> Đáp án
-            </button>
-            <button data-tab="scan" onclick="switchTab('scan')" class="tab-btn flex-1 min-w-[90px] py-3 px-3 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-600 hover:text-blue-700 flex items-center justify-center gap-1.5 whitespace-nowrap">
-                <span>📷</span> Chấm thi
-            </button>
-            <button data-tab="results" onclick="switchTab('results')" class="tab-btn flex-1 min-w-[90px] py-3 px-3 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-600 hover:text-blue-700 flex items-center justify-center gap-1.5 whitespace-nowrap">
-                <span>📊</span> Kết quả <span id="navResultCount" class="ml-1 px-1.5 py-0.5 text-[10px] rounded-full bg-slate-200 text-slate-700">0</span>
-            </button>
-        </div>
-    </nav>
-
     <!-- Main Content -->
-    <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-4 space-y-4">
+    <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-4">
 
-        <!-- TAB 1: BÀI THI -->
+        <!-- TAB 1: QUẢN LÝ BÀI THI -->
         <section id="tab-exams" class="tab-panel space-y-4">
-            <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                    <h2 class="text-lg font-bold text-slate-800">Danh sách Bài thi / Lớp học</h2>
-                    <p class="text-xs sm:text-sm text-slate-500">Chọn bài thi đang làm việc hoặc tạo mới theo cấu trúc BGD&amp;ĐT 2025 (hoặc tự cấu hình).</p>
+                    <h2 class="text-base sm:text-lg font-extrabold text-slate-800">Danh sách bài thi / lớp học</h2>
+                    <p class="text-xs text-slate-500">Chọn một bài thi để quản lý đáp án, quét chấm và xuất bảng điểm.</p>
                 </div>
-                <button onclick="openCreateExamModal()" class="w-full sm:w-auto px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold shadow-sm transition">
+                <button onclick="openCreateExamModal()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
                     + Tạo bài thi mới
                 </button>
             </div>
-            <div id="examListContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                <!-- Render bằng JS -->
-            </div>
+            <div id="examListContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
         </section>
 
-        <!-- TAB 2: ĐÁP ÁN -->
+        <!-- TAB 2: QUẢN LÝ ĐÁP ÁN -->
         <section id="tab-keys" class="tab-panel hidden space-y-4">
-            <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200 space-y-4">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <h2 class="text-lg font-bold text-slate-800">Quản lý Đáp án chuẩn</h2>
-                        <p id="keyExamInfo" class="text-xs sm:text-sm text-slate-500">Vui lòng chọn bài thi.</p>
+                        <h2 class="text-base font-extrabold text-slate-800">Đáp án chuẩn theo Mã đề</h2>
+                        <p id="keyExamInfo" class="text-xs text-slate-500">...</p>
                     </div>
                     <div class="flex flex-wrap gap-2">
-                        <button onclick="downloadAnswerTemplate()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-semibold border border-slate-300">
-                            ⬇ Tải mẫu Excel
+                        <button onclick="downloadAnswerTemplate()" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition">
+                            ⬇ Tải file mẫu Excel
                         </button>
-                        <label class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold cursor-pointer shadow-sm">
-                            ⬆ Nhập Excel (Tất cả mã đề)
-                            <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="importAnswersFromExcel(event)">
+                        <label class="cursor-pointer px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition">
+                            ⬆ Nhập từ Excel
+                            <input type="file" accept=".xlsx,.xls,.csv" onchange="importAnswersFromExcel(event)" class="hidden">
                         </label>
-                        <button onclick="scanMasterAnswerKey()" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm">
-                            📷 Quét phiếu chuẩn
+                        <button onclick="saveCurrentAnswerKey()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition">
+                            💾 Lưu đáp án
                         </button>
                     </div>
                 </div>
 
-                <!-- Chọn / Thêm / Xóa Mã đề -->
+                <!-- Code tabs + add/delete -->
                 <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                    <span class="text-xs font-semibold text-slate-600">Mã đề:</span>
+                    <span class="text-xs font-bold text-slate-500">Mã đề:</span>
                     <div id="codeTabsContainer" class="flex flex-wrap gap-1.5"></div>
-                    <button onclick="addNewExamCode()" class="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-xs font-semibold">
-                        + Thêm mã đề
-                    </button>
-                    <button onclick="deleteCurrentExamCode()" class="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-semibold">
-                        🗑 Xóa mã đề
-                    </button>
+                    <button onclick="addNewExamCode()" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">+ Thêm mã</button>
+                    <button onclick="deleteCurrentExamCode()" class="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold transition">🗑 Xóa mã</button>
                 </div>
             </div>
 
-            <!-- Vùng nhập đáp án thủ công -->
-            <div id="answerEditorContainer" class="space-y-4">
-                <!-- Render bằng JS -->
-            </div>
-            <div class="flex justify-end">
-                <button onclick="saveCurrentAnswerKey()" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold text-sm shadow">
-                    💾 Lưu đáp án mã đề
-                </button>
-            </div>
+            <div id="answerEditorContainer" class="space-y-4"></div>
         </section>
 
-        <!-- TAB 3: CHẤM THI (CAMERA & FILE ẢNH) -->
-        <section id="tab-scan" class="tab-panel hidden space-y-4">
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                <!-- Cột Camera -->
-                <div class="lg:col-span-2 bg-white rounded-2xl p-3 sm:p-4 shadow-sm border border-slate-200 space-y-3">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
+        <!-- TAB 3: CHẤM THI (CAMERA DỌC + TẢI ẢNH) -->
+        <section id="tab-scan" class="tab-panel hidden">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <!-- Camera Panel -->
+                <div class="lg:col-span-7 bg-white rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm space-y-3">
+                    <div class="flex items-center justify-between gap-2">
                         <div class="flex items-center gap-2">
                             <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
-                            <span id="statusText" class="text-xs sm:text-sm font-semibold text-slate-700">Camera đang tắt</span>
+                            <span id="statusText" class="text-xs font-bold text-slate-700">Camera đang tắt</span>
                         </div>
-                        <div class="flex flex-wrap items-center gap-3">
-                            <label class="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
-                                <input id="chkAutoCapture" type="checkbox" checked class="rounded text-blue-600">
-                                Tự chấm khi khớp 4 góc
-                            </label>
-                            <label class="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer" title="Bật/tắt quét vùng ô tô Số báo danh trên phiếu">
-                                <input id="chkReadSbd" type="checkbox" checked class="rounded text-blue-600">
-                                Quét ô SBD
-                            </label>
-                            <label class="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer" title="Bật/tắt tiếng 'chách' khi chấm">
-                                <input id="chkSound" type="checkbox" checked class="rounded text-blue-600">
-                                Âm thanh
-                            </label>
-                        </div>
+                        <button id="btnToggleFlash" onclick="toggleFlash()" class="hidden px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition">
+                            🔦 Bật Flash
+                        </button>
                     </div>
 
-                    <!-- Khung Camera dọc (portrait) với 4 ô vuông định vị khép kín -->
-                    <div class="relative w-full max-w-[420px] mx-auto aspect-[3/4] bg-slate-900 rounded-2xl overflow-hidden shadow-inner">
+                    <!-- Khung Camera dọc 3:4 -->
+                    <div class="relative mx-auto w-full max-w-[380px] aspect-[3/4] bg-slate-900 rounded-2xl overflow-hidden shadow-inner">
                         <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
                         <canvas id="cameraProcCanvas" class="hidden"></canvas>
 
-                        <!-- 4 ô vuông định vị ở 4 góc -->
+                        <!-- Placeholder khi tắt Camera -->
+                        <div id="cameraPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-6 text-center bg-slate-900">
+                            <div class="text-4xl mb-2">📷</div>
+                            <p class="text-xs font-semibold text-slate-300">Nhấn "Bật Camera" hoặc tải ảnh phiếu từ thiết bị</p>
+                            <p class="text-[11px] text-slate-500 mt-1">Canh 4 ô vuông đen trên phiếu khớp với 4 ô vuông góc trên màn hình.</p>
+                        </div>
+
+                        <!-- Khung dẫn hướng & 4 ô vuông định vị -->
+                        <div class="template-guide"></div>
                         <div id="fidTL" class="fiducial-box fiducial-tl"></div>
                         <div id="fidTR" class="fiducial-box fiducial-tr"></div>
                         <div id="fidBL" class="fiducial-box fiducial-bl"></div>
                         <div id="fidBR" class="fiducial-box fiducial-br"></div>
-                        <div class="template-guide"></div>
                         <div id="scanLineEl" class="scan-line hidden"></div>
-
-                        <div id="cameraPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-white/80 p-4 text-center">
-                            <div class="text-4xl mb-2">📷</div>
-                            <p class="text-sm font-semibold">Nhấn "Bật Camera" để quét phiếu trực tiếp</p>
-                            <p class="text-xs text-slate-300 mt-1">Canh 4 ô vuông đen trên phiếu khớp với 4 ô vuông trắng ở góc màn hình.</p>
-                        </div>
                     </div>
 
-                    <!-- Nút điều khiển Camera -->
+                    <!-- Controls -->
                     <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
-                        <button id="btnToggleCamera" onclick="toggleCamera()" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold shadow-sm transition">
+                        <button id="btnToggleCamera" onclick="toggleCamera()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
                             ▶ Bật Camera
                         </button>
-                        <button onclick="manualCaptureFromCamera()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold shadow-sm transition">
-                            📸 Chụp &amp; Chấm ngay
+                        <button onclick="manualCaptureFromCamera()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+                            📸 Chụp chấm ngay
                         </button>
-                        <label class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm cursor-pointer transition">
-                            🖼 Chọn ảnh (hàng loạt)
-                            <input type="file" accept="image/*" multiple class="hidden" onchange="handleBatchImages(event)">
+                        <label class="cursor-pointer px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+                            🖼 Chọn ảnh
+                            <input type="file" accept="image/*" multiple onchange="handleBatchImages(event)" class="hidden">
+                        </label>
+                    </div>
+
+                    <!-- Options -->
+                    <div class="flex flex-wrap items-center justify-center gap-4 pt-2 border-t border-slate-100 text-xs font-semibold text-slate-700">
+                        <label class="flex items-center gap-1.5 cursor-pointer">
+                            <input id="chkAutoCapture" type="checkbox" checked class="rounded text-blue-600 w-4 h-4">
+                            Tự động chấm khi khớp 4 góc
+                        </label>
+                        <label class="flex items-center gap-1.5 cursor-pointer">
+                            <input id="chkReadSbd" type="checkbox" checked class="rounded text-blue-600 w-4 h-4">
+                            Quét ô SBD
+                        </label>
+                        <label class="flex items-center gap-1.5 cursor-pointer">
+                            <input id="chkSoundEnabled" type="checkbox" checked class="rounded text-blue-600 w-4 h-4">
+                            Âm thanh
                         </label>
                     </div>
                 </div>
 
-                <!-- Cột danh sách nhanh trong phiên -->
-                <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col max-h-[540px]">
-                    <div class="flex items-center justify-between pb-3 border-b border-slate-100">
-                        <h3 class="font-bold text-slate-800 text-sm">Phiếu vừa chấm</h3>
-                        <button onclick="switchTab('results')" class="text-xs text-blue-600 font-semibold hover:underline">Xem tất cả →</button>
+                <!-- Session List Panel -->
+                <div class="lg:col-span-5 bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-extrabold text-slate-800">Phiếu vừa chấm trong phiên</h3>
+                        <button onclick="switchTab('results')" class="text-xs font-bold text-blue-600 hover:underline">Xem tất cả →</button>
                     </div>
-                    <div id="sessionListContainer" class="flex-1 overflow-y-auto divide-y divide-slate-100 mt-2 space-y-1">
-                        <!-- Render bằng JS -->
+                    <div id="sessionListContainer" class="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+                        <p class="text-xs text-slate-400 text-center py-8">Chưa có phiếu nào được chấm trong bài thi này.</p>
                     </div>
                 </div>
             </div>
         </section>
 
-        <!-- TAB 4: KẾT QUẢ -->
+        <!-- TAB 4: KẾT QUẢ & THỐNG KÊ -->
         <section id="tab-results" class="tab-panel hidden space-y-4">
-            <!-- Thống kê nhanh (bao gồm thống kê bài nghi ngờ tẩy xóa) -->
+            <!-- Stats Cards -->
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-                    <p class="text-xs text-slate-500 font-medium">Tổng số bài</p>
+                <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-bold text-slate-500 uppercase">Tổng số bài</p>
                     <p id="statTotal" class="text-2xl font-extrabold text-slate-800 mt-1">0</p>
                 </div>
-                <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-                    <p class="text-xs text-slate-500 font-medium">Điểm trung bình</p>
+                <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-bold text-slate-500 uppercase">Điểm trung bình</p>
                     <p id="statAvg" class="text-2xl font-extrabold text-blue-600 mt-1">0.00</p>
                 </div>
-                <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
-                    <p class="text-xs text-slate-500 font-medium">Điểm cao nhất</p>
+                <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm">
+                    <p class="text-[11px] font-bold text-slate-500 uppercase">Điểm cao nhất</p>
                     <p id="statMax" class="text-2xl font-extrabold text-emerald-600 mt-1">0.00</p>
                 </div>
-                <div class="bg-amber-50 rounded-2xl p-4 border border-amber-200 shadow-sm cursor-pointer" onclick="toggleSuspiciousFilter()">
-                    <p class="text-xs text-amber-800 font-semibold">Nghi ngờ / Tẩy xóa</p>
+                <button id="btnFilterSuspicious" onclick="toggleSuspiciousFilter()" class="text-left bg-amber-50 hover:bg-amber-100 rounded-2xl p-3.5 border border-amber-200 shadow-sm transition">
+                    <p class="text-[11px] font-bold text-amber-700 uppercase">Bài nghi tẩy xóa ▾</p>
                     <p id="statSuspicious" class="text-2xl font-extrabold text-amber-600 mt-1">0</p>
-                </div>
+                </button>
             </div>
 
-            <!-- Thanh công cụ Kết quả -->
-            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div class="flex flex-wrap items-center gap-2">
-                    <button id="btnFilterSuspicious" onclick="toggleSuspiciousFilter()" class="px-3 py-2 rounded-xl text-xs font-semibold border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100">
-                        ⚠ Lọc bài nghi ngờ
+            <!-- Action Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl p-3 border border-slate-200 shadow-sm">
+                <div class="flex flex-wrap gap-2">
+                    <button onclick="regradeAllPapers()" class="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition">
+                        ↻ Chấm lại tất cả
                     </button>
-                    <button onclick="regradeAllPapers()" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300">
-                        🔄 Chấm lại tất cả
+                    <button onclick="downloadAllImages('original')" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
+                        ⬇ Tải ảnh gốc
                     </button>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <button onclick="downloadAllImages('original')" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-700 hover:bg-slate-800 text-white shadow-sm">
-                        ⬇ Tải tất cả ảnh gốc
-                    </button>
-                    <button onclick="downloadAllImages('annotated')" class="px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">
-                        ⬇ Tải tất cả ảnh đã chấm
-                    </button>
-                    <button onclick="exportResultsToExcel()" class="px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm">
-                        📊 Xuất Excel
+                    <button onclick="downloadAllImages('annotated')" class="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition">
+                        ⬇ Tải ảnh đã chấm
                     </button>
                 </div>
+                <button onclick="exportResultsToExcel()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">
+                    📊 Xuất Excel bảng điểm
+                </button>
             </div>
 
-            <!-- Bảng kết quả -->
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-                <div class="overflow-x-auto">
-                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
-                        <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
-                            <tr>
-                                <th class="py-3 px-3 font-semibold">STT</th>
-                                <th class="py-3 px-3 font-semibold">SBD</th>
-                                <th class="py-3 px-3 font-semibold">Mã đề</th>
-                                <th class="py-3 px-3 font-semibold text-center">P.I</th>
-                                <th class="py-3 px-3 font-semibold text-center">P.II</th>
-                                <th class="py-3 px-3 font-semibold text-center">P.III</th>
-                                <th class="py-3 px-3 font-semibold text-center">Tổng</th>
-                                <th class="py-3 px-3 font-semibold">Ghi chú</th>
-                                <th class="py-3 px-3 font-semibold text-right">Thao tác</th>
-                            </tr>
-                        </thead>
-                        <tbody id="resultsTableBody" class="divide-y divide-slate-100">
-                            <!-- Render bằng JS -->
-                        </tbody>
-                    </table>
-                </div>
+            <!-- Table -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+                <table class="w-full text-left text-xs min-w-[680px]">
+                    <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
+                        <tr>
+                            <th class="py-3 px-3">STT</th>
+                            <th class="py-3 px-3">SBD</th>
+                            <th class="py-3 px-3">Mã đề</th>
+                            <th class="py-3 px-3 text-center">P.I</th>
+                            <th class="py-3 px-3 text-center">P.II</th>
+                            <th class="py-3 px-3 text-center">P.III</th>
+                            <th class="py-3 px-3 text-center">Tổng</th>
+                            <th class="py-3 px-3">Ghi chú</th>
+                            <th class="py-3 px-3 text-right">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody id="resultsTableBody" class="divide-y divide-slate-100">
+                        <tr><td colspan="9" class="py-8 text-center text-slate-400">Không có bài làm nào để hiển thị.</td></tr>
+                    </tbody>
+                </table>
             </div>
         </section>
     </main>
 
     <!-- Footer -->
-    <footer class="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500 mt-auto">
-        <p>Hệ thống Chấm Thi Trắc Nghiệm THPT (Chuẩn Bộ GD&amp;ĐT 2025) • Lưu trữ cục bộ an toàn với IndexedDB</p>
-        <p class="font-semibold text-slate-700 mt-1">Phát triển bởi TVL</p>
+    <footer class="py-4 text-center text-[11px] text-slate-500 border-t border-slate-200 bg-white mt-6">
+        Ứng dụng Chấm Thi Trắc Nghiệm THPT (Chuẩn Bộ GD&ĐT 2025) • <span class="font-bold text-slate-700">Phát triển bởi TVL</span>
     </footer>
 
     <!-- Modal: Tạo bài thi mới -->
-    <div id="createExamModal" class="fixed inset-0 bg-slate-900/60 z-50 hidden items-center justify-center p-4">
+    <div id="createExamModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm items-center justify-center p-4">
         <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
             <div class="flex items-center justify-between">
-                <h3 class="text-lg font-bold text-slate-800">Tạo bài thi / Lớp học mới</h3>
-                <button onclick="closeCreateExamModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
+                <h3 class="font-extrabold text-slate-800">Tạo bài thi mới</h3>
+                <button onclick="closeCreateExamModal()" class="text-slate-400 hover:text-slate-700 text-lg font-bold">×</button>
             </div>
             <div class="space-y-3">
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Tên bài thi / Lớp</label>
-                    <input id="inpExamName" type="text" placeholder="VD: Kiểm tra giữa kỳ - Lớp 12A1" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Tên bài thi / lớp học</label>
+                    <input id="inpExamName" type="text" placeholder="VD: Kiểm tra Sinh 12 - Lớp 12C1" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm">
                 </div>
                 <div>
-                    <label class="block text-xs font-semibold text-slate-700 mb-1">Môn học (Cấu trúc 2025)</label>
-                    <select id="inpExamSubject" onchange="toggleCustomConfigUI()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none">
-                        <option value="toan">Toán học (P.I: 12, P.II: 4, P.III: 6)</option>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">Môn học (cấu trúc chuẩn 2025)</label>
+                    <select id="inpExamSubject" onchange="toggleCustomConfigUI()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-white">
+                        <option value="toan">Toán (P.I: 12, P.II: 4, P.III: 6)</option>
                         <option value="ly">Vật lí (P.I: 18, P.II: 4, P.III: 6)</option>
                         <option value="hoa">Hóa học (P.I: 18, P.II: 4, P.III: 6)</option>
                         <option value="sinh">Sinh học (P.I: 18, P.II: 4, P.III: 6)</option>
-                        <option value="su">Lịch sử (P.I: 24, P.II: 4, P.III: 0)</option>
-                        <option value="dia">Địa lí (P.I: 18, P.II: 4, P.III: 6)</option>
-                        <option value="tin">Tin học / CNCN (P.I: 24, P.II: 4, P.III: 0)</option>
-                        <option value="custom">Môn khác (Tự cấu hình số câu)</option>
+                        <option value="anh">Tiếng Anh (P.I: 40, P.II: 0, P.III: 0)</option>
+                        <option value="custom">Môn khác (Tự cấu hình)</option>
                     </select>
                 </div>
-                <!-- Cấu hình tùy chỉnh khi chọn "Môn khác" -->
-                <div id="customConfigFields" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
-                    <p class="text-xs font-bold text-slate-700">Cấu hình số câu &amp; điểm mỗi câu</p>
-                    <div class="grid grid-cols-3 gap-2 text-xs">
-                        <div>
-                            <label class="block text-slate-600 mb-0.5">Số câu P.I</label>
-                            <input id="custP1" type="number" min="0" max="60" value="12" class="w-full px-2 py-1 border rounded-lg">
-                        </div>
-                        <div>
-                            <label class="block text-slate-600 mb-0.5">Số câu P.II</label>
-                            <input id="custP2" type="number" min="0" max="20" value="4" class="w-full px-2 py-1 border rounded-lg">
-                        </div>
-                        <div>
-                            <label class="block text-slate-600 mb-0.5">Số câu P.III</label>
-                            <input id="custP3" type="number" min="0" max="20" value="6" class="w-full px-2 py-1 border rounded-lg">
-                        </div>
-                        <div>
-                            <label class="block text-slate-600 mb-0.5">Điểm/câu P.I</label>
-                            <input id="custP1Score" type="number" step="0.05" value="0.25" class="w-full px-2 py-1 border rounded-lg">
-                        </div>
-                        <div>
-                            <label class="block text-slate-600 mb-0.5">Tối đa/câu P.II</label>
-                            <input id="custP2Score" type="number" step="0.1" value="1.0" class="w-full px-2 py-1 border rounded-lg">
-                        </div>
-                        <div>
-                            <label class="block text-slate-600 mb-0.5">Điểm/câu P.III</label>
-                            <input id="custP3Score" type="number" step="0.05" value="0.5" class="w-full px-2 py-1 border rounded-lg">
-                        </div>
+                <div id="customConfigFields" class="hidden bg-slate-50 p-3 rounded-xl border border-slate-200 grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-500">Số câu P.I</label>
+                        <input id="custP1" type="number" value="18" min="0" max="40" class="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-500">Số câu P.II</label>
+                        <input id="custP2" type="number" value="4" min="0" max="8" class="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-500">Số câu P.III</label>
+                        <input id="custP3" type="number" value="6" min="0" max="6" class="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-500">Điểm/câu P.I</label>
+                        <input id="custP1Score" type="number" step="0.05" value="0.25" class="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-500">Điểm tối đa P.II</label>
+                        <input id="custP2Score" type="number" step="0.1" value="1.0" class="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs">
+                    </div>
+                    <div>
+                        <label class="block text-[10px] font-bold text-slate-500">Điểm/câu P.III</label>
+                        <input id="custP3Score" type="number" step="0.05" value="0.25" class="w-full px-2 py-1 border border-slate-300 rounded-lg text-xs">
                     </div>
                 </div>
             </div>
             <div class="flex justify-end gap-2 pt-2">
-                <button onclick="closeCreateExamModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">Hủy</button>
-                <button onclick="createExam()" class="px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow">Tạo bài thi</button>
+                <button onclick="closeCreateExamModal()" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Hủy</button>
+                <button onclick="createExam()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold">Tạo bài thi</button>
             </div>
         </div>
     </div>
 
-    <!-- Modal: Xem chi tiết bài làm (Ảnh gốc & Ảnh đã chấm thực tế) -->
-    <div id="paperDetailModal" class="fixed inset-0 bg-slate-900/70 z-50 hidden items-center justify-center p-3 sm:p-4">
-        <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
-            <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+    <!-- Modal: Chi tiết bài làm & Xem lại câu nghi tẩy xóa -->
+    <div id="paperDetailModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm items-center justify-center p-3">
+        <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
                 <div>
-                    <h3 id="detailTitle" class="font-bold text-slate-800 text-base">Chi tiết bài làm</h3>
-                    <p id="detailSubtitle" class="text-xs text-slate-500"></p>
+                    <h3 id="detailTitle" class="font-extrabold text-slate-800 text-sm sm:text-base">Chi tiết bài làm</h3>
+                    <p id="detailSubtitle" class="text-xs text-slate-500">...</p>
                 </div>
-                <button onclick="closePaperDetailModal()" class="text-slate-400 hover:text-slate-700 text-2xl font-bold leading-none">&times;</button>
+                <button onclick="closePaperDetailModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold px-2">×</button>
             </div>
+
             <div class="p-4 overflow-y-auto space-y-3 flex-1">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="inline-flex rounded-xl bg-slate-100 p-1">
+                <div id="detailNoteBox" class="hidden bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold p-2.5 rounded-xl"></div>
+
+                <!-- Khu vực xem lại & chốt câu nghi tẩy xóa -->
+                <div id="detailSuspiciousReviewBox" class="hidden bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <p class="text-xs font-extrabold text-amber-800">Xem lại & Chốt đáp án các câu nghi tẩy xóa</p>
+                        <button id="btnSaveSuspiciousDecisions" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition">
+                            Lưu & tính lại điểm
+                        </button>
+                    </div>
+                    <div id="suspiciousQuestionsList" class="space-y-2"></div>
+                </div>
+
+                <!-- Toggle ảnh -->
+                <div class="flex items-center justify-between flex-wrap gap-2">
+                    <div class="bg-slate-100 p-1 rounded-xl flex gap-1">
                         <button id="btnShowAnnotated" onclick="toggleDetailImage('annotated')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white shadow text-blue-700">Ảnh đã chấm</button>
                         <button id="btnShowOriginal" onclick="toggleDetailImage('original')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600">Ảnh gốc</button>
                     </div>
-                    <button id="btnRegradeSingle" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300">
-                        🔄 Chấm lại từ ảnh gốc
+                    <button id="btnRegradeSingle" class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold">
+                        ↻ Chấm lại từ ảnh gốc
                     </button>
                 </div>
-                <div class="bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center min-h-[240px]">
-                    <img id="detailImageView" src="" alt="Phiếu trả lời" class="max-w-full max-h-[55vh] object-contain">
-                </div>
-                <div id="detailNoteBox" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800"></div>
-                <!-- Khu vực xem lại & quyết định đáp án các câu nghi tẩy xóa -->
-                <div id="detailSuspiciousReviewBox" class="hidden p-3.5 rounded-xl bg-amber-50/70 border border-amber-300 space-y-3">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <h4 class="text-xs sm:text-sm font-bold text-amber-900">Xem lại &amp; quyết định các câu nghi tẩy xóa</h4>
-                            <p class="text-[11px] text-amber-700">Chọn đáp án đúng theo phiếu thực tế rồi bấm Lưu &amp; tính lại điểm.</p>
-                        </div>
-                        <button id="btnSaveSuspiciousDecisions" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm">
-                            ✓ Lưu &amp; tính lại điểm
-                        </button>
-                    </div>
-                    <div id="suspiciousQuestionsList" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+
+                <div class="bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center">
+                    <img id="detailImageView" src="" alt="Phiếu trả lời" class="max-h-[55vh] w-auto object-contain">
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Toast Container -->
-    <div id="toastContainer" class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+    <!-- Toast Notification -->
+    <div id="toastEl" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-lg transition-opacity duration-200 max-w-[90vw] text-center"></div>
 
     <script>
         /* =========================================================
-           1. CẤU HÌNH MÔN HỌC CHUẨN BGD&ĐT 2025 & TRẠNG THÁI ỨNG DỤNG
+           1. CẤU HÌNH MÔN HỌC, TỌA ĐỘ MẪU PHIẾU & TRẠNG THÁI
            ========================================================= */
         const SUBJECT_CONFIGS = {
-            toan: { name: 'Toán học', p1: 12, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.5 },
-            ly:   { name: 'Vật lí', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.25 },
-            hoa:  { name: 'Hóa học', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.25 },
-            sinh: { name: 'Sinh học (Mẫu phiếu)', p1: 40, p2: 8, p3: 6, p1Score: 0.15, p2Max: 1.0, p3Score: 0.25 },
-            su:   { name: 'Lịch sử', p1: 24, p2: 4, p3: 0, p1Score: 0.25, p2Max: 1.0, p3Score: 0 },
-            dia:  { name: 'Địa lí', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.25 },
-            tin:  { name: 'Tin học / CNCN', p1: 24, p2: 4, p3: 0, p1Score: 0.25, p2Max: 1.0, p3Score: 0 },
-            custom: { name: 'Môn khác (Tự cấu hình)', p1: 12, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.5 }
+            toan: { name: 'Toán', p1: 12, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.5 },
+            ly: { name: 'Vật lí', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.25 },
+            hoa: { name: 'Hóa học', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.25 },
+            sinh: { name: 'Sinh học', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.25 },
+            anh: { name: 'Tiếng Anh', p1: 40, p2: 0, p3: 0, p1Score: 0.25, p2Max: 0, p3Score: 0 }
         };
 
-        // Bản đồ tọa độ chuẩn hóa [0..1] theo mẫu phiếu trả lời trắc nghiệm (4 ô góc đen + SBD/Mã đề + P.I + P.II + P.III)
+        // Tọa độ tương đối (0..1) bám sát mẫu phiếu trả lời trắc nghiệm chuẩn 2025
         const SHEET_TEMPLATE = {
-            corners: {
-                tl: { x: 0.075, y: 0.032 },
-                tr: { x: 0.942, y: 0.030 },
-                bl: { x: 0.073, y: 0.942 },
-                br: { x: 0.945, y: 0.940 }
-            },
-            sbd: { x0: 0.692, x1: 0.848, y0: 0.168, y1: 0.305, cols: 6, rows: 10 },
-            code: { x0: 0.868, x1: 0.940, y0: 0.168, y1: 0.305, cols: 3, rows: 10 },
+            sbd: { x0: 0.678, x1: 0.818, y0: 0.128, y1: 0.305, cols: 6, rows: 10 },
+            code: { x0: 0.832, x1: 0.912, y0: 0.128, y1: 0.305, cols: 3, rows: 10 },
             part1: {
+                options: ['A', 'B', 'C', 'D'],
                 blocks: [
-                    { startQ: 1,  endQ: 10, x0: 0.155, x1: 0.303, y0: 0.382, y1: 0.517 },
-                    { startQ: 11, endQ: 20, x0: 0.376, x1: 0.525, y0: 0.382, y1: 0.517 },
-                    { startQ: 21, endQ: 30, x0: 0.598, x1: 0.747, y0: 0.382, y1: 0.517 },
-                    { startQ: 31, endQ: 40, x0: 0.818, x1: 0.935, y0: 0.382, y1: 0.517 }
-                ],
-                options: ['A', 'B', 'C', 'D']
+                    { startQ: 1, endQ: 10, x0: 0.125, x1: 0.278, y0: 0.352, y1: 0.506 },
+                    { startQ: 11, endQ: 20, x0: 0.342, x1: 0.495, y0: 0.352, y1: 0.506 },
+                    { startQ: 21, endQ: 30, x0: 0.558, x1: 0.712, y0: 0.352, y1: 0.506 },
+                    { startQ: 31, endQ: 40, x0: 0.774, x1: 0.928, y0: 0.352, y1: 0.506 }
+                ]
             },
             part2: {
                 blocks: [
-                    { questions: [1, 2], x0: 0.145, x1: 0.306, y0: 0.586, y1: 0.646 },
-                    { questions: [3, 4], x0: 0.365, x1: 0.528, y0: 0.586, y1: 0.646 },
-                    { questions: [5, 6], x0: 0.586, x1: 0.749, y0: 0.586, y1: 0.646 },
-                    { questions: [7, 8], x0: 0.808, x1: 0.938, y0: 0.586, y1: 0.646 }
+                    { questions: [1, 2], x0: 0.128, x1: 0.285, y0: 0.558, y1: 0.640 },
+                    { questions: [3, 4], x0: 0.345, x1: 0.502, y0: 0.558, y1: 0.640 },
+                    { questions: [5, 6], x0: 0.562, x1: 0.718, y0: 0.558, y1: 0.640 },
+                    { questions: [7, 8], x0: 0.778, x1: 0.935, y0: 0.558, y1: 0.640 }
                 ]
             },
-            part3: {
-                x0: 0.115, x1: 0.942, y0: 0.715, y1: 0.916, cols: 6
-            }
+            part3: { x0: 0.105, x1: 0.915, y0: 0.688, y1: 0.922, cols: 6 }
         };
 
-        // Tính điểm Phần II (Đúng/Sai 4 ý) theo chuẩn BGD&ĐT
-        function calcPart2Score(correctCount, maxScore = 1.0) {
-            const ratios = [0, 0.1, 0.25, 0.5, 1.0];
-            return Number((ratios[Math.max(0, Math.min(4, correctCount))] * maxScore).toFixed(2));
-        }
+        const state = {
+            exams: [],
+            activeExamId: null,
+            activeCode: '101',
+            results: [],
+            selectedPaper: null,
+            filterSuspicious: false,
+            cameraActive: false,
+            cameraStream: null,
+            flashOn: false,
+            lastScanTime: 0,
+            matchStreak: 0
+        };
 
         function getExamConfig(exam) {
             if (!exam) return SUBJECT_CONFIGS.toan;
@@ -518,101 +462,91 @@
             return SUBJECT_CONFIGS[exam.subject] || SUBJECT_CONFIGS.toan;
         }
 
-        const state = {
-            db: null,
-            exams: [],
-            activeExamId: null,
-            activeCode: '101',
-            results: [],
-            filterSuspicious: false,
-            cameraStream: null,
-            cameraActive: false,
-            lastScanTime: 0,
-            selectedPaper: null
-        };
+        // Quy ước chấm Phần II của Bộ GD&ĐT (tối đa 1.0 hoặc p2Max điểm/câu)
+        function calcPart2Score(correctCount, p2Max = 1.0) {
+            const ratios = { 0: 0, 1: 0.1, 2: 0.25, 3: 0.5, 4: 1.0 };
+            return (ratios[correctCount] || 0) * p2Max;
+        }
 
         /* =========================================================
-           2. INDEXEDDB LƯU TRỮ CỤC BỘ (BÀI THI & ẢNH KÉP)
+           2. INDEXEDDB LƯU TRỮ CỤC BỘ
            ========================================================= */
+        let db = null;
         function initDB() {
             return new Promise((resolve, reject) => {
                 const req = indexedDB.open('ChamThiTHPT2025_TVL', 1);
                 req.onupgradeneeded = (e) => {
-                    const db = e.target.result;
-                    if (!db.objectStoreNames.contains('exams')) {
-                        db.createObjectStore('exams', { keyPath: 'id' });
-                    }
-                    if (!db.objectStoreNames.contains('papers')) {
-                        const store = db.createObjectStore('papers', { keyPath: 'id' });
-                        store.createIndex('examId', 'examId', { unique: false });
-                    }
+                    const d = e.target.result;
+                    if (!d.objectStoreNames.contains('exams')) d.createObjectStore('exams', { keyPath: 'id' });
+                    if (!d.objectStoreNames.contains('papers')) d.createObjectStore('papers', { keyPath: 'id' });
                 };
-                req.onsuccess = (e) => { state.db = e.target.result; resolve(state.db); };
+                req.onsuccess = (e) => { db = e.target.result; resolve(db); };
                 req.onerror = (e) => reject(e.target.error);
             });
         }
-
-        function dbPut(storeName, data) {
+        function dbPut(store, obj) {
             return new Promise((resolve, reject) => {
-                const tx = state.db.transaction(storeName, 'readwrite');
-                const req = tx.objectStore(storeName).put(data);
-                req.onsuccess = () => resolve(req.result);
-                req.onerror = () => reject(req.error);
+                const tx = db.transaction(store, 'readwrite');
+                tx.objectStore(store).put(obj);
+                tx.oncomplete = () => resolve();
+                tx.onerror = (e) => reject(e.target.error);
             });
         }
-
-        function dbGetAll(storeName) {
+        function dbGetAll(store) {
             return new Promise((resolve, reject) => {
-                const tx = state.db.transaction(storeName, 'readonly');
-                const req = tx.objectStore(storeName).getAll();
+                const tx = db.transaction(store, 'readonly');
+                const req = tx.objectStore(store).getAll();
                 req.onsuccess = () => resolve(req.result || []);
-                req.onerror = () => reject(req.error);
+                req.onerror = (e) => reject(e.target.error);
             });
         }
-
-        function dbDelete(storeName, id) {
+        function dbDelete(store, id) {
             return new Promise((resolve, reject) => {
-                const tx = state.db.transaction(storeName, 'readwrite');
-                const req = tx.objectStore(storeName).delete(id);
-                req.onsuccess = () => resolve();
-                req.onerror = () => reject(req.error);
+                const tx = db.transaction(store, 'readwrite');
+                tx.objectStore(store).delete(id);
+                tx.oncomplete = () => resolve();
+                tx.onerror = (e) => reject(e.target.error);
             });
         }
 
         /* =========================================================
-           3. TIỆN ÍCH UI, TOAST, ÂM THANH "CHÁCH" & ĐỌC SBD
+           3. TIỆN ÍCH GIAO DIỆN & ÂM THANH "CHÁCH"
            ========================================================= */
+        let toastTimer = null;
         function showToast(msg, type = 'info') {
+            const el = document.getElementById('toastEl');
+            if (!el) return;
             const colors = {
-                success: 'bg-emerald-600 text-white',
-                error: 'bg-red-600 text-white',
-                warning: 'bg-amber-500 text-white',
-                info: 'bg-slate-800 text-white'
+                success: 'bg-emerald-600',
+                error: 'bg-red-600',
+                warning: 'bg-amber-600',
+                info: 'bg-slate-800'
             };
-            const el = document.createElement('div');
-            el.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-semibold ${colors[type] || colors.info}`;
+            el.className = `fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl text-xs font-bold text-white shadow-lg max-w-[90vw] text-center ${colors[type] || colors.info}`;
             el.textContent = msg;
-            document.getElementById('toastContainer').appendChild(el);
-            setTimeout(() => el.remove(), 3200);
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
         }
-        // Phát âm thanh "chách" to như màn trập máy ảnh (tôn trọng tùy chọn bật/tắt âm thanh)
+
+        // Tiếng "chách" lớn mô phỏng màn trập khi khớp 4 góc
         function playShutterSound() {
-            const chkSound = document.getElementById('chkSound');
-            if (chkSound && !chkSound.checked) return;
+            if (document.getElementById('chkSoundEnabled')?.checked === false) return;
             try {
                 const AudioCtx = window.AudioContext || window.webkitAudioContext;
                 const ctx = new AudioCtx();
-                const bufferSize = ctx.sampleRate * 0.09;
+                const bufferSize = Math.floor(ctx.sampleRate * 0.08);
                 const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
                 const data = buffer.getChannelData(0);
                 for (let i = 0; i < bufferSize; i++) {
-                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.015));
+                    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.22));
                 }
                 const noise = ctx.createBufferSource();
                 noise.buffer = buffer;
+
                 const gain = ctx.createGain();
-                gain.gain.setValueAtTime(1.0, ctx.currentTime);
-                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.09);
+                gain.gain.setValueAtTime(0.95, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
+
                 noise.connect(gain);
                 gain.connect(ctx.destination);
                 noise.start();
@@ -621,19 +555,9 @@
             }
         }
 
-        // Đọc Số báo danh (SBD) bằng Web Speech API nếu được bật
+        // Đã tắt đọc thành tiếng Số báo danh (SBD) theo yêu cầu
         function speakSbd(sbd, total) {
-            const chk = document.getElementById('chkReadSbd');
-            const chkSound = document.getElementById('chkSound');
-            if (!chk || !chk.checked || (chkSound && !chkSound.checked) || !('speechSynthesis' in window)) return;
-            try {
-                window.speechSynthesis.cancel();
-                const digits = String(sbd).split('').join(' ');
-                const utter = new SpeechSynthesisUtterance(`Số báo danh ${digits}. ${total} điểm.`);
-                utter.lang = 'vi-VN';
-                utter.rate = 1.1;
-                window.speechSynthesis.speak(utter);
-            } catch (e) { /* bỏ qua nếu trình duyệt không hỗ trợ */ }
+            return;
         }
 
         function switchTab(tabName) {
@@ -792,7 +716,6 @@
             const key = exam.answerKeys[state.activeCode];
             let html = '';
 
-            // Phần I
             if (cfg.p1 > 0) {
                 html += `<div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
                     <h3 class="font-bold text-sm text-slate-800 mb-3">Phần I: Trắc nghiệm nhiều lựa chọn (${cfg.p1} câu)</h3>
@@ -811,7 +734,6 @@
                 html += `</div></div>`;
             }
 
-            // Phần II
             if (cfg.p2 > 0) {
                 html += `<div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
                     <h3 class="font-bold text-sm text-slate-800 mb-3">Phần II: Trắc nghiệm Đúng / Sai (${cfg.p2} câu)</h3>
@@ -832,7 +754,6 @@
                 html += `</div></div>`;
             }
 
-            // Phần III
             if (cfg.p3 > 0) {
                 html += `<div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
                     <h3 class="font-bold text-sm text-slate-800 mb-3">Phần III: Trắc nghiệm trả lời ngắn (${cfg.p3} câu)</h3>
@@ -909,16 +830,13 @@
             showToast(`Đã lưu đáp án mã đề ${state.activeCode}!`, 'success');
         }
 
-        // Tải file mẫu Excel hỗ trợ nhiều mã đề trên 1 sheet (có hướng dẫn chi tiết)
         function downloadAnswerTemplate() {
             const exam = getActiveExam();
             const cfg = getExamConfig(exam);
             const existingCodes = Object.keys(exam.answerKeys);
-            // Đảm bảo file mẫu luôn có ít nhất 2-3 cột mã đề để dễ hình dung cách nhập hàng loạt
             const codes = existingCodes.length >= 2 ? existingCodes : [...existingCodes, '102', '103'].slice(0, 3);
 
             const rows = [];
-            // Phần I
             for (let i = 1; i <= cfg.p1; i++) {
                 const r = { 'Phần': 'P1', 'Câu': i };
                 codes.forEach(c => {
@@ -927,7 +845,6 @@
                 });
                 rows.push(r);
             }
-            // Phần II
             for (let i = 1; i <= cfg.p2; i++) {
                 ['a', 'b', 'c', 'd'].forEach(s => {
                     const r = { 'Phần': 'P2', 'Câu': `${i}${s}` };
@@ -938,7 +855,6 @@
                     rows.push(r);
                 });
             }
-            // Phần III
             for (let i = 1; i <= cfg.p3; i++) {
                 const r = { 'Phần': 'P3', 'Câu': i };
                 codes.forEach(c => {
@@ -953,7 +869,6 @@
             ws['!cols'] = [{ wch: 8 }, { wch: 8 }, ...codes.map(() => ({ wch: 12 }))];
             XLSX.utils.book_append_sheet(wb, ws, 'DapAn');
 
-            // Sheet hướng dẫn ngắn gọn
             const guideRows = [
                 { 'Mục': 'Cách thêm mã đề', 'Hướng dẫn': 'Thêm cột mới bên phải (VD: Mã đề 104, Mã đề 105... hoặc chỉ ghi số 104, 105)' },
                 { 'Mục': 'Phần I (P1)', 'Hướng dẫn': 'Điền A, B, C hoặc D' },
@@ -968,7 +883,6 @@
             showToast('Đã tải file mẫu Excel (kèm sheet Hướng dẫn)!', 'success');
         }
 
-        // Nhập đáp án tất cả mã đề từ 1 file Excel
         function importAnswersFromExcel(event) {
             const file = event.target.files[0];
             if (!file) return;
@@ -983,8 +897,6 @@
 
                     const exam = getActiveExam();
                     const cfg = getExamConfig(exam);
-
-                    // Chuẩn hóa tên cột mã đề: hỗ trợ "Mã đề 101", "Ma de 101", "101"...
                     const rawHeaders = Object.keys(rows[0]).filter(h => {
                         const hl = h.toLowerCase().trim();
                         return hl !== 'phần' && hl !== 'phan' && hl !== 'câu' && hl !== 'cau' && hl !== '';
@@ -1006,7 +918,6 @@
                         const part = String(row['Phần'] ?? row['Phan'] ?? '').toUpperCase().trim();
                         const qRaw = String(row['Câu'] ?? row['Cau'] ?? '').trim();
                         if (!part || !qRaw) return;
-
                         rawHeaders.forEach(h => {
                             const code = codeMap[h];
                             if (!code) return;
@@ -1031,7 +942,7 @@
                     await dbPut('exams', exam);
                     state.activeCode = importedCodes[0];
                     renderAnswerKeyEditor();
-                    showToast(`Đã nạp thành công ${importedCodes.length} mã đề (${importedCodes.join(', ')}) từ Excel!`, 'success');
+                    showToast(`Đã nạp ${importedCodes.length} mã đề (${importedCodes.join(', ')}) từ Excel!`, 'success');
                 } catch (err) {
                     console.error(err);
                     showToast('Lỗi đọc file Excel đáp án! Vui lòng dùng đúng file mẫu.', 'error');
@@ -1041,16 +952,12 @@
             event.target.value = '';
         }
 
-        function scanMasterAnswerKey() {
-            showToast('Chế độ quét phiếu chuẩn đã sẵn sàng. Hãy chuyển sang tab Chấm thi để chụp phiếu mẫu!', 'info');
-            switchTab('scan');
-        }
-
         /* =========================================================
            6. CAMERA, NHẬN DIỆN 4 Ô VUÔNG ĐỊNH VỊ & CHẤM ẢNH THỰC TẾ
            ========================================================= */
         async function toggleCamera() {
             const btn = document.getElementById('btnToggleCamera');
+            const btnFlash = document.getElementById('btnToggleFlash');
             const video = document.getElementById('cameraVideo');
             const ph = document.getElementById('cameraPlaceholder');
             const scanLine = document.getElementById('scanLineEl');
@@ -1058,10 +965,15 @@
             if (state.cameraActive) {
                 if (state.cameraStream) state.cameraStream.getTracks().forEach(t => t.stop());
                 state.cameraActive = false;
+                state.flashOn = false;
                 video.srcObject = null;
                 ph.classList.remove('hidden');
                 scanLine.classList.add('hidden');
                 btn.textContent = '▶ Bật Camera';
+                if (btnFlash) {
+                    btnFlash.classList.add('hidden');
+                    btnFlash.textContent = '🔦 Bật Flash';
+                }
                 document.getElementById('statusDot').className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
                 document.getElementById('statusText').textContent = 'Camera đang tắt';
                 ['fidTL', 'fidTR', 'fidBL', 'fidBR'].forEach(id => document.getElementById(id).classList.remove('matched'));
@@ -1072,8 +984,8 @@
                 const stream = await navigator.mediaDevices.getUserMedia({
                     video: {
                         facingMode: { ideal: 'environment' },
-                        width: { ideal: 1080 },
-                        height: { ideal: 1440 }
+                        width: { ideal: 1280 },
+                        height: { ideal: 1700 }
                     },
                     audio: false
                 });
@@ -1083,8 +995,15 @@
                 ph.classList.add('hidden');
                 scanLine.classList.remove('hidden');
                 btn.textContent = '⏹ Tắt Camera';
+
+                const track = stream.getVideoTracks()[0];
+                if (track && typeof track.getCapabilities === 'function') {
+                    const caps = track.getCapabilities();
+                    if (caps.torch && btnFlash) btnFlash.classList.remove('hidden');
+                }
+
                 document.getElementById('statusDot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
-                document.getElementById('statusText').textContent = 'Đưa 4 ô vuông đen của phiếu vào 4 khung góc...';
+                document.getElementById('statusText').textContent = 'Đưa điện thoại lại gần, canh 4 ô vuông đen...';
                 requestAnimationFrame(processCameraFrame);
             } catch (err) {
                 console.error('Lỗi bật Camera:', err);
@@ -1092,7 +1011,25 @@
             }
         }
 
-        // Thuật toán kiểm tra độ tương phản (ô vuông đen nằm trên viền giấy trắng) tại 4 góc để tránh nhầm nền đen khác
+        async function toggleFlash() {
+            if (!state.cameraStream) return;
+            const track = state.cameraStream.getVideoTracks()[0];
+            if (!track) return;
+            const btnFlash = document.getElementById('btnToggleFlash');
+            try {
+                state.flashOn = !state.flashOn;
+                await track.applyConstraints({ advanced: [{ torch: state.flashOn }] });
+                if (btnFlash) {
+                    btnFlash.textContent = state.flashOn ? '💡 Tắt Flash' : '🔦 Bật Flash';
+                    btnFlash.classList.toggle('bg-amber-500', !state.flashOn);
+                    btnFlash.classList.toggle('bg-slate-700', state.flashOn);
+                }
+            } catch (err) {
+                console.warn('Không điều khiển được đèn Flash:', err);
+                showToast('Thiết bị này không hỗ trợ bật đèn Flash trực tiếp.', 'warning');
+            }
+        }
+
         function processCameraFrame() {
             if (!state.cameraActive) return;
             const video = document.getElementById('cameraVideo');
@@ -1101,7 +1038,6 @@
             const statusText = document.getElementById('statusText');
 
             if (video.readyState >= 2 && video.videoWidth > 0) {
-                // Khung dọc 3:4 khớp với tỷ lệ Camera trên giao diện
                 const w = 120, h = 160;
                 canvas.width = w;
                 canvas.height = h;
@@ -1109,7 +1045,6 @@
                 ctx.drawImage(video, 0, 0, w, h);
                 const imgData = ctx.getImageData(0, 0, w, h).data;
 
-                // Lấy độ sáng (luminance 0..255) tại tọa độ (x, y)
                 const getLum = (x, y) => {
                     const ix = Math.max(0, Math.min(w - 1, Math.round(x)));
                     const iy = Math.max(0, Math.min(h - 1, Math.round(y)));
@@ -1117,36 +1052,25 @@
                     return 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
                 };
 
-                // Đánh giá 1 điểm (cx, cy) có phải là ô vuông đen nằm trên nền giấy trắng hay không
                 const checkMarkerAt = (centerX, centerY) => {
                     let innerSum = 0, innerCnt = 0;
                     let ringSum = 0, ringCnt = 0;
-
-                    for (let dy = -10; dy <= 10; dy++) {
-                        for (let dx = -10; dx <= 10; dx++) {
+                    for (let dy = -9; dy <= 9; dy++) {
+                        for (let dx = -9; dx <= 9; dx++) {
                             const maxD = Math.max(Math.abs(dx), Math.abs(dy));
                             const lum = getLum(centerX + dx, centerY + dy);
-                            if (maxD <= 3) {
-                                innerSum += lum;
-                                innerCnt++;
-                            } else if (maxD >= 6 && maxD <= 10) {
-                                ringSum += lum;
-                                ringCnt++;
-                            }
+                            if (maxD <= 3) { innerSum += lum; innerCnt++; }
+                            else if (maxD >= 5 && maxD <= 9) { ringSum += lum; ringCnt++; }
                         }
                     }
-
-                    const innerAvg = innerSum / innerCnt; // Tâm phải tối (đen)
-                    const ringAvg = ringSum / ringCnt;    // Viền xung quanh phải sáng (giấy trắng)
-                    const contrast = ringAvg - innerAvg;
-                    return innerAvg < 125 && ringAvg > 110 && contrast > 35;
+                    const innerAvg = innerSum / innerCnt;
+                    const ringAvg = ringSum / ringCnt;
+                    return innerAvg < 95 && ringAvg > 135 && (ringAvg - innerAvg) > 55;
                 };
 
-                // Quét linh hoạt trong vùng lân cận mỗi góc để không bắt người dùng canh quá cứng hay quá xa
                 const findMarkerInZone = (xStart, xEnd, yStart, yEnd) => {
-                    const step = 4;
-                    for (let y = yStart; y <= yEnd; y += step) {
-                        for (let x = xStart; x <= xEnd; x += step) {
+                    for (let y = yStart; y <= yEnd; y += 3) {
+                        for (let x = xStart; x <= xEnd; x += 3) {
                             if (checkMarkerAt(x, y)) return true;
                         }
                     }
@@ -1154,10 +1078,10 @@
                 };
 
                 const matched = [
-                    findMarkerInZone(8, 34, 8, 38),
-                    findMarkerInZone(w - 34, w - 8, 8, 38),
-                    findMarkerInZone(8, 34, h - 38, h - 8),
-                    findMarkerInZone(w - 34, w - 8, h - 38, h - 8)
+                    findMarkerInZone(8, 34, 8, 36),
+                    findMarkerInZone(w - 34, w - 8, 8, 36),
+                    findMarkerInZone(8, 34, h - 36, h - 8),
+                    findMarkerInZone(w - 34, w - 8, h - 36, h - 8)
                 ];
 
                 ['fidTL', 'fidTR', 'fidBL', 'fidBR'].forEach((id, idx) => {
@@ -1168,18 +1092,20 @@
                 const autoCap = document.getElementById('chkAutoCapture')?.checked !== false;
 
                 if (allMatched) {
+                    state.matchStreak = (state.matchStreak || 0) + 1;
                     statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500';
-                    statusText.textContent = 'Đã khớp 4 ô vuông đen trên giấy! Đang chấm...';
-                    if (autoCap && Date.now() - state.lastScanTime > 3200) {
+                    statusText.textContent = 'Đã khớp 4 ô vuông đen trên giấy! Giữ chắc tay...';
+                    if (autoCap && state.matchStreak >= 3 && Date.now() - state.lastScanTime > 3200) {
                         state.lastScanTime = Date.now();
+                        state.matchStreak = 0;
                         captureFrameAndGrade(video);
                     }
                 } else {
+                    state.matchStreak = 0;
                     statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
-                    statusText.textContent = 'Đưa 4 ô vuông đen của phiếu vào 4 khung góc...';
+                    statusText.textContent = 'Đưa điện thoại lại gần, canh 4 ô vuông đen...';
                 }
             }
-
             requestAnimationFrame(processCameraFrame);
         }
 
@@ -1226,7 +1152,6 @@
             event.target.value = '';
         }
 
-        // Xử lý chấm điểm từ ảnh thực tế bằng OMR Canvas (không hỏi lúc chấm, tự chọn ô đậm hơn & thống kê nghi ngờ)
         async function processRealImageAndGrade(originalDataUrl) {
             const exam = getActiveExam();
             if (!exam) return showToast('Vui lòng tạo/chọn bài thi trước!', 'warning');
@@ -1240,7 +1165,6 @@
                 im.src = originalDataUrl;
             });
 
-            // Chuẩn hóa ảnh về canvas 1000x1400 để đo mật độ điểm ảnh ổn định
             const normW = 1000, normH = 1400;
             const normCanvas = document.createElement('canvas');
             normCanvas.width = normW;
@@ -1248,7 +1172,6 @@
             const nCtx = normCanvas.getContext('2d', { willReadFrequently: true });
             nCtx.drawImage(img, 0, 0, normW, normH);
 
-            // Đo độ đậm trung bình (0..1) trong vùng ô tô (1 = đen đậm, 0 = trắng)
             const measureFill = (nx, ny, radius = 10) => {
                 const x0 = Math.max(0, Math.floor(nx * normW - radius));
                 const y0 = Math.max(0, Math.floor(ny * normH - radius));
@@ -1263,7 +1186,6 @@
                 return count ? sumDark / count : 0;
             };
 
-            // 1. Đọc Mã đề (3 cột 0-9) từ vùng 8. Mã đề
             let detectedCode = '';
             const cCfg = SHEET_TEMPLATE.code;
             for (let col = 0; col < cCfg.cols; col++) {
@@ -1279,7 +1201,6 @@
             const code = exam.answerKeys[detectedCode] ? detectedCode : (codes[0] || '101');
             const key = exam.answerKeys[code];
 
-            // 2. Quét ô tô Số báo danh (6 cột 0-9) nếu bật tùy chọn "Quét ô SBD"
             const readSbd = document.getElementById('chkReadSbd')?.checked !== false;
             let sbd = '000000';
             if (readSbd) {
@@ -1303,7 +1224,6 @@
             const suspiciousItems = [];
             const overlayMarks = [];
 
-            // 3. Đọc PHẦN I (40 câu, 4 cột A/B/C/D)
             for (const blk of SHEET_TEMPLATE.part1.blocks) {
                 const qCount = blk.endQ - blk.startQ + 1;
                 for (let idx = 0; idx < qCount; idx++) {
@@ -1317,18 +1237,14 @@
 
                     const top = scores[0], second = scores[1];
                     ansP1[qNum] = top.opt;
-
-                    // Nghi tẩy xóa / tô 2 ô nếu ô thứ 2 gần bằng ô đậm nhất
                     if (top.fill > 0.25 && (top.fill - second.fill) < 0.08) {
                         suspiciousNotes.push(`P.I Câu ${qNum} (nghi tẩy xóa)`);
                         suspiciousItems.push({ part: 'p1', q: qNum, label: `Phần I - Câu ${qNum}`, picked: top.opt, keyAns: key?.p1?.[qNum] });
                     }
-                    const isCorrect = key?.p1?.[qNum] === top.opt;
-                    overlayMarks.push({ x: top.x, y: top.y, ok: isCorrect });
+                    overlayMarks.push({ x: top.x, y: top.y, ok: key?.p1?.[qNum] === top.opt });
                 }
             }
 
-            // 4. Đọc PHẦN II (8 câu, 4 ý a/b/c/d, Đúng/Sai)
             const subKeys = ['a', 'b', 'c', 'd'];
             for (const blk of SHEET_TEMPLATE.part2.blocks) {
                 blk.questions.forEach((qNum, qi) => {
@@ -1342,27 +1258,23 @@
                         const xFalse = blk.x0 + 0.75 * (blk.x1 - blk.x0);
                         const fTrue = measureFill(xTrue, y, 8);
                         const fFalse = measureFill(xFalse, y, 8);
-
                         const picked = fTrue >= fFalse ? 'Đ' : 'S';
                         ansP2[qNum][sub] = picked;
                         if (Math.abs(fTrue - fFalse) < 0.06 && Math.max(fTrue, fFalse) > 0.25) {
                             suspiciousNotes.push(`P.II Câu ${qNum}${sub} (nghi tẩy xóa)`);
                             suspiciousItems.push({ part: 'p2', q: qNum, sub, label: `Phần II - Câu ${qNum}${sub}`, picked, keyAns: key?.p2?.[qNum]?.[sub] });
                         }
-                        const isCorrect = key?.p2?.[qNum]?.[sub] === picked;
-                        overlayMarks.push({ x: picked === 'Đ' ? xTrue : xFalse, y, ok: isCorrect });
+                        overlayMarks.push({ x: picked === 'Đ' ? xTrue : xFalse, y, ok: key?.p2?.[qNum]?.[sub] === picked });
                     });
                 });
             }
 
-            // 5. Đọc PHẦN III (6 câu trả lời ngắn)
             const p3Cfg = SHEET_TEMPLATE.part3;
             const colW = (p3Cfg.x1 - p3Cfg.x0) / p3Cfg.cols;
             for (let qNum = 1; qNum <= Math.min(cfg.p3, p3Cfg.cols); qNum++) {
                 const x0 = p3Cfg.x0 + (qNum - 1) * colW;
                 let sign = '';
                 if (measureFill(x0 + colW * 0.2, p3Cfg.y0 + 0.015, 7) > 0.34) sign = '-';
-
                 let numStr = sign;
                 for (let row = 0; row < 10; row++) {
                     const y = p3Cfg.y0 + 0.055 + (row / 9.5) * (p3Cfg.y1 - p3Cfg.y0 - 0.065);
@@ -1410,12 +1322,10 @@
             showToast(`Đã chấm SBD ${paper.sbd} (Mã ${paper.code}): ${paper.totalScore} điểm`, 'success');
         }
 
-        // Tính điểm tuyệt đối theo đáp án chuẩn & vẽ vòng tròn xanh/đỏ + điểm số lên bản sao của ẢNH CHỤP THỰC TẾ
         function computeScore(paper, exam) {
             return new Promise((resolve) => {
                 const cfg = getExamConfig(exam);
                 const key = exam.answerKeys[paper.code] || exam.answerKeys[Object.keys(exam.answerKeys)[0]];
-
                 const normalizeNum = (v) => String(v ?? '').trim().replace(/\s+/g, '').replace(',', '.');
 
                 let s1 = 0, s2 = 0, s3 = 0;
@@ -1458,7 +1368,6 @@
                     const ctx = c.getContext('2d');
                     ctx.drawImage(img, 0, 0);
 
-                    // Vẽ vòng tròn xanh/đỏ tại các ô đã chấm theo mẫu phiếu
                     if (Array.isArray(paper.overlayMarks)) {
                         const r = Math.max(8, Math.round(Math.min(img.width, img.height) * 0.011));
                         ctx.lineWidth = Math.max(2, Math.round(r * 0.25));
@@ -1470,7 +1379,6 @@
                         });
                     }
 
-                    // Thanh thông tin chấm điểm ở góc trên ảnh thật
                     const barH = Math.max(56, Math.round(img.height * 0.065));
                     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
                     ctx.fillRect(0, 0, img.width, barH);
@@ -1674,7 +1582,6 @@
                         if (inp) p.answers.p3[item.q] = inp.value.trim();
                     }
                 });
-                // Sau khi người chấm đã quyết định, xóa các mục nghi ngờ đã chốt
                 p.suspiciousItems = [];
                 p.suspiciousNotes = [];
                 await computeScore(p, exam);
@@ -1693,6 +1600,7 @@
                 renderSessionList();
                 showToast('Đã chấm lại phiếu từ ảnh gốc theo đáp án chuẩn!', 'success');
             };
+
             const m = document.getElementById('paperDetailModal');
             m.classList.remove('hidden');
             m.classList.add('flex');
@@ -1741,7 +1649,6 @@
             showToast(`Đã chấm lại toàn bộ ${state.results.length} bài từ ảnh gốc!`, 'success');
         }
 
-        // Tải tất cả ảnh chia thành 2 loại riêng: 'original' và 'annotated'
         function downloadAllImages(type = 'annotated') {
             if (!state.results.length) return showToast('Chưa có ảnh nào để tải!', 'warning');
             const label = type === 'original' ? 'GOC' : 'DACHAM';
