@@ -185,10 +185,18 @@
                         
                         <!-- 4 ô vuông định vị (Fiducial Markers) trên giao diện -->
                         <div id="fiducialGuides" class="absolute inset-6 sm:inset-10 pointer-events-none hidden">
-                            <div id="marker-tl" class="absolute top-0 left-0 w-10 h-10 border-t-4 border-l-4 border-red-500 rounded-tl-lg transition-colors duration-200"></div>
-                            <div id="marker-tr" class="absolute top-0 right-0 w-10 h-10 border-t-4 border-r-4 border-red-500 rounded-tr-lg transition-colors duration-200"></div>
-                            <div id="marker-bl" class="absolute bottom-0 left-0 w-10 h-10 border-b-4 border-l-4 border-red-500 rounded-bl-lg transition-colors duration-200"></div>
-                            <div id="marker-br" class="absolute bottom-0 right-0 w-10 h-10 border-b-4 border-r-4 border-red-500 rounded-br-lg transition-colors duration-200"></div>
+                            <div id="marker-tl" class="absolute top-0 left-0 w-11 h-11 border-4 border-red-500 bg-red-500/15 rounded-sm transition-colors duration-200 flex items-center justify-center">
+                                <div class="w-2.5 h-2.5 bg-red-500/60 rounded-sm"></div>
+                            </div>
+                            <div id="marker-tr" class="absolute top-0 right-0 w-11 h-11 border-4 border-red-500 bg-red-500/15 rounded-sm transition-colors duration-200 flex items-center justify-center">
+                                <div class="w-2.5 h-2.5 bg-red-500/60 rounded-sm"></div>
+                            </div>
+                            <div id="marker-bl" class="absolute bottom-0 left-0 w-11 h-11 border-4 border-red-500 bg-red-500/15 rounded-sm transition-colors duration-200 flex items-center justify-center">
+                                <div class="w-2.5 h-2.5 bg-red-500/60 rounded-sm"></div>
+                            </div>
+                            <div id="marker-br" class="absolute bottom-0 right-0 w-11 h-11 border-4 border-red-500 bg-red-500/15 rounded-sm transition-colors duration-200 flex items-center justify-center">
+                                <div class="w-2.5 h-2.5 bg-red-500/60 rounded-sm"></div>
+                            </div>
                             <div class="scan-line"></div>
                         </div>
 
@@ -247,6 +255,12 @@
                         <p class="text-sm text-slate-500">Lưu trữ kép (Ảnh gốc & Ảnh đã chấm) trong IndexedDB của trình duyệt</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="downloadAllImages('original')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition">
+                            <i class="fa-solid fa-image"></i><span>Tải ảnh gốc</span>
+                        </button>
+                        <button onclick="downloadAllImages('annotated')" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3.5 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition">
+                            <i class="fa-solid fa-download"></i><span>Tải ảnh đã chấm</span>
+                        </button>
                         <button onclick="regradeAllPapers()" class="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 px-4 py-2 rounded-xl text-sm font-semibold flex items-center gap-2 transition">
                             <i class="fa-solid fa-rotate"></i><span>Chấm lại cả lớp</span>
                         </button>
@@ -321,14 +335,42 @@
                 </div>
                 <div>
                     <label class="block text-sm font-medium text-slate-700 mb-1">Môn học (Tự động cấu hình chuẩn BGD 2025)</label>
-                    <select id="newExamSubject" class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white">
+                    <select id="newExamSubject" onchange="toggleCustomSubjectConfig()" class="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white">
                         <option value="toan">Toán học (P1: 12 câu, P2: 4 câu, P3: 6 câu)</option>
                         <option value="ly">Vật lí (P1: 18 câu, P2: 4 câu, P3: 6 câu)</option>
                         <option value="hoa">Hóa học (P1: 18 câu, P2: 4 câu, P3: 6 câu)</option>
                         <option value="sinh">Sinh học (P1: 18 câu, P2: 4 câu, P3: 6 câu)</option>
                         <option value="anh">Ngoại ngữ (P1: 40 câu)</option>
                         <option value="khxh">Lịch sử / Địa lí / GDKT&PL (P1: 24 câu, P2: 4 câu)</option>
+                        <option value="custom">Môn khác (Tự cấu hình số câu & điểm)</option>
                     </select>
+                </div>
+                <!-- Vùng tự cấu hình khi chọn Môn khác -->
+                <div id="customSubjectConfig" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5 text-sm">
+                    <div class="grid grid-cols-3 gap-2">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">Số câu P1</label>
+                            <input type="number" id="customP1" value="12" min="0" max="60" class="w-full border border-slate-300 rounded-lg px-2 py-1 text-center font-semibold">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">Số câu P2</label>
+                            <input type="number" id="customP2" value="4" min="0" max="20" class="w-full border border-slate-300 rounded-lg px-2 py-1 text-center font-semibold">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">Số câu P3</label>
+                            <input type="number" id="customP3" value="6" min="0" max="20" class="w-full border border-slate-300 rounded-lg px-2 py-1 text-center font-semibold">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">Điểm mỗi câu P1</label>
+                            <input type="number" id="customP1Score" value="0.25" step="0.05" min="0" class="w-full border border-slate-300 rounded-lg px-2 py-1 text-center font-semibold">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-600 mb-1">Điểm mỗi câu P3</label>
+                            <input type="number" id="customP3Score" value="0.25" step="0.05" min="0" class="w-full border border-slate-300 rounded-lg px-2 py-1 text-center font-semibold">
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="flex justify-end gap-2 pt-2">
@@ -397,10 +439,11 @@
             hoa:  { name: 'Hóa học',  p1: 18, p2: 4, p3: 6, p1Score: 0.25, p3Score: 0.25 },
             sinh: { name: 'Sinh học', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p3Score: 0.25 },
             anh:  { name: 'Ngoại ngữ',p1: 40, p2: 0, p3: 0, p1Score: 0.25, p3Score: 0 },
-            khxh: { name: 'KHXH (Sử/Địa/GDKT)', p1: 24, p2: 4, p3: 0, p1Score: 0.25, p3Score: 0 }
+            khxh: { name: 'KHXH (Sử/Địa/GDKT)', p1: 24, p2: 4, p3: 0, p1Score: 0.25, p3Score: 0 },
+            custom: { name: 'Môn khác (Tự cấu hình)', p1: 12, p2: 4, p3: 6, p1Score: 0.25, p3Score: 0.25 }
         };
 
-        // Thang điểm Phần II (Đúng/Sai 4 ý) theo quy định Bộ GD&ĐT
+        // Quy đổi điểm Phần II (Đúng/Sai) theo chuẩn Bộ GD&ĐT 2025
         function calcPart2Score(correctCount) {
             if (correctCount === 1) return 0.1;
             if (correctCount === 2) return 0.25;
@@ -534,8 +577,8 @@
         /* =========================================================================
          * 4. QUẢN LÝ BÀI THI & ĐÁP ÁN
          * ========================================================================= */
-        function createDefaultAnswers(subjectKey) {
-            const cfg = SUBJECT_CONFIGS[subjectKey];
+        function createDefaultAnswers(subjectKey, customConfig = null) {
+            const cfg = customConfig || SUBJECT_CONFIGS[subjectKey] || SUBJECT_CONFIGS.toan;
             const p1 = Array(cfg.p1).fill('A');
             const p2 = Array.from({ length: cfg.p2 }, () => ['Đ', 'S', 'Đ', 'S']);
             const p3 = Array(cfg.p3).fill('1,5');
@@ -575,6 +618,15 @@
             return state.exams.find(e => e.id === state.activeExamId);
         }
 
+        // Lấy cấu hình số câu & điểm của bài thi (hỗ trợ cả môn khác tự cấu hình)
+        function getExamConfig(exam) {
+            if (!exam) return SUBJECT_CONFIGS.toan;
+            if (exam.subject === 'custom' && exam.customConfig) {
+                return exam.customConfig;
+            }
+            return SUBJECT_CONFIGS[exam.subject] || SUBJECT_CONFIGS.toan;
+        }
+
         function updateActiveExamHeader() {
             const exam = getActiveExam();
             document.getElementById('activeExamName').textContent = exam ? exam.name : 'Chưa chọn bài thi';
@@ -584,7 +636,7 @@
             const grid = document.getElementById('examListGrid');
             grid.innerHTML = '';
             state.exams.forEach(exam => {
-                const cfg = SUBJECT_CONFIGS[exam.subject];
+                const cfg = getExamConfig(exam);
                 const isActive = exam.id === state.activeExamId;
                 const card = document.createElement('div');
                 card.className = `p-4 rounded-2xl border-2 transition cursor-pointer ${isActive ? 'border-indigo-600 bg-indigo-50/40' : 'border-slate-200 bg-white hover:border-indigo-300'}`;
@@ -626,19 +678,38 @@
             document.getElementById('createExamModal').classList.remove('flex');
         }
 
+        function toggleCustomSubjectConfig() {
+            const subject = document.getElementById('newExamSubject').value;
+            const box = document.getElementById('customSubjectConfig');
+            box.classList.toggle('hidden', subject !== 'custom');
+        }
+
         async function createNewExam() {
             const name = document.getElementById('newExamName').value.trim();
             const subject = document.getElementById('newExamSubject').value;
             if (!name) return showToast('Vui lòng nhập tên bài thi!', 'warning');
 
+            let customConfig = null;
+            if (subject === 'custom') {
+                customConfig = {
+                    name: 'Môn khác',
+                    p1: Math.max(0, parseInt(document.getElementById('customP1').value) || 0),
+                    p2: Math.max(0, parseInt(document.getElementById('customP2').value) || 0),
+                    p3: Math.max(0, parseInt(document.getElementById('customP3').value) || 0),
+                    p1Score: parseFloat(document.getElementById('customP1Score').value) || 0,
+                    p3Score: parseFloat(document.getElementById('customP3Score').value) || 0
+                };
+            }
+
             const newExam = {
                 id: 'exam_' + Date.now(),
                 name,
                 subject,
+                customConfig,
                 createdAt: new Date().toLocaleDateString('vi-VN'),
                 answerKeys: {
-                    '101': createDefaultAnswers(subject),
-                    '102': createDefaultAnswers(subject)
+                    '101': createDefaultAnswers(subject, customConfig),
+                    '102': createDefaultAnswers(subject, customConfig)
                 }
             };
             await dbPut('exams', newExam);
@@ -659,7 +730,7 @@
                 container.innerHTML = '<p class="text-slate-500">Vui lòng chọn một bài thi trước.</p>';
                 return;
             }
-            const cfg = SUBJECT_CONFIGS[exam.subject];
+            const cfg = getExamConfig(exam);
             document.getElementById('answerExamSubtitle').textContent = `${exam.name} (${cfg.name})`;
 
             const select = document.getElementById('examCodeSelect');
@@ -754,7 +825,7 @@
             const exam = getActiveExam();
             const existing = Object.keys(exam.answerKeys).map(Number);
             const nextCode = String((existing.length ? Math.max(...existing) : 100) + 1);
-            exam.answerKeys[nextCode] = createDefaultAnswers(exam.subject);
+            exam.answerKeys[nextCode] = createDefaultAnswers(exam.subject, exam.customConfig);
             await dbPut('exams', exam);
             document.getElementById('examCodeSelect').innerHTML += `<option value="${nextCode}">Mã đề ${nextCode}</option>`;
             document.getElementById('examCodeSelect').value = nextCode;
@@ -767,21 +838,34 @@
         }
 
         /* =========================================================================
-         * 5. EXCEL IMPORT / EXPORT (SHEETJS)
+         * 5. EXCEL IMPORT / EXPORT (SHEETJS) - HỖ TRỢ NHIỀU MÃ ĐỀ TRÊN 1 FILE
          * ========================================================================= */
         function downloadAnswerTemplate() {
             const exam = getActiveExam();
-            const cfg = SUBJECT_CONFIGS[exam.subject];
+            const cfg = getExamConfig(exam);
+            const codes = Object.keys(exam.answerKeys);
             const rows = [];
-            for (let i = 0; i < cfg.p1; i++) rows.push({ Phan: 'I', Cau: i + 1, '101': exam.answerKeys['101']?.p1[i] || 'A' });
-            for (let i = 0; i < cfg.p2; i++) rows.push({ Phan: 'II', Cau: i + 1, '101': (exam.answerKeys['101']?.p2[i] || ['Đ','S','Đ','S']).join(',') });
-            for (let i = 0; i < cfg.p3; i++) rows.push({ Phan: 'III', Cau: i + 1, '101': exam.answerKeys['101']?.p3[i] || '1,5' });
+            for (let i = 0; i < cfg.p1; i++) {
+                const row = { Phan: 'I', Cau: i + 1 };
+                codes.forEach(c => row[c] = exam.answerKeys[c]?.p1[i] || 'A');
+                rows.push(row);
+            }
+            for (let i = 0; i < cfg.p2; i++) {
+                const row = { Phan: 'II', Cau: i + 1 };
+                codes.forEach(c => row[c] = (exam.answerKeys[c]?.p2[i] || ['Đ','S','Đ','S']).join(','));
+                rows.push(row);
+            }
+            for (let i = 0; i < cfg.p3; i++) {
+                const row = { Phan: 'III', Cau: i + 1 };
+                codes.forEach(c => row[c] = exam.answerKeys[c]?.p3[i] || '1,5');
+                rows.push(row);
+            }
 
             const ws = XLSX.utils.json_to_sheet(rows);
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, 'DapAnMau');
-            XLSX.writeFile(wb, `Mau_Dap_An_${exam.subject}.xlsx`);
-            showToast('Đã tải file mẫu Excel!', 'success');
+            XLSX.writeFile(wb, `Mau_Dap_An_${exam.subject}_NhieuMaDe.xlsx`);
+            showToast('Đã tải file mẫu Excel (hỗ trợ nhiều mã đề)!', 'success');
         }
 
         function importAnswersFromExcel(event) {
@@ -795,7 +879,38 @@
                     const ws = wb.Sheets[wb.SheetNames[0]];
                     const json = XLSX.utils.sheet_to_json(ws);
                     if (json.length === 0) return showToast('File Excel trống!', 'warning');
-                    showToast(`Đã đọc ${json.length} dòng đáp án từ Excel!`, 'success');
+
+                    const exam = getActiveExam();
+                    const headers = Object.keys(json[0]);
+                    // Tất cả các cột khác cột Phan và Cau được hiểu là Mã đề
+                    const codeCols = headers.filter(h => h.toLowerCase() !== 'phan' && h.toLowerCase() !== 'cau');
+                    if (codeCols.length === 0) return showToast('Không tìm thấy cột Mã đề nào trong file Excel!', 'warning');
+
+                    codeCols.forEach(code => {
+                        const cleanCode = String(code).trim();
+                        if (!exam.answerKeys[cleanCode]) {
+                            exam.answerKeys[cleanCode] = createDefaultAnswers(exam.subject, exam.customConfig);
+                        }
+                    });
+
+                    json.forEach(row => {
+                        const phan = String(row.Phan || row.phan || '').trim().toUpperCase();
+                        const cauIdx = parseInt(row.Cau || row.cau) - 1;
+                        if (isNaN(cauIdx) || cauIdx < 0) return;
+
+                        codeCols.forEach(code => {
+                            const cleanCode = String(code).trim();
+                            const val = row[code] !== undefined ? String(row[code]).trim() : '';
+                            if (!val) return;
+                            if (phan === 'I') exam.answerKeys[cleanCode].p1[cauIdx] = val.toUpperCase();
+                            else if (phan === 'II') exam.answerKeys[cleanCode].p2[cauIdx] = val.split(',').map(s => s.trim().toUpperCase());
+                            else if (phan === 'III') exam.answerKeys[cleanCode].p3[cauIdx] = val;
+                        });
+                    });
+
+                    await dbPut('exams', exam);
+                    renderAnswerEditor();
+                    showToast(`Đã nhập thành công ${codeCols.length} mã đề từ 1 file Excel!`, 'success');
                 } catch (err) {
                     showToast('Lỗi đọc file Excel. Vui lòng dùng file mẫu.', 'error');
                 }
@@ -904,8 +1019,15 @@
 
                 const updateMarkerUI = (id, matched) => {
                     const el = document.getElementById(id);
+                    const dot = el.querySelector('div');
                     el.classList.toggle('border-emerald-400', matched);
+                    el.classList.toggle('bg-emerald-500/20', matched);
                     el.classList.toggle('border-red-500', !matched);
+                    el.classList.toggle('bg-red-500/15', !matched);
+                    if (dot) {
+                        dot.classList.toggle('bg-emerald-400', matched);
+                        dot.classList.toggle('bg-red-500/60', !matched);
+                    }
                 };
                 updateMarkerUI('marker-tl', tl);
                 updateMarkerUI('marker-tr', tr);
@@ -1000,7 +1122,7 @@
         async function simulateScanPaper() {
             const exam = getActiveExam();
             if (!exam) return showToast('Vui lòng chọn bài thi trước!', 'warning');
-            const cfg = SUBJECT_CONFIGS[exam.subject];
+            const cfg = getExamConfig(exam);
             const codes = Object.keys(exam.answerKeys);
             const code = codes[Math.floor(Math.random() * codes.length)];
             const key = exam.answerKeys[code];
@@ -1043,7 +1165,7 @@
         }
 
         function computeScore(paper, exam) {
-            const cfg = SUBJECT_CONFIGS[exam.subject];
+            const cfg = getExamConfig(exam);
             const key = exam.answerKeys[paper.code] || exam.answerKeys[Object.keys(exam.answerKeys)[0]];
 
             let p1 = 0;
@@ -1257,7 +1379,27 @@
             state.results = state.results.filter(r => r.id !== id);
             renderResultsTable();
             renderSessionList();
-            showToast('Đã xóa bài làm.', 'info');
+            showToast('Đã xóa bài làm!', 'info');
+        }
+
+        // Tải tất cả ảnh về máy theo loại: 'original' (ảnh gốc) hoặc 'annotated' (ảnh đã chấm)
+        function downloadAllImages(type = 'annotated') {
+            if (state.results.length === 0) return showToast('Chưa có ảnh bài làm nào để tải!', 'warning');
+            const isOriginal = type === 'original';
+            const label = isOriginal ? 'ảnh gốc' : 'ảnh đã chấm';
+            showToast(`Đang tải xuống ${state.results.length} ${label}...`, 'info');
+            state.results.forEach((paper, idx) => {
+                setTimeout(() => {
+                    const link = document.createElement('a');
+                    link.href = isOriginal ? paper.originalImg : paper.annotatedImg;
+                    link.download = isOriginal
+                        ? `SBD_${paper.sbd}_MaDe_${paper.code}_Goc.jpg`
+                        : `SBD_${paper.sbd}_MaDe_${paper.code}_Diem_${paper.totalScore.toFixed(2)}.jpg`;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                }, idx * 250);
+            });
         }
 
         // Khởi chạy ứng dụng
