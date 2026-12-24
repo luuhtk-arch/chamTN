@@ -24,13 +24,35 @@
         /* 4 ô vuông định vị khép kín trên Camera */
         .fiducial-box {
             position: absolute;
-            width: 44px;
-            height: 44px;
+            width: 56px;
+            height: 56px;
             border: 4px solid #ffffff;
             background: rgba(255, 255, 255, 0.12);
-            border-radius: 6px;
+            border-radius: 8px;
             box-shadow: 0 0 12px rgba(0, 0, 0, 0.5);
             transition: all 0.25s ease;
+            pointer-events: none;
+        }
+        .fiducial-box.matched {
+            border-color: #10b981;
+            background: rgba(16, 185, 129, 0.28);
+            box-shadow: 0 0 18px rgba(16, 185, 129, 0.9);
+            transform: scale(1.06);
+        }
+        .fiducial-tl { top: 24px; left: 20px; }
+        .fiducial-tr { top: 24px; right: 20px; }
+        .fiducial-bl { bottom: 24px; left: 20px; }
+        .fiducial-br { bottom: 24px; right: 20px; }
+
+        /* Tỷ lệ khung phiếu mẫu chuẩn (4 góc đen + SBD/Mã đề + P.I 40 câu + P.II 8 câu + P.III 6 câu) */
+        .template-guide {
+            position: absolute;
+            top: 24px;
+            bottom: 24px;
+            left: 20px;
+            right: 20px;
+            border: 1.5px dashed rgba(255, 255, 255, 0.45);
+            border-radius: 10px;
             pointer-events: none;
         }
         .fiducial-box.matched {
@@ -1083,30 +1105,19 @@
                 const w = 120, h = 160;
                 canvas.width = w;
                 canvas.height = h;
-                const ctx = canvas.getContext('2d', { willReadFrequently: true });
-                ctx.drawImage(video, 0, 0, w, h);
-
-                const imgData = ctx.getImageData(0, 0, w, h).data;
-                const getLum = (x, y) => {
-                    const cx = Math.max(0, Math.min(w - 1, Math.round(x)));
-                    const cy = Math.max(0, Math.min(h - 1, Math.round(y)));
-                    const i = (cy * w + cx) * 4;
-                    return 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
-                };
-
-                // Đánh giá 1 góc có phải là ô vuông đen trên nền giấy trắng hay không
-                const isFiducialMarker = (centerX, centerY) => {
+                // Đánh giá 1 điểm (cx, cy) có phải là ô vuông đen nằm trên nền giấy trắng hay không
+                const checkMarkerAt = (centerX, centerY) => {
                     let innerSum = 0, innerCnt = 0;
                     let ringSum = 0, ringCnt = 0;
 
-                    for (let dy = -12; dy <= 12; dy++) {
-                        for (let dx = -12; dx <= 12; dx++) {
+                    for (let dy = -10; dy <= 10; dy++) {
+                        for (let dx = -10; dx <= 10; dx++) {
                             const maxD = Math.max(Math.abs(dx), Math.abs(dy));
                             const lum = getLum(centerX + dx, centerY + dy);
-                            if (maxD <= 4) {
+                            if (maxD <= 3) {
                                 innerSum += lum;
                                 innerCnt++;
-                            } else if (maxD >= 8 && maxD <= 12) {
+                            } else if (maxD >= 6 && maxD <= 10) {
                                 ringSum += lum;
                                 ringCnt++;
                             }
@@ -1116,14 +1127,25 @@
                     const innerAvg = innerSum / innerCnt; // Tâm phải tối (đen)
                     const ringAvg = ringSum / ringCnt;    // Viền xung quanh phải sáng (giấy trắng)
                     const contrast = ringAvg - innerAvg;
-                    return innerAvg < 95 && ringAvg > 130 && contrast > 55;
+                    return innerAvg < 110 && ringAvg > 120 && contrast > 42;
+                };
+
+                // Quét linh hoạt trong vùng lân cận mỗi góc để không bắt người dùng canh quá cứng hay quá xa
+                const findMarkerInZone = (xStart, xEnd, yStart, yEnd) => {
+                    const step = 4;
+                    for (let y = yStart; y <= yEnd; y += step) {
+                        for (let x = xStart; x <= xEnd; x += step) {
+                            if (checkMarkerAt(x, y)) return true;
+                        }
+                    }
+                    return false;
                 };
 
                 const matched = [
-                    isFiducialMarker(15, 15),
-                    isFiducialMarker(w - 15, 15),
-                    isFiducialMarker(15, h - 15),
-                    isFiducialMarker(w - 15, h - 15)
+                    findMarkerInZone(8, 34, 8, 38),
+                    findMarkerInZone(w - 34, w - 8, 8, 38),
+                    findMarkerInZone(8, 34, h - 38, h - 8),
+                    findMarkerInZone(w - 34, w - 8, h - 38, h - 8)
                 ];
 
                 ['fidTL', 'fidTR', 'fidBL', 'fidBR'].forEach((id, idx) => {
