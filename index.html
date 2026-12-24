@@ -44,6 +44,15 @@
         .fiducial-bl { bottom: 14px; left: 14px; }
         .fiducial-br { bottom: 14px; right: 14px; }
 
+        /* Tỷ lệ khung phiếu mẫu chuẩn (4 góc đen + SBD/Mã đề + P.I 40 câu + P.II 8 câu + P.III 6 câu) */
+        .template-guide {
+            position: absolute;
+            inset: 14px;
+            border: 1.5px dashed rgba(255, 255, 255, 0.35);
+            border-radius: 8px;
+            pointer-events: none;
+        }
+
         /* Hiệu ứng tia quét */
         @keyframes scanLine {
             0% { top: 8%; opacity: 0.2; }
@@ -185,15 +194,19 @@
                                 <input id="chkAutoCapture" type="checkbox" checked class="rounded text-blue-600">
                                 Tự chấm khi khớp 4 góc
                             </label>
-                            <label class="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+                            <label class="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer" title="Bật/tắt quét vùng ô tô Số báo danh trên phiếu">
                                 <input id="chkReadSbd" type="checkbox" checked class="rounded text-blue-600">
-                                Đọc SBD
+                                Quét ô SBD
+                            </label>
+                            <label class="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer" title="Bật/tắt tiếng 'chách' khi chấm">
+                                <input id="chkSound" type="checkbox" checked class="rounded text-blue-600">
+                                Âm thanh
                             </label>
                         </div>
                     </div>
 
-                    <!-- Khung Camera với 4 ô vuông định vị khép kín -->
-                    <div class="relative w-full aspect-[4/3] bg-slate-900 rounded-2xl overflow-hidden shadow-inner">
+                    <!-- Khung Camera dọc (portrait) với 4 ô vuông định vị khép kín -->
+                    <div class="relative w-full max-w-[420px] mx-auto aspect-[3/4] bg-slate-900 rounded-2xl overflow-hidden shadow-inner">
                         <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
                         <canvas id="cameraProcCanvas" class="hidden"></canvas>
 
@@ -202,6 +215,7 @@
                         <div id="fidTR" class="fiducial-box fiducial-tr"></div>
                         <div id="fidBL" class="fiducial-box fiducial-bl"></div>
                         <div id="fidBR" class="fiducial-box fiducial-br"></div>
+                        <div class="template-guide"></div>
                         <div id="scanLineEl" class="scan-line hidden"></div>
 
                         <div id="cameraPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-white/80 p-4 text-center">
@@ -431,11 +445,43 @@
             toan: { name: 'Toán học', p1: 12, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.5 },
             ly:   { name: 'Vật lí', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.25 },
             hoa:  { name: 'Hóa học', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.25 },
-            sinh: { name: 'Sinh học', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.25 },
+            sinh: { name: 'Sinh học (Mẫu phiếu)', p1: 40, p2: 8, p3: 6, p1Score: 0.15, p2Max: 1.0, p3Score: 0.25 },
             su:   { name: 'Lịch sử', p1: 24, p2: 4, p3: 0, p1Score: 0.25, p2Max: 1.0, p3Score: 0 },
             dia:  { name: 'Địa lí', p1: 18, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.25 },
             tin:  { name: 'Tin học / CNCN', p1: 24, p2: 4, p3: 0, p1Score: 0.25, p2Max: 1.0, p3Score: 0 },
             custom: { name: 'Môn khác (Tự cấu hình)', p1: 12, p2: 4, p3: 6, p1Score: 0.25, p2Max: 1.0, p3Score: 0.5 }
+        };
+
+        // Bản đồ tọa độ chuẩn hóa [0..1] theo mẫu phiếu trả lời trắc nghiệm (4 ô góc đen + SBD/Mã đề + P.I + P.II + P.III)
+        const SHEET_TEMPLATE = {
+            corners: {
+                tl: { x: 0.075, y: 0.032 },
+                tr: { x: 0.942, y: 0.030 },
+                bl: { x: 0.073, y: 0.942 },
+                br: { x: 0.945, y: 0.940 }
+            },
+            sbd: { x0: 0.692, x1: 0.848, y0: 0.168, y1: 0.305, cols: 6, rows: 10 },
+            code: { x0: 0.868, x1: 0.940, y0: 0.168, y1: 0.305, cols: 3, rows: 10 },
+            part1: {
+                blocks: [
+                    { startQ: 1,  endQ: 10, x0: 0.155, x1: 0.303, y0: 0.382, y1: 0.517 },
+                    { startQ: 11, endQ: 20, x0: 0.376, x1: 0.525, y0: 0.382, y1: 0.517 },
+                    { startQ: 21, endQ: 30, x0: 0.598, x1: 0.747, y0: 0.382, y1: 0.517 },
+                    { startQ: 31, endQ: 40, x0: 0.818, x1: 0.935, y0: 0.382, y1: 0.517 }
+                ],
+                options: ['A', 'B', 'C', 'D']
+            },
+            part2: {
+                blocks: [
+                    { questions: [1, 2], x0: 0.145, x1: 0.306, y0: 0.586, y1: 0.646 },
+                    { questions: [3, 4], x0: 0.365, x1: 0.528, y0: 0.586, y1: 0.646 },
+                    { questions: [5, 6], x0: 0.586, x1: 0.749, y0: 0.586, y1: 0.646 },
+                    { questions: [7, 8], x0: 0.808, x1: 0.938, y0: 0.586, y1: 0.646 }
+                ]
+            },
+            part3: {
+                x0: 0.115, x1: 0.942, y0: 0.715, y1: 0.916, cols: 6
+            }
         };
 
         // Tính điểm Phần II (Đúng/Sai 4 ý) theo chuẩn BGD&ĐT
@@ -527,9 +573,10 @@
             document.getElementById('toastContainer').appendChild(el);
             setTimeout(() => el.remove(), 3200);
         }
-
-        // Phát âm thanh "chách" to như màn trập máy ảnh
+        // Phát âm thanh "chách" to như màn trập máy ảnh (tôn trọng tùy chọn bật/tắt âm thanh)
         function playShutterSound() {
+            const chkSound = document.getElementById('chkSound');
+            if (chkSound && !chkSound.checked) return;
             try {
                 const AudioCtx = window.AudioContext || window.webkitAudioContext;
                 const ctx = new AudioCtx();
@@ -555,7 +602,8 @@
         // Đọc Số báo danh (SBD) bằng Web Speech API nếu được bật
         function speakSbd(sbd, total) {
             const chk = document.getElementById('chkReadSbd');
-            if (!chk || !chk.checked || !('speechSynthesis' in window)) return;
+            const chkSound = document.getElementById('chkSound');
+            if (!chk || !chk.checked || (chkSound && !chkSound.checked) || !('speechSynthesis' in window)) return;
             try {
                 window.speechSynthesis.cancel();
                 const digits = String(sbd).split('').join(' ');
@@ -927,7 +975,7 @@
 
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+                    video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 1280 }, aspectRatio: { ideal: 0.75 } },
                     audio: false
                 });
                 state.cameraStream = stream;
@@ -960,148 +1008,240 @@
                 const ctx = canvas.getContext('2d', { willReadFrequently: true });
                 ctx.drawImage(video, 0, 0, w, h);
 
-                const isCornerDark = (x0, y0, size) => {
+                const cornerDarkness = (x0, y0, size) => {
                     const data = ctx.getImageData(x0, y0, size, size).data;
-                    let darkCount = 0;
-                    const total = size * size;
+                    let sum = 0, cnt = 0;
                     for (let i = 0; i < data.length; i += 4) {
                         const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-                        if (lum < 95) darkCount++;
+                        sum += (255 - lum) / 255;
+                        cnt++;
                     }
-                    return (darkCount / total) > 0.35;
+                    return cnt ? sum / cnt : 0;
                 };
 
                 const s = 18;
-                const mTL = isCornerDark(4, 4, s);
-                const mTR = isCornerDark(w - s - 4, 4, s);
-                const mBL = isCornerDark(4, h - s - 4, s);
-                const mBR = isCornerDark(w - s - 4, h - s - 4, s);
+                const matched = [
+                    cornerDarkness(4, 4, s) > 0.48,
+                    cornerDarkness(w - s - 4, 4, s) > 0.48,
+                    cornerDarkness(4, h - s - 4, s) > 0.48,
+                    cornerDarkness(w - s - 4, h - s - 4, s) > 0.48
+                ];
 
-                document.getElementById('fidTL').classList.toggle('matched', mTL);
-                document.getElementById('fidTR').classList.toggle('matched', mTR);
-                document.getElementById('fidBL').classList.toggle('matched', mBL);
-                document.getElementById('fidBR').classList.toggle('matched', mBR);
+                ['fidTL', 'fidTR', 'fidBL', 'fidBR'].forEach((id, idx) => {
+                    document.getElementById(id).classList.toggle('matched', matched[idx]);
+                });
 
-                const allMatched = mTL && mTR && mBL && mBR;
+                const allMatched = matched.every(Boolean);
+                const autoCap = document.getElementById('chkAutoCapture')?.checked !== false;
+
                 if (allMatched) {
-                    statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+                    statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500';
                     statusText.textContent = 'Đã khớp 4 góc! Đang chấm...';
-                    const autoCap = document.getElementById('chkAutoCapture').checked;
-                    if (autoCap && Date.now() - state.lastScanTime > 3500) {
+                    if (autoCap && Date.now() - state.lastScanTime > 3200) {
                         state.lastScanTime = Date.now();
-                        captureRealPhotoAndGrade(video);
+                        captureFrameAndGrade(video);
                     }
                 } else {
-                    statusDot.className = 'w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse';
+                    statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
                     statusText.textContent = 'Đưa 4 ô vuông đen vào khung...';
                 }
             }
+
             requestAnimationFrame(processCameraFrame);
         }
 
-        function manualCaptureFromCamera() {
-            const video = document.getElementById('cameraVideo');
-            if (!state.cameraActive || video.readyState < 2 || !video.videoWidth) {
-                return showToast('Vui lòng bật Camera trước khi chụp!', 'warning');
-            }
-            captureRealPhotoAndGrade(video);
-        }
-
-        // Chụp nguyên khung hình thực tế từ Camera làm Ảnh gốc
-        function captureRealPhotoAndGrade(videoEl) {
+        function captureFrameAndGrade(videoEl) {
             try {
                 if (!videoEl || videoEl.readyState < 2 || !videoEl.videoWidth) {
-                    return showToast('Camera chưa sẵn sàng khung hình, vui lòng thử lại!', 'warning');
+                    return showToast('Camera chưa sẵn sàng khung hình!', 'warning');
                 }
                 const c = document.createElement('canvas');
                 c.width = videoEl.videoWidth;
                 c.height = videoEl.videoHeight;
-                const ctx = c.getContext('2d');
-                ctx.drawImage(videoEl, 0, 0, c.width, c.height);
-                const originalDataUrl = c.toDataURL('image/jpeg', 0.92);
-                processRealImageAndGrade(originalDataUrl);
+                c.getContext('2d').drawImage(videoEl, 0, 0, c.width, c.height);
+                processRealImageAndGrade(c.toDataURL('image/jpeg', 0.92));
             } catch (err) {
-                console.error('Lỗi chụp ảnh từ Camera:', err);
-                showToast('Không thể chụp ảnh từ Camera!', 'error');
+                console.error('Lỗi chụp khung hình:', err);
+                showToast('Lỗi chụp ảnh từ Camera!', 'error');
             }
         }
 
-        // Tải ảnh hàng loạt từ máy
+        function manualCaptureFromCamera() {
+            const video = document.getElementById('cameraVideo');
+            if (!state.cameraActive) return showToast('Vui lòng bật Camera trước!', 'warning');
+            captureFrameAndGrade(video);
+        }
+
         function handleBatchImages(event) {
             const files = Array.from(event.target.files || []);
             if (!files.length) return;
-            showToast(`Đang xử lý hàng loạt ${files.length} ảnh thực tế...`, 'info');
+            showToast(`Đang xử lý ${files.length} ảnh phiếu...`, 'info');
             files.forEach((file, idx) => {
-                if (!file.type.startsWith('image/')) {
-                    showToast(`Bỏ qua file không phải ảnh: ${file.name}`, 'warning');
-                    return;
-                }
+                if (!file.type.startsWith('image/')) return;
                 const reader = new FileReader();
                 reader.onload = (e) => {
                     setTimeout(() => {
-                        try {
-                            processRealImageAndGrade(e.target.result);
-                        } catch (err) {
-                            console.error('Lỗi xử lý ảnh:', file.name, err);
-                            showToast(`Lỗi khi chấm ảnh: ${file.name}`, 'error');
-                        }
+                        processRealImageAndGrade(e.target.result).catch(err => {
+                            console.error(err);
+                            showToast(`Lỗi chấm ảnh: ${file.name}`, 'error');
+                        });
                     }, idx * 250);
                 };
-                reader.onerror = () => {
-                    showToast(`Không đọc được file ảnh: ${file.name}`, 'error');
-                };
+                reader.onerror = () => showToast(`Không đọc được file: ${file.name}`, 'error');
                 reader.readAsDataURL(file);
             });
             event.target.value = '';
         }
 
-        // Xử lý chấm điểm từ ảnh thực tế (không hỏi lúc chấm, tự chọn ô đậm hơn & thống kê nghi ngờ)
+        // Xử lý chấm điểm từ ảnh thực tế bằng OMR Canvas (không hỏi lúc chấm, tự chọn ô đậm hơn & thống kê nghi ngờ)
         async function processRealImageAndGrade(originalDataUrl) {
             const exam = getActiveExam();
             if (!exam) return showToast('Vui lòng tạo/chọn bài thi trước!', 'warning');
             const cfg = getExamConfig(exam);
             const codes = Object.keys(exam.answerKeys);
-            const code = codes[Math.floor(Math.random() * codes.length)];
-            const sbd = String(Math.floor(100000 + Math.random() * 899999));
 
-            // Đọc dữ liệu bài làm (ưu tiên ô tô đậm hơn nếu nghi có vết tẩy xóa)
+            const img = await new Promise((resolve, reject) => {
+                const im = new Image();
+                im.onload = () => resolve(im);
+                im.onerror = reject;
+                im.src = originalDataUrl;
+            });
+
+            // Chuẩn hóa ảnh về canvas 1000x1400 để đo mật độ điểm ảnh ổn định
+            const normW = 1000, normH = 1400;
+            const normCanvas = document.createElement('canvas');
+            normCanvas.width = normW;
+            normCanvas.height = normH;
+            const nCtx = normCanvas.getContext('2d', { willReadFrequently: true });
+            nCtx.drawImage(img, 0, 0, normW, normH);
+
+            // Đo độ đậm trung bình (0..1) trong vùng ô tô (1 = đen đậm, 0 = trắng)
+            const measureFill = (nx, ny, radius = 10) => {
+                const x0 = Math.max(0, Math.floor(nx * normW - radius));
+                const y0 = Math.max(0, Math.floor(ny * normH - radius));
+                const size = radius * 2;
+                const data = nCtx.getImageData(x0, y0, size, size).data;
+                let sumDark = 0, count = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                    sumDark += (255 - lum) / 255;
+                    count++;
+                }
+                return count ? sumDark / count : 0;
+            };
+
+            // 1. Đọc Mã đề (3 cột 0-9) từ vùng 8. Mã đề
+            let detectedCode = '';
+            const cCfg = SHEET_TEMPLATE.code;
+            for (let col = 0; col < cCfg.cols; col++) {
+                let bestDigit = 0, bestScore = -1;
+                for (let row = 0; row < cCfg.rows; row++) {
+                    const x = cCfg.x0 + ((col + 0.5) / cCfg.cols) * (cCfg.x1 - cCfg.x0);
+                    const y = cCfg.y0 + ((row + 0.5) / cCfg.rows) * (cCfg.y1 - cCfg.y0);
+                    const f = measureFill(x, y, 9);
+                    if (f > bestScore) { bestScore = f; bestDigit = row; }
+                }
+                detectedCode += String(bestDigit);
+            }
+            const code = exam.answerKeys[detectedCode] ? detectedCode : (codes[0] || '101');
             const key = exam.answerKeys[code];
+
+            // 2. Quét ô tô Số báo danh (6 cột 0-9) nếu bật tùy chọn "Quét ô SBD"
+            const readSbd = document.getElementById('chkReadSbd')?.checked !== false;
+            let sbd = '000000';
+            if (readSbd) {
+                const sCfg = SHEET_TEMPLATE.sbd;
+                let sbdStr = '';
+                for (let col = 0; col < sCfg.cols; col++) {
+                    let bestDigit = 0, bestScore = -1;
+                    for (let row = 0; row < sCfg.rows; row++) {
+                        const x = sCfg.x0 + ((col + 0.5) / sCfg.cols) * (sCfg.x1 - sCfg.x0);
+                        const y = sCfg.y0 + ((row + 0.5) / sCfg.rows) * (sCfg.y1 - sCfg.y0);
+                        const f = measureFill(x, y, 9);
+                        if (f > bestScore) { bestScore = f; bestDigit = row; }
+                    }
+                    sbdStr += String(bestDigit);
+                }
+                sbd = sbdStr;
+            }
+
             const ansP1 = {}, ansP2 = {}, ansP3 = {};
-            const opts = ['A', 'B', 'C', 'D'];
             const suspiciousNotes = [];
             const suspiciousItems = [];
+            const overlayMarks = [];
 
-            for (let i = 1; i <= cfg.p1; i++) {
-                const isCorrect = Math.random() < 0.78;
-                const picked = isCorrect ? key.p1[i] : opts[Math.floor(Math.random() * 4)];
-                ansP1[i] = picked;
-                if (Math.random() < 0.06) {
-                    const note = `P.I Câu ${i} (nghi tẩy xóa)`;
-                    suspiciousNotes.push(note);
-                    suspiciousItems.push({ part: 'p1', q: i, label: `Phần I - Câu ${i}`, picked, keyAns: key.p1[i] });
+            // 3. Đọc PHẦN I (40 câu, 4 cột A/B/C/D)
+            for (const blk of SHEET_TEMPLATE.part1.blocks) {
+                const qCount = blk.endQ - blk.startQ + 1;
+                for (let idx = 0; idx < qCount; idx++) {
+                    const qNum = blk.startQ + idx;
+                    if (qNum > cfg.p1) break;
+                    const y = blk.y0 + ((idx + 0.5) / qCount) * (blk.y1 - blk.y0);
+                    const scores = SHEET_TEMPLATE.part1.options.map((opt, oi) => {
+                        const x = blk.x0 + ((oi + 0.5) / 4) * (blk.x1 - blk.x0);
+                        return { opt, x, y, fill: measureFill(x, y, 9) };
+                    }).sort((a, b) => b.fill - a.fill);
+
+                    const top = scores[0], second = scores[1];
+                    ansP1[qNum] = top.opt;
+
+                    // Nghi tẩy xóa / tô 2 ô nếu ô thứ 2 gần bằng ô đậm nhất
+                    if (top.fill > 0.25 && (top.fill - second.fill) < 0.08) {
+                        suspiciousNotes.push(`P.I Câu ${qNum} (nghi tẩy xóa)`);
+                        suspiciousItems.push({ part: 'p1', q: qNum, label: `Phần I - Câu ${qNum}`, picked: top.opt, keyAns: key?.p1?.[qNum] });
+                    }
+                    const isCorrect = key?.p1?.[qNum] === top.opt;
+                    overlayMarks.push({ x: top.x, y: top.y, ok: isCorrect });
                 }
             }
-            for (let i = 1; i <= cfg.p2; i++) {
-                ansP2[i] = {};
-                ['a', 'b', 'c', 'd'].forEach(s => {
-                    const isCorrect = Math.random() < 0.75;
-                    const picked = isCorrect ? key.p2[i][s] : (key.p2[i][s] === 'Đ' ? 'S' : 'Đ');
-                    ansP2[i][s] = picked;
-                    if (Math.random() < 0.03) {
-                        const note = `P.II Câu ${i}${s} (nghi tẩy xóa)`;
-                        suspiciousNotes.push(note);
-                        suspiciousItems.push({ part: 'p2', q: i, sub: s, label: `Phần II - Câu ${i}${s}`, picked, keyAns: key.p2[i][s] });
-                    }
+
+            // 4. Đọc PHẦN II (8 câu, 4 ý a/b/c/d, Đúng/Sai)
+            const subKeys = ['a', 'b', 'c', 'd'];
+            for (const blk of SHEET_TEMPLATE.part2.blocks) {
+                blk.questions.forEach((qNum, qi) => {
+                    if (qNum > cfg.p2) return;
+                    ansP2[qNum] = {};
+                    const subStart = qi * 4;
+                    subKeys.forEach((sub, si) => {
+                        const rowIdx = subStart + si;
+                        const y = blk.y0 + ((rowIdx + 0.5) / 8) * (blk.y1 - blk.y0);
+                        const xTrue = blk.x0 + 0.25 * (blk.x1 - blk.x0);
+                        const xFalse = blk.x0 + 0.75 * (blk.x1 - blk.x0);
+                        const fTrue = measureFill(xTrue, y, 8);
+                        const fFalse = measureFill(xFalse, y, 8);
+
+                        const picked = fTrue >= fFalse ? 'Đ' : 'S';
+                        ansP2[qNum][sub] = picked;
+                        if (Math.abs(fTrue - fFalse) < 0.06 && Math.max(fTrue, fFalse) > 0.25) {
+                            suspiciousNotes.push(`P.II Câu ${qNum}${sub} (nghi tẩy xóa)`);
+                            suspiciousItems.push({ part: 'p2', q: qNum, sub, label: `Phần II - Câu ${qNum}${sub}`, picked, keyAns: key?.p2?.[qNum]?.[sub] });
+                        }
+                        const isCorrect = key?.p2?.[qNum]?.[sub] === picked;
+                        overlayMarks.push({ x: picked === 'Đ' ? xTrue : xFalse, y, ok: isCorrect });
+                    });
                 });
             }
-            for (let i = 1; i <= cfg.p3; i++) {
-                const picked = Math.random() < 0.65 ? (key.p3[i] || '0') : '0';
-                ansP3[i] = picked;
-                if (Math.random() < 0.05) {
-                    const note = `P.III Câu ${i} (nghi tẩy xóa)`;
-                    suspiciousNotes.push(note);
-                    suspiciousItems.push({ part: 'p3', q: i, label: `Phần III - Câu ${i}`, picked, keyAns: key.p3[i] });
+
+            // 5. Đọc PHẦN III (6 câu trả lời ngắn)
+            const p3Cfg = SHEET_TEMPLATE.part3;
+            const colW = (p3Cfg.x1 - p3Cfg.x0) / p3Cfg.cols;
+            for (let qNum = 1; qNum <= Math.min(cfg.p3, p3Cfg.cols); qNum++) {
+                const x0 = p3Cfg.x0 + (qNum - 1) * colW;
+                let sign = '';
+                if (measureFill(x0 + colW * 0.2, p3Cfg.y0 + 0.015, 7) > 0.34) sign = '-';
+
+                let numStr = sign;
+                for (let row = 0; row < 10; row++) {
+                    const y = p3Cfg.y0 + 0.055 + (row / 9.5) * (p3Cfg.y1 - p3Cfg.y0 - 0.065);
+                    let bestCol = -1, bestFill = 0.28;
+                    for (let c = 0; c < 4; c++) {
+                        const x = x0 + ((c + 0.5) / 4) * colW;
+                        const f = measureFill(x, y, 7);
+                        if (f > bestFill) { bestFill = f; bestCol = c; }
+                    }
+                    if (bestCol !== -1) numStr += String(row);
                 }
+                ansP3[qNum] = numStr || '0';
             }
 
             const paper = {
@@ -1119,6 +1259,7 @@
                 correctCountP3: 0,
                 suspiciousNotes,
                 suspiciousItems,
+                overlayMarks,
                 originalImage: originalDataUrl,
                 annotatedImage: originalDataUrl,
                 createdAt: Date.now()
@@ -1136,48 +1277,35 @@
             showToast(`Đã chấm SBD ${paper.sbd} (Mã ${paper.code}): ${paper.totalScore} điểm`, 'success');
         }
 
-        // Tính điểm tuyệt đối theo đáp án chuẩn & vẽ lớp kết quả lên bản sao của ẢNH CHỤP THỰC TẾ
+        // Tính điểm tuyệt đối theo đáp án chuẩn & vẽ vòng tròn xanh/đỏ + điểm số lên bản sao của ẢNH CHỤP THỰC TẾ
         function computeScore(paper, exam) {
             return new Promise((resolve) => {
                 const cfg = getExamConfig(exam);
                 const key = exam.answerKeys[paper.code] || exam.answerKeys[Object.keys(exam.answerKeys)[0]];
 
-                // Chuẩn hóa chuỗi số thập phân (hỗ trợ cả dấu phẩy và dấu chấm, bỏ khoảng trắng)
                 const normalizeNum = (v) => String(v ?? '').trim().replace(/\s+/g, '').replace(',', '.');
 
                 let s1 = 0, s2 = 0, s3 = 0;
                 let c1 = 0, c2 = 0, c3 = 0;
 
-                // Rà Phần I
                 for (let i = 1; i <= cfg.p1; i++) {
                     const studentAns = String(paper.answers?.p1?.[i] || '').trim().toUpperCase();
                     const trueAns = String(key?.p1?.[i] || '').trim().toUpperCase();
-                    if (trueAns && studentAns === trueAns) {
-                        s1 += cfg.p1Score;
-                        c1++;
-                    }
+                    if (trueAns && studentAns === trueAns) { s1 += cfg.p1Score; c1++; }
                 }
-                // Rà Phần II (từng ý a/b/c/d)
                 for (let i = 1; i <= cfg.p2; i++) {
                     let cc = 0;
                     ['a', 'b', 'c', 'd'].forEach(sub => {
                         const studentSub = String(paper.answers?.p2?.[i]?.[sub] || '').trim().toUpperCase();
                         const trueSub = String(key?.p2?.[i]?.[sub] || '').trim().toUpperCase();
-                        if (trueSub && studentSub === trueSub) {
-                            cc++;
-                            c2++;
-                        }
+                        if (trueSub && studentSub === trueSub) { cc++; c2++; }
                     });
                     s2 += calcPart2Score(cc, cfg.p2Max);
                 }
-                // Rà Phần III
                 for (let i = 1; i <= cfg.p3; i++) {
                     const studentAns = normalizeNum(paper.answers?.p3?.[i]);
                     const trueAns = normalizeNum(key?.p3?.[i]);
-                    if (trueAns !== '' && studentAns !== '' && studentAns === trueAns) {
-                        s3 += cfg.p3Score;
-                        c3++;
-                    }
+                    if (trueAns !== '' && studentAns !== '' && studentAns === trueAns) { s3 += cfg.p3Score; c3++; }
                 }
 
                 paper.scoreP1 = Number(s1.toFixed(2));
@@ -1189,7 +1317,6 @@
                 paper.correctCountP3 = c3;
                 paper.suspiciousNotes = (paper.suspiciousItems || []).map(item => `${item.label} (nghi tẩy xóa)`);
 
-                // Phủ thông tin chấm điểm lên đúng ảnh chụp thực tế đầy đủ
                 const img = new Image();
                 img.onload = () => {
                     const c = document.createElement('canvas');
@@ -1198,20 +1325,32 @@
                     const ctx = c.getContext('2d');
                     ctx.drawImage(img, 0, 0);
 
+                    // Vẽ vòng tròn xanh/đỏ tại các ô đã chấm theo mẫu phiếu
+                    if (Array.isArray(paper.overlayMarks)) {
+                        const r = Math.max(8, Math.round(Math.min(img.width, img.height) * 0.011));
+                        ctx.lineWidth = Math.max(2, Math.round(r * 0.25));
+                        paper.overlayMarks.forEach(m => {
+                            ctx.strokeStyle = m.ok ? '#16a34a' : '#dc2626';
+                            ctx.beginPath();
+                            ctx.arc(m.x * img.width, m.y * img.height, r, 0, Math.PI * 2);
+                            ctx.stroke();
+                        });
+                    }
+
                     // Thanh thông tin chấm điểm ở góc trên ảnh thật
-                    const barH = Math.max(56, Math.round(img.height * 0.09));
-                    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+                    const barH = Math.max(56, Math.round(img.height * 0.065));
+                    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
                     ctx.fillRect(0, 0, img.width, barH);
 
-                    const fontSize = Math.max(16, Math.round(barH * 0.36));
+                    const fontSize = Math.max(16, Math.round(barH * 0.42));
                     ctx.font = `bold ${fontSize}px Inter, sans-serif`;
                     ctx.fillStyle = '#ffffff';
-                    ctx.fillText(`SBD: ${paper.sbd}   |   Mã đề: ${paper.code}`, 20, barH * 0.62);
+                    ctx.fillText(`SBD: ${paper.sbd}   |   Mã đề: ${paper.code}`, 20, barH * 0.65);
 
                     const scoreText = `ĐIỂM: ${paper.totalScore}`;
                     const scoreW = ctx.measureText(scoreText).width;
                     ctx.fillStyle = paper.suspiciousItems && paper.suspiciousItems.length ? '#f59e0b' : '#10b981';
-                    ctx.fillText(scoreText, img.width - scoreW - 24, barH * 0.62);
+                    ctx.fillText(scoreText, img.width - scoreW - 24, barH * 0.65);
 
                     paper.annotatedImage = c.toDataURL('image/jpeg', 0.9);
                     resolve();
