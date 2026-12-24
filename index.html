@@ -1105,6 +1105,18 @@
                 const w = 120, h = 160;
                 canvas.width = w;
                 canvas.height = h;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(video, 0, 0, w, h);
+                const imgData = ctx.getImageData(0, 0, w, h).data;
+
+                // Lấy độ sáng (luminance 0..255) tại tọa độ (x, y)
+                const getLum = (x, y) => {
+                    const ix = Math.max(0, Math.min(w - 1, Math.round(x)));
+                    const iy = Math.max(0, Math.min(h - 1, Math.round(y)));
+                    const i = (iy * w + ix) * 4;
+                    return 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
+                };
+
                 // Đánh giá 1 điểm (cx, cy) có phải là ô vuông đen nằm trên nền giấy trắng hay không
                 const checkMarkerAt = (centerX, centerY) => {
                     let innerSum = 0, innerCnt = 0;
@@ -1127,7 +1139,7 @@
                     const innerAvg = innerSum / innerCnt; // Tâm phải tối (đen)
                     const ringAvg = ringSum / ringCnt;    // Viền xung quanh phải sáng (giấy trắng)
                     const contrast = ringAvg - innerAvg;
-                    return innerAvg < 110 && ringAvg > 120 && contrast > 42;
+                    return innerAvg < 125 && ringAvg > 110 && contrast > 35;
                 };
 
                 // Quét linh hoạt trong vùng lân cận mỗi góc để không bắt người dùng canh quá cứng hay quá xa
