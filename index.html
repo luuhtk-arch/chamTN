@@ -814,11 +814,12 @@
             if (cfg.p3 > 0) {
                 html += `<div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
                     <h3 class="font-bold text-sm text-slate-800 mb-3">Phần III: Trắc nghiệm trả lời ngắn (${cfg.p3} câu)</h3>
-                    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">`;
+                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">`;
                 for (let i = 1; i <= cfg.p3; i++) {
-                    html += `<div class="bg-slate-50 p-2 rounded-xl border border-slate-100">
-                        <label class="block text-[11px] font-bold text-slate-600 mb-1">Câu ${i}</label>
-                        <input type="text" value="${key.p3[i] || ''}" onchange="setKeyP3(${i}, this.value)" placeholder="VD: -1,5" class="w-full px-2 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+                    const val = key.p3[i] !== undefined ? key.p3[i] : '';
+                    html += `<div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-100 gap-2">
+                        <span class="text-xs font-bold text-slate-700 whitespace-nowrap">Câu ${i}</span>
+                        <input type="text" value="${val}" onchange="setKeyP3(${i}, this.value)" placeholder="VD: -1,25" class="w-28 px-2 py-1 border border-slate-300 rounded-lg text-xs font-semibold text-right bg-white">
                     </div>`;
                 }
                 html += `</div></div>`;
@@ -827,71 +828,122 @@
             document.getElementById('answerEditorContainer').innerHTML = html;
         }
 
-        function setKeyP1(q, val) {
-            getActiveExam().answerKeys[state.activeCode].p1[q] = val;
-            renderAnswerKeyEditor();
-        }
-        function toggleKeyP2(q, sub) {
-            const p2 = getActiveExam().answerKeys[state.activeCode].p2;
-            p2[q][sub] = p2[q][sub] === 'Đ' ? 'S' : 'Đ';
-            renderAnswerKeyEditor();
-        }
-        function setKeyP3(q, val) {
-            getActiveExam().answerKeys[state.activeCode].p3[q] = val.trim();
-        }
-        async function saveCurrentAnswerKey() {
+        function setKeyP1(q, opt) {
             const exam = getActiveExam();
-            await dbPut('exams', exam);
-            showToast(`Đã lưu đáp án mã đề ${state.activeCode}!`, 'success');
+            if (!exam) return;
+            exam.answerKeys[state.activeCode].p1[q] = opt;
+            renderAnswerKeyEditor();
         }
+
+        function toggleKeyP2(q, sub) {
+            const exam = getActiveExam();
+            if (!exam) return;
+            const cur = exam.answerKeys[state.activeCode].p2[q][sub];
+            exam.answerKeys[state.activeCode].p2[q][sub] = cur === 'Đ' ? 'S' : 'Đ';
+            renderAnswerKeyEditor();
+        }
+
+        function setKeyP3(q, val) {
+            const exam = getActiveExam();
+            if (!exam) return;
+            exam.answerKeys[state.activeCode].p3[q] = val.trim();
+        }
+
         async function addNewExamCode() {
             const exam = getActiveExam();
-            const codes = Object.keys(exam.answerKeys).map(Number).filter(n => !isNaN(n));
-            const nextCode = String((codes.length ? Math.max(...codes) : 100) + 1);
-            exam.answerKeys[nextCode] = createDefaultKey(getExamConfig(exam));
-            state.activeCode = nextCode;
+            if (!exam) return;
+            const cfg = getExamConfig(exam);
+            const codes = Object.keys(exam.answerKeys);
+            let nextNum = 101;
+            if (codes.length) {
+                const nums = codes.map(c => parseInt(c)).filter(n => !isNaN(n));
+                nextNum = nums.length ? Math.max(...nums) + 1 : 101;
+            }
+            const newCode = String(nextNum);
+            exam.answerKeys[newCode] = createDefaultKey(cfg);
+            state.activeCode = newCode;
             await dbPut('exams', exam);
             renderAnswerKeyEditor();
-            showToast(`Đã thêm mã đề ${nextCode}!`, 'success');
+            showToast(`Đã thêm mã đề ${newCode}!`, 'success');
         }
+
         async function deleteCurrentExamCode() {
             const exam = getActiveExam();
+            if (!exam) return;
             const codes = Object.keys(exam.answerKeys);
-            if (codes.length <= 1) return showToast('Phải giữ lại ít nhất 1 mã đề!', 'warning');
-            delete exam.answerKeys[state.activeCode];
+            if (codes.length <= 1) return showToast('Cần giữ lại ít nhất 1 mã đề!', 'warning');
+            const deleted = state.activeCode;
+            delete exam.answerKeys[deleted];
             state.activeCode = Object.keys(exam.answerKeys)[0];
             await dbPut('exams', exam);
             renderAnswerKeyEditor();
-            showToast('Đã xóa mã đề hiện tại!', 'info');
+            showToast(`Đã xóa mã đề ${deleted}.`, 'info');
         }
 
-        // Tải file mẫu Excel hỗ trợ nhiều mã đề trên 1 sheet
+        async function saveCurrentAnswerKey() {
+            const exam = getActiveExam();
+            if (!exam) return;
+            await dbPut('exams', exam);
+            showToast(`Đã lưu đáp án mã đề ${state.activeCode}!`, 'success');
+        }
+
+        // Tải file mẫu Excel hỗ trợ nhiều mã đề trên 1 sheet (có hướng dẫn chi tiết)
         function downloadAnswerTemplate() {
             const exam = getActiveExam();
             const cfg = getExamConfig(exam);
-            const codes = Object.keys(exam.answerKeys);
+            const existingCodes = Object.keys(exam.answerKeys);
+            // Đảm bảo file mẫu luôn có ít nhất 2-3 cột mã đề để dễ hình dung cách nhập hàng loạt
+            const codes = existingCodes.length >= 2 ? existingCodes : [...existingCodes, '102', '103'].slice(0, 3);
+
             const rows = [];
+            // Phần I
             for (let i = 1; i <= cfg.p1; i++) {
                 const r = { 'Phần': 'P1', 'Câu': i };
-                codes.forEach(c => r[c] = exam.answerKeys[c].p1[i] || 'A');
+                codes.forEach(c => {
+                    const key = exam.answerKeys[c];
+                    r[`Mã đề ${c}`] = (key && key.p1[i]) ? key.p1[i] : ['A', 'B', 'C', 'D'][(i - 1) % 4];
+                });
                 rows.push(r);
             }
+            // Phần II
             for (let i = 1; i <= cfg.p2; i++) {
                 ['a', 'b', 'c', 'd'].forEach(s => {
                     const r = { 'Phần': 'P2', 'Câu': `${i}${s}` };
-                    codes.forEach(c => r[c] = (exam.answerKeys[c].p2[i] || {})[s] || 'Đ');
+                    codes.forEach(c => {
+                        const key = exam.answerKeys[c];
+                        r[`Mã đề ${c}`] = (key && key.p2[i] && key.p2[i][s]) ? key.p2[i][s] : 'Đ';
+                    });
                     rows.push(r);
                 });
             }
+            // Phần III
             for (let i = 1; i <= cfg.p3; i++) {
                 const r = { 'Phần': 'P3', 'Câu': i };
-                codes.forEach(c => r[c] = exam.answerKeys[c].p3[i] || '');
+                codes.forEach(c => {
+                    const key = exam.answerKeys[c];
+                    r[`Mã đề ${c}`] = (key && key.p3[i] !== undefined) ? key.p3[i] : '';
+                });
                 rows.push(r);
             }
-            const ws = XLSX.utils.json_to_sheet(rows);
+
             const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.json_to_sheet(rows);
+            ws['!cols'] = [{ wch: 8 }, { wch: 8 }, ...codes.map(() => ({ wch: 12 }))];
             XLSX.utils.book_append_sheet(wb, ws, 'DapAn');
+
+            // Sheet hướng dẫn ngắn gọn
+            const guideRows = [
+                { 'Mục': 'Cách thêm mã đề', 'Hướng dẫn': 'Thêm cột mới bên phải (VD: Mã đề 104, Mã đề 105... hoặc chỉ ghi số 104, 105)' },
+                { 'Mục': 'Phần I (P1)', 'Hướng dẫn': 'Điền A, B, C hoặc D' },
+                { 'Mục': 'Phần II (P2)', 'Hướng dẫn': 'Cột Câu ghi 1a, 1b, 1c, 1d...; đáp án điền Đ (hoặc D) / S' },
+                { 'Mục': 'Phần III (P3)', 'Hướng dẫn': 'Điền số (hỗ trợ dấu âm - và dấu phẩy , hoặc dấu chấm .)' }
+            ];
+            const wsGuide = XLSX.utils.json_to_sheet(guideRows);
+            wsGuide['!cols'] = [{ wch: 20 }, { wch: 65 }];
+            XLSX.utils.book_append_sheet(wb, wsGuide, 'HuongDan');
+
             XLSX.writeFile(wb, `Mau_Dap_An_${exam.name.replace(/\s+/g, '_')}.xlsx`);
+            showToast('Đã tải file mẫu Excel (kèm sheet Hướng dẫn)!', 'success');
         }
 
         // Nhập đáp án tất cả mã đề từ 1 file Excel
@@ -902,44 +954,65 @@
             reader.onload = async (e) => {
                 try {
                     const wb = XLSX.read(e.target.result, { type: 'array' });
-                    const ws = wb.Sheets[wb.SheetNames[0]];
-                    const rows = XLSX.utils.sheet_to_json(ws);
+                    const sheetName = wb.SheetNames.includes('DapAn') ? 'DapAn' : wb.SheetNames[0];
+                    const ws = wb.Sheets[sheetName];
+                    const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
                     if (!rows.length) return showToast('File Excel trống!', 'warning');
 
                     const exam = getActiveExam();
                     const cfg = getExamConfig(exam);
-                    const headers = Object.keys(rows[0]).filter(h => h !== 'Phần' && h !== 'Câu');
-                    if (!headers.length) return showToast('Không tìm thấy cột mã đề nào!', 'error');
 
-                    headers.forEach(code => {
-                        if (!exam.answerKeys[code]) exam.answerKeys[code] = createDefaultKey(cfg);
+                    // Chuẩn hóa tên cột mã đề: hỗ trợ "Mã đề 101", "Ma de 101", "101"...
+                    const rawHeaders = Object.keys(rows[0]).filter(h => {
+                        const hl = h.toLowerCase().trim();
+                        return hl !== 'phần' && hl !== 'phan' && hl !== 'câu' && hl !== 'cau' && hl !== '';
+                    });
+                    if (!rawHeaders.length) return showToast('Không tìm thấy cột mã đề nào!', 'error');
+
+                    const codeMap = {};
+                    const importedCodes = [];
+                    rawHeaders.forEach(h => {
+                        const digits = h.match(/\d+/);
+                        const cleanCode = digits ? digits[0] : h.replace(/mã\s*đề|ma\s*de/gi, '').trim();
+                        if (!cleanCode) return;
+                        codeMap[h] = cleanCode;
+                        if (!importedCodes.includes(cleanCode)) importedCodes.push(cleanCode);
+                        if (!exam.answerKeys[cleanCode]) exam.answerKeys[cleanCode] = createDefaultKey(cfg);
                     });
 
                     rows.forEach(row => {
-                        const part = String(row['Phần'] || '').toUpperCase().trim();
-                        const qRaw = String(row['Câu'] || '').trim();
-                        headers.forEach(code => {
-                            const val = String(row[code] ?? '').trim();
-                            if (part === 'P1') {
-                                exam.answerKeys[code].p1[parseInt(qRaw)] = val.toUpperCase();
-                            } else if (part === 'P2') {
+                        const part = String(row['Phần'] ?? row['Phan'] ?? '').toUpperCase().trim();
+                        const qRaw = String(row['Câu'] ?? row['Cau'] ?? '').trim();
+                        if (!part || !qRaw) return;
+
+                        rawHeaders.forEach(h => {
+                            const code = codeMap[h];
+                            if (!code) return;
+                            const val = String(row[h] ?? '').trim();
+                            if (part === 'P1' || part === 'I') {
+                                const qNum = parseInt(qRaw);
+                                if (!isNaN(qNum) && val) exam.answerKeys[code].p1[qNum] = val.toUpperCase();
+                            } else if (part === 'P2' || part === 'II') {
                                 const qNum = parseInt(qRaw);
                                 const sub = qRaw.replace(/[0-9]/g, '').toLowerCase();
-                                if (!exam.answerKeys[code].p2[qNum]) exam.answerKeys[code].p2[qNum] = {};
-                                exam.answerKeys[code].p2[qNum][sub] = val.toUpperCase().startsWith('Đ') || val.toUpperCase() === 'D' ? 'Đ' : 'S';
-                            } else if (part === 'P3') {
-                                exam.answerKeys[code].p3[parseInt(qRaw)] = val;
+                                if (!isNaN(qNum) && sub && val) {
+                                    if (!exam.answerKeys[code].p2[qNum]) exam.answerKeys[code].p2[qNum] = {};
+                                    exam.answerKeys[code].p2[qNum][sub] = (val.toUpperCase().startsWith('Đ') || val.toUpperCase() === 'D') ? 'Đ' : 'S';
+                                }
+                            } else if (part === 'P3' || part === 'III') {
+                                const qNum = parseInt(qRaw);
+                                if (!isNaN(qNum)) exam.answerKeys[code].p3[qNum] = val;
                             }
                         });
                     });
 
                     await dbPut('exams', exam);
-                    state.activeCode = headers[0];
+                    state.activeCode = importedCodes[0];
                     renderAnswerKeyEditor();
-                    showToast(`Đã nhập thành công ${headers.length} mã đề từ Excel!`, 'success');
+                    showToast(`Đã nạp thành công ${importedCodes.length} mã đề (${importedCodes.join(', ')}) từ Excel!`, 'success');
                 } catch (err) {
                     console.error(err);
-                    showToast('Lỗi đọc file Excel đáp án!', 'error');
+                    showToast('Lỗi đọc file Excel đáp án! Vui lòng dùng đúng file mẫu.', 'error');
                 }
             };
             reader.readAsArrayBuffer(file);
@@ -975,7 +1048,11 @@
 
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 1280 }, aspectRatio: { ideal: 0.75 } },
+                    video: {
+                        facingMode: { ideal: 'environment' },
+                        width: { ideal: 1080 },
+                        height: { ideal: 1440 }
+                    },
                     audio: false
                 });
                 state.cameraStream = stream;
@@ -984,16 +1061,16 @@
                 ph.classList.add('hidden');
                 scanLine.classList.remove('hidden');
                 btn.textContent = '⏹ Tắt Camera';
-                document.getElementById('statusDot').className = 'w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse';
-                document.getElementById('statusText').textContent = 'Đưa 4 ô vuông đen vào khung...';
+                document.getElementById('statusDot').className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+                document.getElementById('statusText').textContent = 'Đưa 4 ô vuông đen của phiếu vào 4 khung góc...';
                 requestAnimationFrame(processCameraFrame);
             } catch (err) {
-                console.error(err);
-                showToast('Không thể truy cập Camera. Vui lòng cấp quyền camera hoặc dùng nút Chọn ảnh!', 'error');
+                console.error('Lỗi bật Camera:', err);
+                showToast('Không thể truy cập Camera! Hãy cấp quyền camera cho trình duyệt.', 'error');
             }
         }
 
-        // Thuật toán kiểm tra độ tối tại 4 góc để phát hiện 4 ô vuông đen định vị
+        // Thuật toán kiểm tra độ tương phản (ô vuông đen nằm trên viền giấy trắng) tại 4 góc để tránh nhầm nền đen khác
         function processCameraFrame() {
             if (!state.cameraActive) return;
             const video = document.getElementById('cameraVideo');
@@ -1002,29 +1079,51 @@
             const statusText = document.getElementById('statusText');
 
             if (video.readyState >= 2 && video.videoWidth > 0) {
-                const w = 160, h = 120;
+                // Khung dọc 3:4 khớp với tỷ lệ Camera trên giao diện
+                const w = 120, h = 160;
                 canvas.width = w;
                 canvas.height = h;
                 const ctx = canvas.getContext('2d', { willReadFrequently: true });
                 ctx.drawImage(video, 0, 0, w, h);
 
-                const cornerDarkness = (x0, y0, size) => {
-                    const data = ctx.getImageData(x0, y0, size, size).data;
-                    let sum = 0, cnt = 0;
-                    for (let i = 0; i < data.length; i += 4) {
-                        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-                        sum += (255 - lum) / 255;
-                        cnt++;
-                    }
-                    return cnt ? sum / cnt : 0;
+                const imgData = ctx.getImageData(0, 0, w, h).data;
+                const getLum = (x, y) => {
+                    const cx = Math.max(0, Math.min(w - 1, Math.round(x)));
+                    const cy = Math.max(0, Math.min(h - 1, Math.round(y)));
+                    const i = (cy * w + cx) * 4;
+                    return 0.299 * imgData[i] + 0.587 * imgData[i + 1] + 0.114 * imgData[i + 2];
                 };
 
-                const s = 18;
+                // Đánh giá 1 góc có phải là ô vuông đen trên nền giấy trắng hay không
+                const isFiducialMarker = (centerX, centerY) => {
+                    let innerSum = 0, innerCnt = 0;
+                    let ringSum = 0, ringCnt = 0;
+
+                    for (let dy = -12; dy <= 12; dy++) {
+                        for (let dx = -12; dx <= 12; dx++) {
+                            const maxD = Math.max(Math.abs(dx), Math.abs(dy));
+                            const lum = getLum(centerX + dx, centerY + dy);
+                            if (maxD <= 4) {
+                                innerSum += lum;
+                                innerCnt++;
+                            } else if (maxD >= 8 && maxD <= 12) {
+                                ringSum += lum;
+                                ringCnt++;
+                            }
+                        }
+                    }
+
+                    const innerAvg = innerSum / innerCnt; // Tâm phải tối (đen)
+                    const ringAvg = ringSum / ringCnt;    // Viền xung quanh phải sáng (giấy trắng)
+                    const contrast = ringAvg - innerAvg;
+                    return innerAvg < 95 && ringAvg > 130 && contrast > 55;
+                };
+
                 const matched = [
-                    cornerDarkness(4, 4, s) > 0.48,
-                    cornerDarkness(w - s - 4, 4, s) > 0.48,
-                    cornerDarkness(4, h - s - 4, s) > 0.48,
-                    cornerDarkness(w - s - 4, h - s - 4, s) > 0.48
+                    isFiducialMarker(15, 15),
+                    isFiducialMarker(w - 15, 15),
+                    isFiducialMarker(15, h - 15),
+                    isFiducialMarker(w - 15, h - 15)
                 ];
 
                 ['fidTL', 'fidTR', 'fidBL', 'fidBR'].forEach((id, idx) => {
@@ -1036,14 +1135,14 @@
 
                 if (allMatched) {
                     statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500';
-                    statusText.textContent = 'Đã khớp 4 góc! Đang chấm...';
+                    statusText.textContent = 'Đã khớp 4 ô vuông đen trên giấy! Đang chấm...';
                     if (autoCap && Date.now() - state.lastScanTime > 3200) {
                         state.lastScanTime = Date.now();
                         captureFrameAndGrade(video);
                     }
                 } else {
                     statusDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
-                    statusText.textContent = 'Đưa 4 ô vuông đen vào khung...';
+                    statusText.textContent = 'Đưa 4 ô vuông đen của phiếu vào 4 khung góc...';
                 }
             }
 
