@@ -1,2186 +1,252 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>OMR Pro 2025 — Chấm Trắc Nghiệm Bằng Camera (Phiếu TLTN 2025)</title>
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- SheetJS (Excel .xlsx / .csv) -->
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
-  <!-- JSZip (Export ZIP) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-  <!-- Google Fonts: Inter & JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
-  <style>
-    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    body {
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      background-color: #f1f5f9;
-      color: #0f172a;
-      margin: 0;
-    }
-    .font-mono-num { font-family: 'JetBrains Mono', ui-monospace, monospace; }
-    /* Smooth custom scrollbars */
-    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
-    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
-    .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
-    /* Toggle Switch */
-    .switch-input:checked + .switch-track { background-color: #1d4ed8; }
-    .switch-input:checked + .switch-track .switch-knob { transform: translateX(20px); }
-    /* Camera guide animation */
-    @keyframes scanLine {
-      0% { top: 6%; opacity: 0.2; }
-      50% { opacity: 0.9; }
-      100% { top: 92%; opacity: 0.2; }
-    }
-    .scan-line {
-      position: absolute;
-      left: 6%;
-      right: 6%;
-      height: 2px;
-      background: linear-gradient(90deg, transparent, #38bdf8, #22c55e, #38bdf8, transparent);
-      animation: scanLine 2.4s ease-in-out infinite;
-      pointer-events: none;
-    }
-    @keyframes flashShutter {
-      0% { opacity: 0.85; }
-      100% { opacity: 0; }
-    }
-    .shutter-flash {
-      animation: flashShutter 0.35s ease-out forwards;
-    }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#123b34">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TVL-OMR">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="assets/tvl-omr-icon.svg">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
+  <title>TVL-OMR · V1.18</title>
+  <link rel="stylesheet" href="styles.css?v=1.18">
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script defer src="app.js?v=1.18"></script>
 </head>
-<body class="min-h-screen flex flex-col bg-slate-100">
-
-  <!-- ==================== HEADER ==================== -->
-  <header class="bg-blue-900 text-white shadow-md sticky top-0 z-40">
-    <div class="max-w-6xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-9 h-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-            <rect x="4" y="3" width="16" height="18" rx="2" />
-            <circle cx="9" cy="8.5" r="1.3" fill="currentColor" />
-            <circle cx="15" cy="8.5" r="1.3" />
-            <path d="M8 13l1.5 1.5L13 11M14.5 14H16M8 17.5h8" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </div>
-        <div class="leading-tight truncate">
-          <div class="font-extrabold text-sm sm:text-base tracking-tight flex items-center gap-1.5">
-            <span>OMR Pro 2025</span>
-            <span class="text-[10px] font-bold bg-emerald-400 text-blue-950 px-1.5 py-0.5 rounded-full uppercase">TLTN 4 Số</span>
-          </div>
-          <div class="text-[11px] text-blue-200 truncate">Chấm trắc nghiệm GDPT 2018 • Tối ưu Camera</div>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-2 shrink-0">
-        <div id="header-context-badge" class="hidden md:flex items-center gap-1.5 bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 rounded-lg px-2.5 py-1 text-[11px] font-semibold max-w-[300px] truncate" title="Phiên làm việc & Phòng/Lớp đang kích hoạt">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-300 shrink-0"></span>
-          <span id="header-session-text" class="truncate">Cuối HK1 2026-2027 • 12A1</span>
-        </div>
-        <button onclick="openToast('Đã bật âm thanh kiểm tra', 'emerald'); playBeep('ok');" class="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition" title="Thử âm thanh">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path d="M11 5L6 9H2v6h4l5 4V5z" stroke-linejoin="round"/>
-            <path d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" stroke-linecap="round"/>
-          </svg>
-        </button>
-        <div class="bg-blue-800/90 border border-blue-700 rounded-lg px-2.5 py-1 text-xs font-mono-num">
-          <span class="text-blue-200">Đã chấm:</span>
-          <strong id="header-graded-count" class="text-white ml-1">0</strong>
-        </div>
-      </div>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="TVL-OMR">
+      <span class="brand-mark"><img src="assets/tvl-omr-icon.svg" alt="" width="38" height="38"></span>
+      <span><b>TVL-OMR <i class="version-badge">V1.18</i></b><small>TRỢ LÝ CHẤM TRẮC NGHIỆM</small></span>
+    </a>
+    <div class="topbar-right">
+      <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
+      <button class="button button-quiet install-app-btn" id="installAppBtn" type="button" hidden>＋ Cài app</button>
+      <button class="icon-btn" id="helpBtn" title="Hướng dẫn nhanh" aria-label="Hướng dẫn">?</button>
     </div>
-
-    <!-- 3-STEP STEPPER NAVIGATION -->
-    <nav class="bg-blue-950/60 border-t border-blue-800">
-      <div class="max-w-6xl mx-auto px-2 sm:px-5 py-2 grid grid-cols-3 gap-1.5 sm:gap-3">
-        <button id="step-btn-1" onclick="goStep(1)" class="step-btn flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 rounded-xl text-xs sm:text-sm font-bold transition bg-white text-blue-900 shadow">
-          <span class="w-5 h-5 rounded-full bg-blue-900 text-white text-[11px] flex items-center justify-center shrink-0">1</span>
-          <span class="truncate">Cấu hình &amp; Đáp án</span>
-        </button>
-        <button id="step-btn-2" onclick="goStep(2)" class="step-btn flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 rounded-xl text-xs sm:text-sm font-bold transition bg-white/10 text-blue-100 hover:bg-white/20">
-          <span class="w-5 h-5 rounded-full bg-white/20 text-white text-[11px] flex items-center justify-center shrink-0">2</span>
-          <span class="truncate">Chấm bài Camera</span>
-        </button>
-        <button id="step-btn-3" onclick="goStep(3)" class="step-btn flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 rounded-xl text-xs sm:text-sm font-bold transition bg-white/10 text-blue-100 hover:bg-white/20">
-          <span class="w-5 h-5 rounded-full bg-white/20 text-white text-[11px] flex items-center justify-center shrink-0">3</span>
-          <span class="truncate">Kết quả &amp; Xuất</span>
-        </button>
-      </div>
-    </nav>
   </header>
 
-  <!-- ==================== MAIN CONTENT ==================== -->
-  <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-5 py-4 pb-10">
-
-    <!-- ================================================================ -->
-    <!-- BƯỚC 1: CẤU HÌNH MÔN HỌC & NẠP ĐÁP ÁN                            -->
-    <!-- ================================================================ -->
-    <section id="step-panel-1" class="space-y-4">
-      <!-- Card 1.0: Cấu hình Phiên làm việc & Phòng chấm / Lớp chấm -->
-      <div class="bg-white rounded-2xl border border-blue-200 shadow-sm p-4 sm:p-5 ring-1 ring-blue-50">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <h2 class="text-base font-bold text-blue-950 flex items-center gap-2">
-              <span class="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-extrabold flex items-center justify-center">0</span>
-              Phiên làm việc &amp; Phòng chấm / Lớp chấm
-            </h2>
-            <p class="text-xs text-slate-500 mt-0.5">Mọi phiếu chấm mới sẽ tự động gắn vào phiên và phòng/lớp đang chọn để phân loại, thống kê và xuất ZIP theo thư mục.</p>
-          </div>
-          <span id="step1-active-badge" class="text-[11px] font-bold px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-            Đang chọn: Cuối HK1 2026-2027 • 12A1
-          </span>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <!-- Session -->
-          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-            <label for="session-select" class="block text-xs font-bold text-slate-700 mb-1.5">Phiên làm việc (Kỳ thi / Đợt chấm)</label>
-            <div class="flex items-center gap-2">
-              <select id="session-select" onchange="setActiveSession(this.value)" class="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 outline-none"></select>
-              <button type="button" onclick="openAddContextModal('session')" class="shrink-0 px-3 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-sm transition">+ Tạo phiên mới</button>
-            </div>
-          </div>
-          <!-- Room / Class -->
-          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-            <label for="room-select" class="block text-xs font-bold text-slate-700 mb-1.5">Phòng chấm / Lớp chấm</label>
-            <div class="flex items-center gap-2">
-              <select id="room-select" onchange="setActiveRoom(this.value)" class="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 outline-none"></select>
-              <button type="button" onclick="openAddContextModal('room')" class="shrink-0 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">+ Thêm phòng/lớp</button>
-            </div>
-          </div>
-        </div>
+  <main class="shell">
+    <section class="intro-row">
+      <div>
+        <div class="eyebrow">CÔNG CỤ DÀNH CHO GIÁO VIÊN</div>
+        <h1>Chấm phiếu nhanh, <em>soát lỗi chắc.</em></h1>
+        <p>Nhận dạng phiếu bằng các ô vuông đen, tự căn chỉnh ảnh và đưa trường hợp nghi ngờ vào hàng chờ xác nhận.</p>
       </div>
-
-      <!-- Card 1A: Chọn môn học (GDPT 2018) -->
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <h2 class="text-base font-bold text-blue-950 flex items-center gap-2">
-              <span class="w-6 h-6 rounded-lg bg-blue-100 text-blue-800 text-xs font-extrabold flex items-center justify-center">a</span>
-              Chọn môn thi (Quy định mới nhất BGD&amp;ĐT — CT GDPT 2018)
-            </h2>
-            <p class="text-xs text-slate-500 mt-0.5">Tự động áp dụng số câu và thang điểm lũy tiến Phần II (0.1 - 0.25 - 0.5 - 1.0 điểm/câu).</p>
-          </div>
-          <span id="subject-summary-badge" class="text-xs font-semibold px-3 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-mono-num">
-            Tổng điểm: 10.0
-          </span>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label for="subject-select" class="block text-xs font-semibold text-slate-700 mb-1.5">Môn học</label>
-            <select id="subject-select" onchange="onSubjectChange(this.value)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none text-sm font-semibold text-slate-900">
-              <option value="toan">Toán (P1: 12 • P2: 4 • P3: 6 — 0.5đ/câu)</option>
-              <option value="vatli" selected>Vật lí (P1: 18 • P2: 4 • P3: 6 — 0.25đ/câu)</option>
-              <option value="hoahoc">Hóa học (P1: 18 • P2: 4 • P3: 6 — 0.25đ/câu)</option>
-              <option value="sinhhoc">Sinh học (P1: 18 • P2: 4 • P3: 6 — 0.25đ/câu)</option>
-              <option value="diali">Địa lí (P1: 18 • P2: 4 • P3: 6 — 0.25đ/câu)</option>
-              <option value="lichsu">Lịch sử (P1: 24 • P2: 4 • P3: 0)</option>
-              <option value="gdktpl">GDKT &amp; PL (P1: 24 • P2: 4 • P3: 0)</option>
-              <option value="tinhoc">Tin học (P1: 24 • P2: 4 • P3: 0)</option>
-              <option value="congnghe">Công nghệ (P1: 24 • P2: 4 • P3: 0)</option>
-              <option value="tienganh">Tiếng Anh / Ngoại ngữ (P1: 40 • P2: 0 • P3: 0)</option>
-              <option value="custom">Tùy chọn (Tự cấu hình số câu &amp; điểm)</option>
-            </select>
-            <p id="subject-lock-note" class="text-[11px] font-medium text-amber-700 mt-1.5 flex items-center gap-1">
-              🔒 Đang khóa theo chuẩn BGD&amp;ĐT (CT GDPT 2018). Chọn <strong>Tùy chọn</strong> để tự chỉnh số câu &amp; điểm.
-            </p>
-          </div>
-
-          <div class="grid grid-cols-3 gap-2">
-            <!-- P1 config -->
-            <div class="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
-              <div class="text-[11px] font-bold text-slate-600 mb-1">Phần I (A-D)</div>
-              <div class="flex items-center gap-1 mb-1">
-                <input id="cfg-p1-count" type="number" min="0" max="40" onchange="onConfigEdit()" class="w-full px-1.5 py-1 text-xs font-mono-num font-bold rounded border border-slate-300 bg-white text-center" />
-                <span class="text-[10px] text-slate-500">câu</span>
-              </div>
-              <div class="flex items-center gap-1">
-                <input id="cfg-p1-pt" type="number" step="0.05" min="0" onchange="onConfigEdit()" class="w-full px-1.5 py-1 text-xs font-mono-num rounded border border-slate-300 bg-white text-center" />
-                <span class="text-[10px] text-slate-500">đ/c</span>
-              </div>
-            </div>
-            <!-- P2 config -->
-            <div class="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
-              <div class="text-[11px] font-bold text-slate-600 mb-1">Phần II (Đ/S)</div>
-              <div class="flex items-center gap-1 mb-1">
-                <input id="cfg-p2-count" type="number" min="0" max="8" onchange="onConfigEdit()" class="w-full px-1.5 py-1 text-xs font-mono-num font-bold rounded border border-slate-300 bg-white text-center" />
-                <span class="text-[10px] text-slate-500">câu</span>
-              </div>
-              <div class="text-[10px] text-blue-700 font-semibold leading-tight mt-1 text-center">Lũy tiến<br/>0.1-0.25-0.5-1đ</div>
-            </div>
-            <!-- P3 config -->
-            <div class="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
-              <div class="text-[11px] font-bold text-slate-600 mb-1">Phần III (Số)</div>
-              <div class="flex items-center gap-1 mb-1">
-                <input id="cfg-p3-count" type="number" min="0" max="6" onchange="onConfigEdit()" class="w-full px-1.5 py-1 text-xs font-mono-num font-bold rounded border border-slate-300 bg-white text-center" />
-                <span class="text-[10px] text-slate-500">câu</span>
-              </div>
-              <div class="flex items-center gap-1">
-                <input id="cfg-p3-pt" type="number" step="0.05" min="0" onchange="onConfigEdit()" class="w-full px-1.5 py-1 text-xs font-mono-num rounded border border-slate-300 bg-white text-center" />
-                <span class="text-[10px] text-slate-500">đ/c</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Card 1B: Nạp đáp án -->
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <h2 class="text-base font-bold text-blue-950 flex items-center gap-2">
-              <span class="w-6 h-6 rounded-lg bg-blue-100 text-blue-800 text-xs font-extrabold flex items-center justify-center">b</span>
-              Nạp đáp án (Mã đề 4 chữ số)
-            </h2>
-            <p class="text-xs text-slate-500 mt-0.5">Đã nạp sẵn 2 mã đề mẫu <strong class="font-mono-num text-slate-700">0402</strong> và <strong class="font-mono-num text-slate-700">0403</strong> để test ngay.</p>
-          </div>
-          <!-- Tabs -->
-          <div class="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
-            <button id="ak-tab-manual" onclick="setAnswerTab('manual')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-blue-900 shadow-sm transition">Nạp thủ công</button>
-            <button id="ak-tab-excel" onclick="setAnswerTab('excel')" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">Nạp file Excel</button>
-          </div>
-        </div>
-
-        <!-- Existing Exam Code Chips -->
-        <div class="flex items-center gap-2 flex-wrap mb-4 pb-3 border-b border-slate-100">
-          <span class="text-xs font-semibold text-slate-500">Các mã đề đã nạp:</span>
-          <div id="exam-code-chips" class="flex items-center gap-1.5 flex-wrap"></div>
-          <button onclick="addNewExamCode()" class="text-xs font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-1 rounded-lg transition">+ Thêm mã đề</button>
-        </div>
-
-        <!-- Manual Entry Panel -->
-        <div id="ak-panel-manual" class="space-y-4">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-semibold text-slate-600">Đang sửa mã đề:</span>
-              <input id="active-code-input" type="text" maxlength="4" onchange="renameActiveExamCode(this.value)" class="w-24 px-2.5 py-1 text-sm font-mono-num font-bold text-center rounded-lg border-2 border-blue-300 bg-blue-50 text-blue-950 focus:border-blue-600 outline-none" />
-            </div>
-            <button onclick="deleteActiveExamCode()" class="text-xs font-semibold text-red-600 hover:bg-red-50 px-2.5 py-1 rounded-lg border border-red-200 transition">Xóa mã đề này</button>
-          </div>
-
-          <div id="manual-ak-body" class="space-y-4"></div>
-        </div>
-
-        <!-- Excel Import Panel -->
-        <div id="ak-panel-excel" class="hidden space-y-4">
-          <div class="rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50/50 p-6 text-center">
-            <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center mx-auto mb-3">
-              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" stroke-linejoin="round"/>
-                <path d="M14 2v6h6M8 13h8M8 17h8M8 9h2" stroke-linecap="round"/>
-              </svg>
-            </div>
-            <h3 class="text-sm font-bold text-slate-900 mb-1">Nạp cùng lúc TẤT CẢ mã đề từ Excel (.xlsx / .csv)</h3>
-            <p class="text-xs text-slate-600 max-w-md mx-auto mb-4">Cột đầu là <strong class="font-mono-num">CAU</strong> (<code class="bg-white px-1 rounded">P1_1..P1_40</code>, <code class="bg-white px-1 rounded">P2_1..P2_8</code>, <code class="bg-white px-1 rounded">P3_1..P3_6</code>), các cột tiếp theo là mã đề 4 số (<code class="bg-white px-1 rounded">0402</code>, <code class="bg-white px-1 rounded">0403</code>, ...).</p>
-            <div class="flex items-center justify-center gap-2.5 flex-wrap">
-              <button onclick="downloadAnswerKeyTemplate()" class="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-blue-800 border border-blue-300 text-xs font-bold shadow-sm transition flex items-center gap-1.5">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                Tải file Excel mẫu
-              </button>
-              <label class="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-sm transition cursor-pointer flex items-center gap-1.5">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                Chọn file Excel đáp án
-                <input type="file" accept=".xlsx,.xls,.csv" class="sr-only" onchange="importAnswerKeyExcel(event)" />
-              </label>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Next Step CTA -->
-      <div class="flex justify-end">
-        <button onclick="goStep(2)" class="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-blue-800 hover:bg-blue-900 text-white text-sm font-bold shadow-lg flex items-center justify-center gap-2 transition active:scale-[0.99]">
-          <span>Chuyển sang Bước 2: Chấm bài</span>
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-      </div>
+      <div class="intro-note"><span class="note-icon">✦</span><span><b>Phiếu TLTN 2025</b><small>SBD 8 số · Mã đề 4 số · 3 phần</small></span></div>
     </section>
 
-    <!-- ================================================================ -->
-    <!-- BƯỚC 2: CHẤM BÀI (CAMERA / TẢI ẢNH / PHIẾU MẪU)                  -->
-    <!-- ================================================================ -->
-    <section id="step-panel-2" class="hidden space-y-4">
-      <!-- Quick Session & Room Bar on Camera Screen -->
-      <div class="bg-white rounded-2xl border border-blue-200 shadow-sm p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
-          <div class="text-xs font-bold text-blue-950 truncate">
-            Đang chấm: <span id="step2-active-label" class="text-emerald-700">Cuối HK1 2026-2027 • 12A1</span>
-          </div>
+    <nav class="step-nav" aria-label="Các bước">
+      <button class="step active" data-step="1"><span>01</span><b>Thiết lập</b><small>Môn & đáp án</small></button>
+      <span class="step-line"></span>
+      <button class="step" data-step="2"><span>02</span><b>Chấm bài</b><small>Camera & ảnh phiếu</small></button>
+      <span class="step-line"></span>
+      <button class="step" data-step="3"><span>03</span><b>Kết quả</b><small>Bảng điểm & xuất file</small></button>
+    </nav>
+
+    <section id="step1" class="step-panel active">
+      <div class="section-heading">
+        <div><div class="eyebrow">BƯỚC 1 / THIẾT LẬP</div><h2>Phiên làm việc và đáp án</h2><p>Mỗi phiên lưu riêng môn thi, đáp án và danh sách thí sinh.</p></div>
+        <span class="muted-tag">Lưu tự động trên trình duyệt</span>
+      </div>
+      <section class="panel session-manager" aria-label="Quản lý phiên làm việc">
+        <div class="session-manager-head">
+          <label class="session-current-field">Phiên đang mở<select id="sessionSelect" class="control" aria-label="Chọn phiên làm việc"></select></label>
+          <div class="session-new-title">Tạo phiên làm việc mới</div>
+          <label>Tên phiên<input id="newSessionName" class="control" maxlength="70" placeholder="VD: Kiểm tra học kỳ I - 12A"></label>
+          <label>Môn thi<select id="newSessionSubjectSelect" class="control"></select></label>
+          <label>Loại phiếu cho phiên mới<select id="newSessionFormSelect" class="control"><option value="BGD-TVL">Phiếu BGD-TVL</option><option value="BGD-HTK">Phiếu BGD-HTK</option></select></label>
+          <button id="createSessionBtn" class="button button-primary" type="button">＋ Tạo phiên mới</button>
         </div>
-        <div class="flex items-center gap-2 flex-wrap">
-          <select id="step2-session-select" onchange="setActiveSession(this.value)" class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 outline-none focus:border-blue-600"></select>
-          <select id="step2-room-select" onchange="setActiveRoom(this.value)" class="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-900 outline-none focus:border-emerald-600"></select>
-          <button type="button" onclick="openAddContextModal('room')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-bold">+ Lớp</button>
+        <div id="newCustomFields" class="new-custom-fields" hidden>
+          <div class="custom-fields-title">Cấu hình môn khác</div>
+          <div class="custom-fields-grid">
+            <label>Phần I · Số câu<input id="newCountP1" class="control" type="number" min="0" max="40" value="40"></label>
+            <label>Phần II · Số câu<input id="newCountP2" class="control" type="number" min="0" max="8" value="0"></label>
+            <label>Phần III · Số câu<input id="newCountP3" class="control" type="number" min="0" max="6" value="0"></label>
+            <label>Điểm / câu Phần I<input id="newP1Point" class="control" type="number" min="0" max="10" step="0.05" value="0.25"></label>
+            <label>Điểm tối đa / câu Phần II<input id="newP2Point" class="control" type="number" min="0" max="10" step="0.05" value="1"></label>
+            <label>Điểm / câu Phần III<input id="newP3Point" class="control" type="number" min="0" max="10" step="0.05" value="0.25"></label>
+          </div>
+          <small>Phần II vẫn chấm theo số ý đúng; điểm từng câu được nhân theo điểm tối đa bạn đặt ở đây.</small>
+        </div>
+      </section>
+      <div class="setup-grid">
+        <aside class="panel subject-panel">
+          <div class="panel-kicker">CẤU HÌNH BÀI THI</div>
+          <div class="subject-primary">
+            <div class="active-session-card" id="activeSessionSummary"></div>
+            <label class="active-form-field" for="activeSessionFormSelect">Loại phiếu đang dùng cho phiên này
+              <select id="activeSessionFormSelect" class="control" aria-label="Loại phiếu của phiên đang mở">
+                <option value="BGD-TVL">Phiếu BGD-TVL</option>
+                <option value="BGD-HTK">Phiếu BGD-HTK</option>
+              </select>
+            </label>
+            <div class="subject-summary" id="subjectSummary"></div>
+            <div class="subject-count-block">
+              <div class="panel-kicker">SỐ CÂU SỬ DỤNG · KHÓA THEO MÔN</div>
+              <div class="count-grid">
+                <label><span>Phần I</span><input id="countP1" type="number" min="0" max="40" class="control small-number" disabled></label>
+                <label><span>Phần II</span><input id="countP2" type="number" min="0" max="8" class="control small-number" disabled></label>
+                <label><span>Phần III</span><input id="countP3" type="number" min="0" max="6" class="control small-number" disabled></label>
+              </div>
+              <div class="scoring-note" id="scoringNote"></div>
+            </div>
+              </div>
+          <details class="roster-details">
+            <summary>Đối chiếu danh sách SBD <small>(không bắt buộc)</small></summary>
+            <div class="roster-content">
+              <p class="roster-help">Danh sách SBD hỗ trợ đối chiếu thủ công; không tự tạo cảnh báo trạng thái.</p>
+              <div class="roster-actions">
+                <label class="button button-quiet file-button">Nạp Excel SBD<input id="rosterFileInput" type="file" accept=".xlsx,.xls,.csv" hidden></label>
+                <button id="clearRosterBtn" class="text-button danger-text" type="button">Xóa danh sách</button>
+              </div>
+              <small id="rosterSummary" class="roster-summary">Chưa nạp danh sách SBD</small>
+            </div>
+          </details>
+          <div class="subject-code-block">
+            <div class="panel-kicker">MÃ ĐỀ ĐANG SOẠN</div>
+            <div class="code-select-row">
+              <select id="keyCodeSelect" class="control"></select>
+              <button id="addCodeBtn" class="button button-quiet" type="button">+ Mã đề</button>
+            </div>
+            <button id="removeCodeBtn" class="text-button danger-text" type="button">Xóa mã đề đang chọn</button>
+          </div>
+        </aside>
+
+        <div class="panel key-panel">
+          <details id="answerDetails" class="answer-details">
+            <summary class="answer-details-summary">
+              <span class="answer-summary-copy">
+                <span class="panel-kicker">NGÂN HÀNG ĐÁP ÁN</span>
+                <strong>Đáp án mã đề <span id="activeCodeLabel">0001</span></strong>
+                <small id="keyCompletenessSummary">Đáp án chưa được nhập</small>
+              </span>
+              <span class="answer-details-action"><span class="answer-open-label">Xem/Sửa đáp án</span><span class="answer-close-label">Đóng đáp án</span><span class="answer-chevron" aria-hidden="true">⌄</span></span>
+            </summary>
+            <div class="answer-details-body">
+              <div class="key-toolbar">
+                <div><div class="panel-kicker">CHỈNH SỬA ĐÁP ÁN</div><h3>Nhập đáp án cho mã đề đang chọn</h3></div>
+                <div class="toolbar-actions">
+                  <button id="downloadKeyTemplate" class="button button-quiet" type="button">↓ Tải mẫu Excel</button>
+                  <label class="button button-primary file-button">Nạp Excel<input id="keyFileInput" type="file" accept=".xlsx,.xls,.csv" hidden></label>
+                </div>
+              </div>
+              <div class="key-tabs" role="tablist">
+                <button class="key-tab active" data-keytab="p1">Phần I <small>Chọn A–D</small></button>
+                <button class="key-tab" data-keytab="p2">Phần II <small>Đúng / Sai</small></button>
+                <button class="key-tab" data-keytab="p3">Phần III <small>Trả lời ngắn</small></button>
+              </div>
+              <div id="keyEditor" class="key-editor"></div>
+              <div class="key-footer"><span id="keyCompleteness">Đáp án chưa được nhập</span><button id="saveKeyBtn" class="button button-primary" type="button">Lưu đáp án</button></div>
+            </div>
+          </details>
         </div>
       </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <!-- Camera Viewport (7 cols) -->
-        <div class="lg:col-span-7 space-y-3">
-          <div class="relative rounded-2xl overflow-hidden bg-slate-900 shadow-lg border border-slate-300 aspect-[3/4] sm:aspect-[4/4.2] w-full max-w-lg mx-auto lg:max-w-none">
-            <video id="camera-video" playsinline autoplay muted class="w-full h-full object-cover"></video>
-            <!-- Alignment Frame Overlay -->
-            <div id="camera-overlay-frame" class="absolute inset-0 pointer-events-none flex items-center justify-center">
-              <!-- Outer guide box -->
-              <div class="relative w-[82%] h-[88%] border-2 border-white/45 rounded-lg">
-                <!-- 4 corner fiducial guides -->
-                <div class="absolute -top-1 -left-1 w-8 h-8 border-t-4 border-l-4 border-emerald-400 rounded-tl-md"></div>
-                <div class="absolute -top-1 -right-1 w-8 h-8 border-t-4 border-r-4 border-emerald-400 rounded-tr-md"></div>
-                <div class="absolute -bottom-1 -left-1 w-8 h-8 border-b-4 border-l-4 border-emerald-400 rounded-bl-md"></div>
-                <div class="absolute -bottom-1 -right-1 w-8 h-8 border-b-4 border-r-4 border-emerald-400 rounded-br-md"></div>
-                <!-- Sub-zone hints matching TLTN 2025 -->
-                <div class="absolute top-[11%] right-[4%] w-[28%] h-[19%] border border-dashed border-sky-300/60 rounded text-[9px] text-sky-200 flex items-end justify-center pb-0.5">SBD / Mã đề</div>
-                <div class="absolute top-[33%] left-[3%] right-[3%] h-[25%] border border-dashed border-white/30 rounded text-[9px] text-white/60 flex items-center justify-center">PHẦN I (4 cột)</div>
-                <div class="absolute top-[60%] left-[3%] right-[3%] h-[12%] border border-dashed border-white/30 rounded text-[9px] text-white/60 flex items-center justify-center">PHẦN II (Đ/S)</div>
-                <div class="absolute top-[74%] left-[3%] right-[3%] h-[21%] border border-dashed border-white/30 rounded text-[9px] text-white/60 flex items-center justify-center">PHẦN III (6 câu số)</div>
-                <div id="scan-line" class="scan-line hidden"></div>
-              </div>
-            </div>
-
-            <!-- Inactive Camera Placeholder -->
-            <div id="camera-placeholder" class="absolute inset-0 bg-gradient-to-b from-slate-800 to-slate-900 flex flex-col items-center justify-center p-6 text-center text-white">
-              <div class="w-16 h-16 rounded-2xl bg-blue-600/25 border border-blue-400/40 flex items-center justify-center mb-3">
-                <svg class="w-8 h-8 text-blue-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                  <path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z" stroke-linejoin="round"/>
-                  <circle cx="12" cy="13" r="4"/>
-                </svg>
-              </div>
-              <h3 class="text-base font-bold mb-1">Camera chưa bật</h3>
-              <p class="text-xs text-slate-300 max-w-xs mb-4">Bấm <strong>Bật Camera</strong> để quét tự động bằng điện thoại, hoặc dùng <strong>Phiếu mẫu</strong> / <strong>Tải ảnh</strong> để thử nghiệm ngay.</p>
-              <button onclick="startCamera()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold shadow-lg transition">
-                Bật Camera Sau
-              </button>
-            </div>
-
-            <!-- Shutter Flash -->
-            <div id="shutter-flash" class="hidden absolute inset-0 bg-white pointer-events-none"></div>
-
-            <!-- Top Live Quality Gate Bar -->
-            <div class="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5 flex-wrap pointer-events-none">
-              <div id="qg-sharpness" class="px-2 py-1 rounded-lg bg-slate-950/75 backdrop-blur text-[10px] font-mono-num text-slate-200 border border-white/15">Độ nét: --</div>
-              <div id="qg-light" class="px-2 py-1 rounded-lg bg-slate-950/75 backdrop-blur text-[10px] font-mono-num text-slate-200 border border-white/15">Ánh sáng: --</div>
-              <div id="qg-markers" class="px-2 py-1 rounded-lg bg-slate-950/75 backdrop-blur text-[10px] font-mono-num text-slate-200 border border-white/15">Khớp mốc: --</div>
-            </div>
-          </div>
-
-          <!-- Camera Controls & Toggles -->
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 space-y-3">
-            <!-- Main action buttons (big, thumb-friendly) -->
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <button id="btn-toggle-cam" onclick="toggleCamera()" class="py-3 px-2 rounded-xl bg-blue-900 hover:bg-blue-950 text-white text-xs font-bold shadow flex flex-col items-center justify-center gap-1 transition active:scale-95">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                <span id="btn-toggle-cam-label">Bật Camera</span>
-              </button>
-              <button onclick="captureAndGrade()" class="py-3 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow flex flex-col items-center justify-center gap-1 transition active:scale-95">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
-                <span>Chụp chấm ngay</span>
-              </button>
-              <label class="py-3 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-bold flex flex-col items-center justify-center gap-1 cursor-pointer transition active:scale-95">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <span>Tải ảnh từ máy</span>
-                <input type="file" accept="image/*" multiple class="sr-only" onchange="handleImageUpload(event)" />
-              </label>
-              <button onclick="gradeSampleSheet()" class="py-3 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold flex flex-col items-center justify-center gap-1 transition active:scale-95">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round"/></svg>
-                <span>Chấm phiếu mẫu</span>
-              </button>
-            </div>
-
-            <!-- Toggles -->
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs font-semibold text-slate-700">
-              <label class="flex items-center gap-2 cursor-pointer">
-                <div class="relative">
-                  <input type="checkbox" id="opt-auto-capture" checked class="sr-only switch-input" />
-                  <div class="switch-track w-10 h-5 bg-slate-300 rounded-full transition flex items-center px-0.5"><div class="switch-knob w-4 h-4 bg-white rounded-full shadow transition"></div></div>
-                </div>
-                <span>Tự chụp khi khớp khung</span>
-              </label>
-              <label class="flex items-center gap-2 cursor-pointer">
-                <div class="relative">
-                  <input type="checkbox" id="opt-sound" checked class="sr-only switch-input" />
-                  <div class="switch-track w-10 h-5 bg-slate-300 rounded-full transition flex items-center px-0.5"><div class="switch-knob w-4 h-4 bg-white rounded-full shadow transition"></div></div>
-                </div>
-                <span>Âm thanh bíp to rõ</span>
-              </label>
-              <label class="flex items-center gap-2 cursor-pointer">
-                <div class="relative">
-                  <input type="checkbox" id="opt-speech" class="sr-only switch-input" />
-                  <div class="switch-track w-10 h-5 bg-slate-300 rounded-full transition flex items-center px-0.5"><div class="switch-knob w-4 h-4 bg-white rounded-full shadow transition"></div></div>
-                </div>
-                <span>Đọc điểm bằng giọng nói</span>
-              </label>
-            </div>
-          </div>
-        </div>
-
-        <!-- Last Graded Result Panel (5 cols) -->
-        <div class="lg:col-span-5 space-y-3">
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col h-full">
-            <div class="flex items-center justify-between gap-2 mb-3">
-              <h3 class="text-sm font-bold text-blue-950">Phiếu vừa chấm (Overlay kiểm toán)</h3>
-              <span id="last-status-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">Chưa có phiếu</span>
-            </div>
-
-            <!-- Last Overlay Preview -->
-            <div id="last-preview-box" class="relative rounded-xl border border-slate-200 bg-slate-50 overflow-hidden min-h-[260px] flex items-center justify-center cursor-pointer group" onclick="openLastSheetEditor()">
-              <canvas id="last-overlay-canvas" class="max-w-full max-h-[420px] object-contain hidden"></canvas>
-              <div id="last-empty-hint" class="text-center p-6 text-slate-400">
-                <svg class="w-10 h-10 mx-auto mb-2 opacity-50" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
-                <div class="text-xs font-medium">Chụp hoặc bấm <strong>"Chấm phiếu mẫu"</strong> để xem ảnh overlay đối soát.</div>
-              </div>
-              <div class="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition bg-blue-900/90 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg shadow">
-                Chạm để sửa tay
-              </div>
-            </div>
-
-            <!-- Last Summary Numbers -->
-            <div id="last-summary" class="hidden mt-3 space-y-2.5">
-              <div class="grid grid-cols-3 gap-2 text-center">
-                <div class="rounded-xl bg-blue-50 border border-blue-200 p-2">
-                  <div class="text-[10px] font-bold text-blue-700 uppercase">SBD</div>
-                  <div id="last-sbd" class="text-sm font-mono-num font-bold text-blue-950">--</div>
-                </div>
-                <div class="rounded-xl bg-blue-50 border border-blue-200 p-2">
-                  <div class="text-[10px] font-bold text-blue-700 uppercase">Mã đề</div>
-                  <div id="last-code" class="text-sm font-mono-num font-bold text-blue-950">--</div>
-                </div>
-                <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-2">
-                  <div class="text-[10px] font-bold text-emerald-700 uppercase">Tổng điểm</div>
-                  <div id="last-total" class="text-base font-mono-num font-extrabold text-emerald-800">--</div>
-                </div>
-              </div>
-
-              <div class="text-xs text-slate-600 flex items-center justify-between bg-slate-50 rounded-lg px-3 py-2 border border-slate-200 font-mono-num">
-                <span id="last-p1-detail">P1: --</span>
-                <span id="last-p2-detail">P2: --</span>
-                <span id="last-p3-detail">P3: --</span>
-              </div>
-
-              <div id="last-warnings-box" class="hidden text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-2.5"></div>
-
-              <div class="flex gap-2">
-                <button onclick="openLastSheetEditor()" class="flex-1 py-2.5 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold transition">
-                  Xem &amp; Sửa đáp án tay
-                </button>
-                <button onclick="goStep(3)" class="py-2.5 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold border border-slate-300 transition">
-                  Bảng điểm →
-                </button>
-              </div>
-            </div>
-
-            <!-- Legend -->
-            <div class="mt-auto pt-3 flex items-center justify-center gap-3 text-[11px] text-slate-500 flex-wrap">
-              <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></i>Đúng</span>
-              <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-red-500 inline-block"></i>Sai / Tô 2 ô</span>
-              <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></i>Tẩy mờ / Nghi ngờ</span>
-            </div>
-          </div>
-        </div>
-      </div>
+      <div class="bottom-actions"><span class="subtle-copy">Mẫu Excel dạng ma trận: Phần, Câu ở 2 cột đầu; mỗi mã đề nằm ở một cột riêng. Có thể nhập nhiều mã đề cùng lúc.</span><button class="button button-primary button-next" data-goto="2" type="button">Tiếp tục chấm bài <span>→</span></button></div>
     </section>
 
-    <!-- ================================================================ -->
-    <!-- BƯỚC 3: KẾT QUẢ & XUẤT DỮ LIỆU                                   -->
-    <!-- ================================================================ -->
-    <section id="step-panel-3" class="hidden space-y-4">
-      <!-- KPI Summary Cards -->
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
-          <div class="text-[11px] font-bold text-slate-500 uppercase">Tổng phiếu</div>
-          <div id="kpi-total" class="text-xl font-extrabold font-mono-num text-blue-950 mt-0.5">0</div>
+    <section id="step2" class="step-panel">
+      <div class="camera-grid">
+        <div class="panel camera-panel">
+          <div class="camera-head"><div><b>Camera chấm bài</b><small id="cameraSubline">Chưa kết nối camera</small></div><div class="camera-head-actions"><label class="switch-label"><input id="autoMode" type="checkbox" checked><span class="switch"></span><b>Tự động chấm</b></label><button id="startCameraBtn" class="button button-primary" type="button">Mở camera</button></div></div>
+          <div class="scan-session-context" id="scanSessionContext" aria-live="polite" aria-label="Phiên làm việc và môn thi đang chấm">
+            <div class="scan-session-item">
+              <span class="scan-session-label">PHIÊN</span>
+              <b id="scanSessionName">Chưa chọn phiên</b>
+            </div>
+            <span class="scan-session-divider" aria-hidden="true"></span>
+            <div class="scan-session-item scan-session-subject">
+              <span class="scan-session-label">MÔN</span>
+              <b id="scanSubjectName">Chưa chọn môn</b>
+              <small id="scanTemplateName">Phiếu BGD-TVL</small>
+            </div>
+          </div>
+          <div class="scan-context-row scan-group-row">
+            <label>Chấm theo<select id="scanGroupMode" class="control"><option value="room">Phòng thi</option><option value="class">Lớp</option></select></label>
+            <label id="scanGroupLabel">Số phòng<input id="scanGroupValue" class="control" type="text" maxlength="40" placeholder="VD: 101 hoặc P.01"></label>
+            <input id="scanRoom" type="hidden"><input id="scanClass" type="hidden">
+            <small>Phiếu chỉ được gắn theo một nhóm: phòng hoặc lớp.</small>
+          </div>
+          <div class="camera-stage" id="cameraStage">
+            <video id="cameraVideo" playsinline muted></video>
+            <canvas id="cameraCanvas" hidden></canvas>
+            <div class="camera-guide" id="cameraGuide">
+              <div class="guide-corner tl" data-corner="0"></div>
+              <div class="guide-corner tr" data-corner="1"></div>
+              <div class="guide-corner br" data-corner="2"></div>
+              <div class="guide-corner bl" data-corner="3"></div>
+              <div class="guide-center" id="guideCenter"><span>Canh ít nhất 3/4 ô vuông đen</span><small>Ô khớp chuyển xanh lá chuối · khung camera theo chiều nguồn · đủ 3 góc sẽ tự chấm</small></div>
+            </div>
+            <div class="camera-overlay-status" id="qualityStatus"><span class="status-dot"></span><span>Chờ camera</span></div>
+            <div class="camera-result-banner" id="cameraResultBanner" role="status" aria-live="polite" hidden>
+              <span class="camera-result-kicker" id="cameraResultKicker">ĐÃ CHẤM XONG</span>
+              <strong class="camera-result-total" id="cameraResultTotal">0,00</strong>
+              <span class="camera-result-unit" id="cameraResultUnit">ĐIỂM</span>
+              <span class="camera-result-parts" id="cameraResultParts">Phần I: — · Phần II: — · Phần III: —</span>
+            </div>
+          </div>
+          <div class="camera-controls"><button id="captureBtn" class="button button-capture" type="button" disabled><span class="shutter"></span> Chụp và chấm</button><label class="button button-quiet file-button">Chọn ảnh phiếu<input id="imageFiles" type="file" accept="image/*" multiple hidden></label><button id="stopCameraBtn" class="button button-quiet" type="button" disabled>Đóng camera</button></div>
         </div>
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
-          <div class="text-[11px] font-bold text-slate-500 uppercase">Điểm trung bình</div>
-          <div id="kpi-avg" class="text-xl font-extrabold font-mono-num text-emerald-700 mt-0.5">0.00</div>
-        </div>
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
-          <div class="text-[11px] font-bold text-slate-500 uppercase">Cao nhất</div>
-          <div id="kpi-max" class="text-xl font-extrabold font-mono-num text-blue-700 mt-0.5">0.00</div>
-        </div>
-        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
-          <div class="text-[11px] font-bold text-slate-500 uppercase">Thấp nhất</div>
-          <div id="kpi-min" class="text-xl font-extrabold font-mono-num text-slate-700 mt-0.5">0.00</div>
-        </div>
-        <div class="bg-white rounded-2xl border border-amber-200 shadow-sm p-3 col-span-2 sm:col-span-1">
-          <div class="text-[11px] font-bold text-amber-700 uppercase">Phiếu nghi ngờ</div>
-          <div id="kpi-warn" class="text-xl font-extrabold font-mono-num text-amber-600 mt-0.5">0</div>
-        </div>
+        <aside class="panel scan-side">
+          <div class="panel-kicker">TRẠNG THÁI QUÉT</div>
+          <div class="scan-stat-grid"><div><strong id="scanCount">0</strong><small>Phiếu đã quét</small></div><div><strong id="reviewCount">0</strong><small>Cần rà soát</small></div></div>
+          <div class="divider"></div>
+          <div class="panel-kicker">KIỂM TRA CHẤT LƯỢNG ẢNH</div>
+          <div class="quality-item"><span>Nhận diện mốc</span><b id="markerQuality">Chưa có</b></div>
+          <div class="quality-item"><span>Độ nét</span><b id="sharpnessQuality">Chưa có</b></div>
+          <div class="quality-item"><span>Căn chỉnh</span><b id="alignQuality">Chưa có</b></div>
+          <div class="divider"></div>
+          <div class="panel-kicker">PHIẾU VỪA CHẤM</div>
+          <div id="lastScanCard" class="last-scan empty-state"><div class="empty-icon">▧</div><b>Chưa có phiếu</b><span>Ảnh và kết quả sẽ xuất hiện tại đây.</span></div>
+        </aside>
       </div>
-
-      <!-- Action Bar & Filters -->
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-base font-bold text-blue-950">Bảng điểm tổng hợp &amp; Phân loại theo Phiên / Lớp</h2>
-            <p class="text-xs text-slate-500">Đang hiển thị: <strong id="res-total-sheets" class="font-mono-num text-slate-800">0</strong> phiếu • Có cảnh báo: <strong id="res-warn-sheets" class="font-mono-num text-amber-700">0</strong> phiếu</p>
-          </div>
-          <!-- View Mode Toggle -->
-          <div class="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
-            <button id="res-view-flat" onclick="setResultViewMode('flat')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-blue-900 shadow-sm transition">Bảng phẳng</button>
-            <button id="res-view-grouped" onclick="setResultViewMode('grouped')" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">Phân nhóm Phòng/Lớp</button>
-          </div>
-        </div>
-
-        <!-- Filter Bar -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <div>
-            <label class="block text-[11px] font-bold text-slate-500 mb-1">Lọc Phiên làm việc</label>
-            <select id="filter-session" onchange="renderResultsTable()" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 outline-none focus:border-blue-600"></select>
-          </div>
-          <div>
-            <label class="block text-[11px] font-bold text-slate-500 mb-1">Lọc Phòng / Lớp chấm</label>
-            <select id="filter-room" onchange="renderResultsTable()" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 outline-none focus:border-blue-600"></select>
-          </div>
-          <div>
-            <label class="block text-[11px] font-bold text-slate-500 mb-1">Lọc Trạng thái</label>
-            <select id="filter-status" onchange="renderResultsTable()" class="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 outline-none focus:border-blue-600">
-              <option value="all">Tất cả trạng thái</option>
-              <option value="warn">Có cảnh báo nghi ngờ</option>
-              <option value="ok">Hợp lệ (Đạt chuẩn)</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-[11px] font-bold text-slate-500 mb-1">Tìm SBD / Mã đề</label>
-            <input id="filter-search" type="text" oninput="renderResultsTable()" placeholder="Nhập SBD hoặc mã đề..." class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-medium text-slate-900 outline-none focus:border-blue-600" />
-          </div>
-        </div>
-
-        <!-- Export Buttons -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <button onclick="exportScoreExcel()" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15l3 3 3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Xuất Excel bảng điểm (.xlsx)
-          </button>
-          <button onclick="exportImagesZip('original')" class="py-2.5 px-3 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Tải bộ ảnh gốc (.zip)
-          </button>
-          <button onclick="exportImagesZip('overlay')" class="py-2.5 px-3 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Tải ảnh đã chấm (.zip)
-          </button>
-          <button onclick="regradeAllFromOriginals()" class="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Chấm lại từ bộ ảnh gốc
-          </button>
-        </div>
-
-        <!-- Advanced Threshold Sliders -->
-        <details class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-          <summary class="text-xs font-bold text-slate-700 cursor-pointer select-none">Cấu hình nâng cao (Ngưỡng nhạy tô đậm / vết tẩy mờ / m1 - m2)</summary>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-3 text-xs">
-            <div>
-      <!-- Score Table / Grouped Container -->
-      <div id="results-flat-container" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="overflow-x-auto custom-scroll">
-          <table class="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px] font-bold">
-                <th class="px-3 py-3 text-center">STT</th>
-                <th class="px-3 py-3">Phiên làm việc</th>
-                <th class="px-3 py-3">Phòng / Lớp</th>
-                <th class="px-3 py-3">SBD</th>
-                <th class="px-3 py-3">Mã đề</th>
-                <th class="px-3 py-3 text-center">Điểm P1</th>
-                <th class="px-3 py-3 text-center">Điểm P2</th>
-                <th class="px-3 py-3 text-center">Điểm P3</th>
-                <th class="px-3 py-3 text-center">Tổng điểm</th>
-                <th class="px-3 py-3">Trạng thái / Cảnh báo</th>
-                <th class="px-3 py-3 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody id="results-tbody" class="divide-y divide-slate-100"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div id="results-grouped-container" class="hidden space-y-3"></div>
+      <div class="panel batch-panel"><div><div class="panel-kicker">CHẤM THEO LÔ</div><b>Đã có ảnh chụp sẵn?</b><p>Chọn nhiều ảnh JPG/PNG để chấm liên tiếp, hoặc dùng lại bộ ảnh gốc đã lưu trong phiên này.</p></div><div class="batch-actions"><label class="button button-quiet file-button">Chọn nhiều ảnh<input id="batchFiles" type="file" accept="image/*" multiple hidden></label><button id="rescanSavedBtn" class="button button-quiet" type="button">Chấm lại ảnh đã lưu</button></div></div>
+      <div class="bottom-actions"><button class="button button-quiet" data-goto="1" type="button">← Quay lại thiết lập</button><button class="button button-primary button-next" data-goto="3" type="button">Xem bảng kết quả <span>→</span></button></div>
     </section>
 
+    <section id="step3" class="step-panel">
+      <div class="section-heading">
+        <div><div class="eyebrow">BƯỚC 3 / KẾT QUẢ</div><h2>Bảng điểm và cảnh báo</h2><p>Chỉ cảnh báo khi sai mã đề hoặc trùng phiếu.</p></div>
+        <span class="result-count" id="resultCountTag">0 phiếu</span>
+      </div>
+      <div class="result-summary-grid">
+        <div class="summary-card"><small>TỔNG PHIẾU</small><strong id="sumTotal">0</strong><span>Trong phiên chấm</span></div>
+        <div class="summary-card"><small>ĐIỂM TRUNG BÌNH</small><strong id="sumAverage">—</strong><span>Trên thang 10</span></div>
+        <div class="summary-card"><small>ĐẠT / 50% ĐIỂM</small><strong id="sumPass">0</strong><span>Số phiếu từ 5 điểm</span></div>
+        <div class="summary-card alert-summary"><small>CẦN RÀ SOÁT</small><strong id="sumReview">0</strong><span>Phiếu có cảnh báo</span></div>
+      </div>
+      <div class="panel results-panel">
+        <div class="results-toolbar"><div><div class="panel-kicker">DANH SÁCH BÀI CHẤM</div><h3>Kết quả từng thí sinh</h3></div><div class="result-actions"><input id="resultSearch" class="control search-control" type="search" placeholder="Tìm SBD / mã đề / phòng / lớp"><label class="scope-field"><span>Phạm vi</span><select id="resultScopeMode" class="control scope-control" aria-label="Phạm vi kết quả"><option value="all">Tất cả phiếu</option><option value="session">Theo phiên làm việc</option><option value="subject">Theo môn thi</option><option value="room">Theo phòng thi</option><option value="class">Theo lớp</option></select></label><label class="scope-field"><span>Phòng / lớp</span><select id="resultScopeValue" class="control scope-control" aria-label="Chọn phòng hoặc lớp" disabled><option value="__all__">Tất cả</option></select></label><button id="exportExcelBtn" class="button button-primary" type="button">↓ Xuất Excel</button><button id="exportImagesBtn" class="button button-quiet" type="button">↓ Xuất bộ ảnh</button></div></div>
+        <div class="table-wrap"><table class="results-table"><thead><tr><th scope="col">SBD</th><th scope="col">Điểm</th><th scope="col">Trạng thái</th><th scope="col">Ảnh</th></tr></thead><tbody id="resultsBody"><tr><td colspan="4" class="table-empty">Chưa có dữ liệu. Hãy chấm ảnh ở Bước 2.</td></tr></tbody></table></div>
+        <div class="table-foot"><span id="tableFootText">Kết quả được lưu trên trình duyệt hiện tại.</span><button id="clearResultsBtn" class="text-button danger-text" type="button">Xóa kết quả phiên này</button></div>
+      </div>
+      <div class="panel export-panel"><div><div class="panel-kicker">LƯU TRỮ & ĐỐI SOÁT</div><b>Ảnh gốc, ảnh căn chỉnh và chấm lại</b><p>File Excel có cột ghi chú nghi ngờ. File ZIP tách riêng ảnh gốc và ảnh đã vẽ vòng đánh dấu.</p></div><div class="export-actions"><button id="exportOriginalsBtn" class="button button-quiet" type="button">Ảnh gốc</button><button id="exportOverlaysBtn" class="button button-quiet" type="button">Ảnh đã chấm</button><label class="button button-quiet file-button">Chấm lại từ ảnh gốc<input id="rescoreFiles" type="file" accept="image/*" multiple hidden></label></div></div>
+      <div class="bottom-actions"><button class="button button-quiet" data-goto="2" type="button">← Quay lại chấm bài</button><span class="subtle-copy">Nhấn vào một dòng để chỉnh sửa thông tin hoặc đáp án.</span></div>
+    </section>
   </main>
 
-  <!-- ==================== ADD SESSION / ROOM MODAL ==================== -->
-  <div id="context-modal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
-      <div class="px-4 py-3 bg-blue-900 text-white flex items-center justify-between">
-        <h3 id="context-modal-title" class="text-sm font-bold">Thêm mới</h3>
-        <button onclick="closeAddContextModal()" class="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-white">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12" stroke-linecap="round"/></svg>
-        </button>
-      </div>
-      <div class="p-4 space-y-3">
-        <label id="context-modal-label" class="block text-xs font-bold text-slate-700">Nhập tên:</label>
-        <input id="context-modal-input" type="text" placeholder="Ví dụ: Phòng 02 hoặc 12A3" onkeydown="if(event.key==='Enter') confirmAddContextModal()" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold focus:border-blue-600 focus:ring-2 focus:ring-blue-100 outline-none" />
-      </div>
-      <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
-        <button onclick="closeAddContextModal()" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold">Hủy</button>
-        <button onclick="confirmAddContextModal()" class="px-4 py-2 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold shadow">Thêm &amp; Chọn</button>
-      </div>
+  <div class="modal-backdrop result-image-modal" id="resultImageModal" aria-hidden="true">
+    <div class="result-image-card" role="dialog" aria-modal="true" aria-labelledby="resultImageTitle">
+      <div class="result-image-header"><div><div class="eyebrow">ĐỐI SOÁT PHIẾU</div><h3 id="resultImageTitle">Ảnh phiếu đã chấm</h3><p id="resultImageNote">Ảnh overlay của phiếu đang chọn.</p></div><button id="closeResultImageBtn" class="icon-btn" type="button" aria-label="Đóng ảnh">×</button></div>
+      <div class="result-image-body"><img id="resultImagePreview" alt="Ảnh phiếu trắc nghiệm đã chấm" /></div>
     </div>
   </div>
 
-  <!-- ==================== EDIT SHEET MODAL ==================== -->
-  <div id="edit-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-    <div class="bg-white w-full sm:max-w-4xl max-h-[92vh] rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-      <div class="px-4 py-3 bg-blue-900 text-white flex items-center justify-between shrink-0">
-        <div>
-          <h3 class="text-sm font-bold" id="modal-title">Xem &amp; Sửa phiếu</h3>
-          <p class="text-[11px] text-blue-200">Chỉnh lại SBD, Mã đề hoặc đáp án từng câu rồi bấm Lưu để tính lại điểm.</p>
-        </div>
-        <button onclick="closeEditModal()" class="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12" stroke-linecap="round"/></svg>
-        </button>
-      </div>
-      <div class="flex-1 overflow-y-auto custom-scroll p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div class="space-y-2">
-          <div class="text-xs font-bold text-slate-600">Ảnh đã chấm (Overlay kiểm toán)</div>
-          <div class="rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
-            <canvas id="modal-overlay-canvas" class="max-w-full max-h-[60vh] object-contain"></canvas>
-          </div>
-        </div>
-        <div id="modal-edit-form" class="space-y-3"></div>
-      </div>
-      <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
-        <button onclick="closeEditModal()" class="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold">Đóng</button>
-        <button onclick="saveEditModal()" class="px-5 py-2 rounded-xl bg-blue-800 hover:bg-blue-900 text-white text-xs font-bold shadow">Lưu &amp; Tính lại điểm</button>
-      </div>
+  <div class="modal-backdrop" id="editModal" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+      <div class="modal-header"><div><div class="eyebrow">HIỆU CHỈNH BÀI CHẤM</div><h3 id="editTitle">Sửa kết quả phiếu</h3></div><button id="closeEditBtn" class="icon-btn" type="button" aria-label="Đóng">×</button></div>
+      <div id="editBody" class="modal-body"></div>
+      <div class="modal-footer"><button id="cancelEditBtn" class="button button-quiet" type="button">Hủy</button><button id="saveEditBtn" class="button button-primary" type="button">Lưu và tính lại điểm</button></div>
     </div>
   </div>
 
-  <!-- TOAST -->
-  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-2xl border border-slate-700 flex items-center gap-2 max-w-[92vw]">
-    <span id="toast-dot" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
-    <span id="toast-msg" class="truncate">Thông báo</span>
-  </div>
-
-  <!-- Hidden processing canvases -->
-  <canvas id="work-canvas" class="hidden"></canvas>
-
-  <!-- ==================== JAVASCRIPT ==================== -->
-  <script>
-    // =========================================================================
-    // 1. CONSTANTS & SUBJECT PRESETS (GDPT 2018 - 2025)
-    // =========================================================================
-    const SHEET_W = 1000;
-    const SHEET_H = 1414; // A4 ratio
-    const LABELS_ABCD = ['A', 'B', 'C', 'D'];
-    const P3_SYMBOLS = ['-', ',', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
-    const P2_SCORE_TABLE = [0, 0.1, 0.25, 0.5, 1.0];
-
-    const SUBJECT_PRESETS = {
-      toan:     { name: 'Toán',                  p1: 12, p1Pt: 0.25, p2: 4, p3: 6, p3Pt: 0.50 },
-      vatli:    { name: 'Vật lí',                p1: 18, p1Pt: 0.25, p2: 4, p3: 6, p3Pt: 0.25 },
-      hoahoc:   { name: 'Hóa học',               p1: 18, p1Pt: 0.25, p2: 4, p3: 6, p3Pt: 0.25 },
-      sinhhoc:  { name: 'Sinh học',              p1: 18, p1Pt: 0.25, p2: 4, p3: 6, p3Pt: 0.25 },
-      diali:    { name: 'Địa lí',                p1: 18, p1Pt: 0.25, p2: 4, p3: 6, p3Pt: 0.25 },
-      lichsu:   { name: 'Lịch sử',               p1: 24, p1Pt: 0.25, p2: 4, p3: 0, p3Pt: 0 },
-      gdktpl:   { name: 'GDKT & PL',             p1: 24, p1Pt: 0.25, p2: 4, p3: 0, p3Pt: 0 },
-      tinhoc:   { name: 'Tin học',               p1: 24, p1Pt: 0.25, p2: 4, p3: 0, p3Pt: 0 },
-      congnghe: { name: 'Công nghệ',             p1: 24, p1Pt: 0.25, p2: 4, p3: 0, p3Pt: 0 },
-      tienganh: { name: 'Tiếng Anh / Ngoại ngữ', p1: 40, p1Pt: 0.25, p2: 0, p3: 0, p3Pt: 0 },
-      custom:   { name: 'Tùy chọn',              p1: 20, p1Pt: 0.25, p2: 2, p3: 2, p3Pt: 0.50 }
-    };
-
-    // Canonical coordinates matching Phiếu TLTN 2025 mã đề 4 số (1000 x 1414)
-    const LAYOUT = {
-      fiducials: [
-        { x: 42, y: 42 },
-        { x: 958, y: 42 },
-        { x: 42, y: 1372 },
-        { x: 958, y: 1372 }
-      ],
-      sbd: { x0: 660, y0: 196, dx: 24, dy: 24, cols: 6, rows: 10, r: 9 },
-      code: { x0: 842, y0: 196, dx: 26, dy: 24, cols: 4, rows: 10, r: 9 },
-      // Phần I: 4 columns x 10 rows = 40 questions
-      p1: {
-        colXs: [96, 314, 532, 750],
-        y0: 518,
-        dx: 38,
-        dy: 29,
-        r: 10.5
-      },
-      // Phần II: 8 questions (4 groups x 2), each has a,b,c,d with Đ/S
-      p2: {
-        blockXs: [98, 316, 534, 752],
-        y0: 892,
-        dy: 27,
-        dsGap: 36,
-        qGap: 92,
-        r: 10
-      },
-      // Phần III: 6 short-answer questions, 4 character columns x 12 symbols (- , 0..9)
-      p3: {
-        blockXs: [82, 228, 374, 520, 666, 812],
-        y0: 1094,
-        dx: 29,
-        dy: 21.5,
-        r: 8.5
-      }
-    };
-
-    // =========================================================================
-    // 2. APPLICATION STATE
-    // =========================================================================
-    const state = {
-      step: 1,
-      subjectKey: 'vatli',
-      config: { ...SUBJECT_PRESETS.vatli },
-      sessions: ['Cuối HK1 2026-2027', 'Kiểm tra giữa kỳ'],
-      rooms: ['Phòng 01', '12A1', '12A2'],
-      activeSession: 'Cuối HK1 2026-2027',
-      activeRoom: '12A1',
-      resultViewMode: 'flat', // 'flat' | 'grouped'
-      contextModalType: 'session',
-      answerKeys: {
-        '0402': {
-          p1: ['A','C','B','D','A','B','D','C','A','B','C','D','A','D','A','D','D','B', 'A','B','C','D','A','B','C','D','A','B','C','D','A','B','C','D','A','B','C','D','A','B'],
-          p2: [
-            { a:'Đ', b:'S', c:'Đ', d:'Đ' },
-            { a:'S', b:'Đ', c:'Đ', d:'S' },
-            { a:'Đ', b:'Đ', c:'S', d:'Đ' },
-            { a:'S', b:'S', c:'Đ', d:'Đ' },
-            { a:'Đ', b:'S', c:'Đ', d:'S' },
-            { a:'S', b:'Đ', c:'S', d:'Đ' },
-            { a:'Đ', b:'Đ', c:'Đ', d:'S' },
-            { a:'S', b:'S', c:'S', d:'Đ' }
-          ],
-          p3: ['2,5', '39', '-1,4', '303', '5', '0,5']
-        },
-        '0403': {
-          p1: ['B','D','A','C','B','C','A','D','B','C','D','A','B','C','B','A','C','D', 'B','C','D','A','B','C','D','A','B','C','D','A','B','C','D','A','B','C','D','A','B','C'],
-          p2: [
-            { a:'S', b:'Đ', c:'S', d:'Đ' },
-            { a:'Đ', b:'S', c:'S', d:'Đ' },
-            { a:'S', b:'S', c:'Đ', d:'S' },
-            { a:'Đ', b:'Đ', c:'S', d:'S' },
-            { a:'S', b:'Đ', c:'Đ', d:'S' },
-            { a:'Đ', b:'S', c:'Đ', d:'Đ' },
-            { a:'S', b:'S', c:'Đ', d:'Đ' },
-            { a:'Đ', b:'Đ', c:'Đ', d:'S' }
-          ],
-          p3: ['12', '-3,5', '4', '0,25', '18', '7,2']
-        }
-      },
-      activeCode: '0402',
-      thresholds: {
-        mark: 0.42,
-        residue: 0.18,
-        margin: 0.14
-      },
-      results: [], // { id, sessionName, roomClass, originalDataUrl, overlayDataUrl, sbd, code, p1, p2, p3, scoreP1, scoreP2, scoreP3, total, warnings }
-      lastSheetIdx: -1,
-      editingIdx: -1,
-      sampleCounter: 0,
-      cameraStream: null,
-      qgTimer: null,
-      lastAutoCaptureAt: 0
-    };
-
-    // =========================================================================
-    // 3. WEB AUDIO API & SPEECH SYNTHESIS
-    // =========================================================================
-    let audioCtx = null;
-    function playBeep(kind = 'ok') {
-      if (!document.getElementById('opt-sound')?.checked && kind !== 'test') return;
-      try {
-        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        const now = audioCtx.currentTime;
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        if (kind === 'warn') {
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(660, now);
-          osc.frequency.setValueAtTime(440, now + 0.14);
-          gain.gain.setValueAtTime(0.35, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-          osc.start(now);
-          osc.stop(now + 0.36);
-        } else {
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(1046.5, now); // C6 crisp chime
-          osc.frequency.setValueAtTime(1318.5, now + 0.09); // E6
-          gain.gain.setValueAtTime(0.4, now);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-          osc.start(now);
-          osc.stop(now + 0.3);
-        }
-      } catch (e) { /* ignore audio errors */ }
-    }
-
-    function speakResult(sbd, total) {
-      if (!document.getElementById('opt-speech')?.checked) return;
-      try {
-        if (!('speechSynthesis' in window)) return;
-        window.speechSynthesis.cancel();
-        const msg = new SpeechSynthesisUtterance(`Số báo danh ${sbd.replace(/\?/g, 'lỗi')}, tổng điểm ${String(total).replace('.', ' phẩy ')}`);
-        msg.lang = 'vi-VN';
-        msg.rate = 1.08;
-        window.speechSynthesis.speak(msg);
-      } catch (e) {}
-    }
-
-    function openToast(msg, color = 'emerald') {
-      const el = document.getElementById('toast');
-      document.getElementById('toast-msg').textContent = msg;
-      document.getElementById('toast-dot').className = `w-2 h-2 rounded-full shrink-0 bg-${color}-400`;
-      el.classList.remove('opacity-0', 'translate-y-2');
-      el.classList.add('opacity-100', 'translate-y-0');
-      clearTimeout(window.__omrToast);
-      window.__omrToast = setTimeout(() => {
-        el.classList.add('opacity-0', 'translate-y-2');
-        el.classList.remove('opacity-100', 'translate-y-0');
-      }, 2500);
-    }
-
-    // =========================================================================
-    // 3B. SESSION & ROOM/CLASS MANAGEMENT
-    // =========================================================================
-    function sanitizeFolderName(name) {
-      return String(name || 'Khac')
-        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-        .replace(/đ/g, 'd').replace(/Đ/g, 'D')
-        .replace(/[^a-zA-Z0-9_-]+/g, '_')
-        .replace(/^_+|_+$/g, '') || 'Khac';
-    }
-
-    function syncSessionRoomSelectors() {
-      const sesOpts = state.sessions.map((s) => `<option value="${s}" ${s === state.activeSession ? 'selected' : ''}>${s}</option>`).join('');
-      const roomOpts = state.rooms.map((r) => `<option value="${r}" ${r === state.activeRoom ? 'selected' : ''}>${r}</option>`).join('');
-
-      ['session-select', 'step2-session-select'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.innerHTML = sesOpts;
-      });
-      ['room-select', 'step2-room-select'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.innerHTML = roomOpts;
-      });
-
-      const activeText = `${state.activeSession} • ${state.activeRoom}`;
-      const hEl = document.getElementById('header-session-text');
-      const s1El = document.getElementById('step1-active-badge');
-      const s2El = document.getElementById('step2-active-label');
-      if (hEl) hEl.textContent = activeText;
-      if (s1El) s1El.textContent = `Đang chọn: ${activeText}`;
-      if (s2El) s2El.textContent = activeText;
-
-      // Update Step 3 filter dropdowns while preserving current selection
-      const fSes = document.getElementById('filter-session');
-      if (fSes) {
-        const prev = fSes.value || 'all';
-        const allSes = Array.from(new Set([...state.sessions, ...state.results.map((r) => r.sessionName)]));
-        fSes.innerHTML = `<option value="all">Tất cả phiên (${allSes.length})</option>` +
-          allSes.map((s) => `<option value="${s}" ${s === prev ? 'selected' : ''}>${s}</option>`).join('');
-      }
-      const fRoom = document.getElementById('filter-room');
-      if (fRoom) {
-        const prev = fRoom.value || 'all';
-        const allRooms = Array.from(new Set([...state.rooms, ...state.results.map((r) => r.roomClass)]));
-        fRoom.innerHTML = `<option value="all">Tất cả phòng/lớp (${allRooms.length})</option>` +
-          allRooms.map((r) => `<option value="${r}" ${r === prev ? 'selected' : ''}>${r}</option>`).join('');
-      }
-    }
-
-    function setActiveSession(val) {
-      state.activeSession = val;
-      syncSessionRoomSelectors();
-      openToast(`Đang chọn phiên: ${val}`, 'blue');
-    }
-
-    function setActiveRoom(val) {
-      state.activeRoom = val;
-      syncSessionRoomSelectors();
-      openToast(`Đang chọn phòng/lớp: ${val}`, 'emerald');
-    }
-
-    function openAddContextModal(type) {
-      state.contextModalType = type;
-      const isSes = type === 'session';
-      document.getElementById('context-modal-title').textContent = isSes ? 'Tạo phiên làm việc mới' : 'Thêm phòng chấm / lớp chấm';
-      document.getElementById('context-modal-label').textContent = isSes ? 'Tên phiên làm việc:' : 'Tên phòng / lớp:';
-      const inp = document.getElementById('context-modal-input');
-      inp.value = '';
-      inp.placeholder = isSes ? 'Ví dụ: Thi thử THPT 2027 - Lần 1' : 'Ví dụ: 12A3 hoặc Phòng 02';
-      document.getElementById('context-modal').classList.remove('hidden');
-      setTimeout(() => inp.focus(), 50);
-    }
-
-    function closeAddContextModal() {
-      document.getElementById('context-modal').classList.add('hidden');
-    }
-
-    function confirmAddContextModal() {
-      const val = document.getElementById('context-modal-input').value.trim();
-      if (!val) { openToast('Vui lòng nhập tên hợp lệ!', 'amber'); return; }
-      if (state.contextModalType === 'session') {
-        if (!state.sessions.includes(val)) state.sessions.push(val);
-        state.activeSession = val;
-        openToast(`Đã tạo & chọn phiên: ${val}`, 'emerald');
-      } else {
-        if (!state.rooms.includes(val)) state.rooms.push(val);
-        state.activeRoom = val;
-        openToast(`Đã thêm & chọn: ${val}`, 'emerald');
-      }
-      syncSessionRoomSelectors();
-      closeAddContextModal();
-    }
-
-    function setResultViewMode(mode) {
-      state.resultViewMode = mode;
-      const isFlat = mode === 'flat';
-      document.getElementById('res-view-flat').className = isFlat
-        ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-blue-900 shadow-sm transition'
-        : 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition';
-      document.getElementById('res-view-grouped').className = !isFlat
-        ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-blue-900 shadow-sm transition'
-        : 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition';
-      document.getElementById('results-flat-container').classList.toggle('hidden', !isFlat);
-      document.getElementById('results-grouped-container').classList.toggle('hidden', isFlat);
-      renderResultsTable();
-    }
-
-    // =========================================================================
-    // 4. STEPPER & STEP 1 UI (CONFIG + ANSWER KEY)
-    // =========================================================================
-    function goStep(n) {
-      state.step = n;
-      [1, 2, 3].forEach((i) => {
-        document.getElementById(`step-panel-${i}`).classList.toggle('hidden', i !== n);
-        const btn = document.getElementById(`step-btn-${i}`);
-        if (i === n) {
-          btn.className = 'step-btn flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 rounded-xl text-xs sm:text-sm font-bold transition bg-white text-blue-900 shadow';
-        } else {
-          btn.className = 'step-btn flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 rounded-xl text-xs sm:text-sm font-bold transition bg-white/10 text-blue-100 hover:bg-white/20';
-        }
-      });
-      if (n === 3) { syncSessionRoomSelectors(); renderResultsTable(); }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    function onSubjectChange(key) {
-      state.subjectKey = key;
-      state.config = { ...SUBJECT_PRESETS[key] };
-      syncConfigInputs();
-      renderManualAnswerKey();
-    }
-
-    function syncConfigInputs() {
-      const isCustom = state.subjectKey === 'custom';
-      const ids = ['cfg-p1-count', 'cfg-p1-pt', 'cfg-p2-count', 'cfg-p3-count', 'cfg-p3-pt'];
-      document.getElementById('cfg-p1-count').value = state.config.p1;
-      document.getElementById('cfg-p1-pt').value = state.config.p1Pt;
-      document.getElementById('cfg-p2-count').value = state.config.p2;
-      document.getElementById('cfg-p3-count').value = state.config.p3;
-      document.getElementById('cfg-p3-pt').value = state.config.p3Pt;
-
-      ids.forEach((id) => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        el.disabled = !isCustom;
-        el.className = isCustom
-          ? 'w-full px-1.5 py-1 text-xs font-mono-num font-bold rounded border border-blue-400 bg-white text-center text-slate-900 focus:border-blue-600 outline-none'
-          : 'w-full px-1.5 py-1 text-xs font-mono-num font-bold rounded border border-slate-200 bg-slate-100 text-center text-slate-500 cursor-not-allowed';
-      });
-
-      const noteEl = document.getElementById('subject-lock-note');
-      if (noteEl) {
-        if (isCustom) {
-          noteEl.className = 'text-[11px] font-medium text-emerald-700 mt-1.5 flex items-center gap-1';
-          noteEl.innerHTML = '✏️ Đang ở chế độ <strong>Tùy chọn</strong>: bạn có thể tự do chỉnh số câu &amp; điểm từng phần.';
-        } else {
-          noteEl.className = 'text-[11px] font-medium text-amber-700 mt-1.5 flex items-center gap-1';
-          noteEl.innerHTML = '🔒 Đang khóa theo chuẩn BGD&amp;ĐT (CT GDPT 2018). Chọn <strong>Tùy chọn</strong> để tự chỉnh số câu &amp; điểm.';
-        }
-      }
-
-      const total = +(state.config.p1 * state.config.p1Pt + state.config.p2 * 1.0 + state.config.p3 * state.config.p3Pt).toFixed(2);
-      document.getElementById('subject-summary-badge').textContent = `Tổng điểm: ${total.toFixed(2)}`;
-    }
-
-    function onConfigEdit() {
-      if (state.subjectKey !== 'custom') {
-        syncConfigInputs();
-        return;
-      }
-      state.config.p1 = Math.max(0, Math.min(40, parseInt(document.getElementById('cfg-p1-count').value) || 0));
-      state.config.p1Pt = Math.max(0, parseFloat(document.getElementById('cfg-p1-pt').value) || 0);
-      state.config.p2 = Math.max(0, Math.min(8, parseInt(document.getElementById('cfg-p2-count').value) || 0));
-      state.config.p3 = Math.max(0, Math.min(6, parseInt(document.getElementById('cfg-p3-count').value) || 0));
-      state.config.p3Pt = Math.max(0, parseFloat(document.getElementById('cfg-p3-pt').value) || 0);
-      syncConfigInputs();
-      renderManualAnswerKey();
-    }
-
-    function setAnswerTab(tab) {
-      const isManual = tab === 'manual';
-      document.getElementById('ak-panel-manual').classList.toggle('hidden', !isManual);
-      document.getElementById('ak-panel-excel').classList.toggle('hidden', isManual);
-      document.getElementById('ak-tab-manual').className = isManual
-        ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-blue-900 shadow-sm transition'
-        : 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition';
-      document.getElementById('ak-tab-excel').className = !isManual
-        ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-blue-900 shadow-sm transition'
-        : 'px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition';
-    }
-
-    function renderExamCodeChips() {
-      const wrap = document.getElementById('exam-code-chips');
-      wrap.innerHTML = '';
-      Object.keys(state.answerKeys).forEach((code) => {
-        const active = code === state.activeCode;
-        const btn = document.createElement('button');
-        btn.onclick = () => {
-          state.activeCode = code;
-          renderExamCodeChips();
-          renderManualAnswerKey();
-        };
-        btn.className = `px-3 py-1 rounded-lg text-xs font-mono-num font-bold border transition ${
-          active ? 'bg-blue-800 text-white border-blue-800 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
-        }`;
-        btn.textContent = code;
-        wrap.appendChild(btn);
-      });
-      document.getElementById('active-code-input').value = state.activeCode || '';
-    }
-
-    function addNewExamCode() {
-      const code = String(Math.floor(1000 + Math.random() * 8999));
-      state.answerKeys[code] = {
-        p1: Array(40).fill('A'),
-        p2: Array.from({ length: 8 }, () => ({ a:'Đ', b:'S', c:'Đ', d:'S' })),
-        p3: Array(6).fill('')
-      };
-      state.activeCode = code;
-      renderExamCodeChips();
-      renderManualAnswerKey();
-      openToast(`Đã thêm mã đề ${code}`, 'blue');
-    }
-
-    function renameActiveExamCode(newVal) {
-      const clean = newVal.replace(/\D/g, '').padStart(4, '0').slice(0, 4);
-      if (clean === state.activeCode) return;
-      if (state.answerKeys[clean]) {
-        openToast(`Mã đề ${clean} đã tồn tại!`, 'amber');
-        document.getElementById('active-code-input').value = state.activeCode;
-        return;
-      }
-      state.answerKeys[clean] = state.answerKeys[state.activeCode];
-      delete state.answerKeys[state.activeCode];
-      state.activeCode = clean;
-      renderExamCodeChips();
-      openToast(`Đã đổi thành mã đề ${clean}`, 'emerald');
-    }
-
-    function deleteActiveExamCode() {
-      const keys = Object.keys(state.answerKeys);
-      if (keys.length <= 1) {
-        openToast('Cần giữ lại ít nhất 1 mã đề!', 'amber');
-        return;
-      }
-      delete state.answerKeys[state.activeCode];
-      state.activeCode = Object.keys(state.answerKeys)[0];
-      renderExamCodeChips();
-      renderManualAnswerKey();
-    }
-
-    function renderManualAnswerKey() {
-      const body = document.getElementById('manual-ak-body');
-      const key = state.answerKeys[state.activeCode];
-      if (!key) { body.innerHTML = ''; return; }
-
-      let html = '';
-
-      // P1
-      if (state.config.p1 > 0) {
-        html += `<div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-          <div class="text-xs font-bold text-blue-950 mb-2">Phần I — Trắc nghiệm 4 lựa chọn (${state.config.p1} câu)</div>
-          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">`;
-        for (let i = 0; i < state.config.p1; i++) {
-          const val = key.p1[i] || 'A';
-          html += `<div class="bg-white rounded-lg border border-slate-200 p-1.5 flex items-center justify-between gap-1">
-            <span class="text-[11px] font-mono-num font-bold text-slate-600 w-5 text-center">${i + 1}</span>
-            <div class="flex gap-0.5">${LABELS_ABCD.map((lbl) =>
-              `<button onclick="setAkP1(${i}, '${lbl}')" class="w-6 h-6 rounded text-[11px] font-bold transition ${
-                val === lbl ? 'bg-blue-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }">${lbl}</button>`
-            ).join('')}</div>
-          </div>`;
-        }
-        html += `</div></div>`;
-      }
-
-      // P2
-      if (state.config.p2 > 0) {
-        html += `<div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-          <div class="text-xs font-bold text-blue-950 mb-2">Phần II — Đúng / Sai (${state.config.p2} câu × 4 ý a,b,c,d)</div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">`;
-        for (let i = 0; i < state.config.p2; i++) {
-          const row = key.p2[i] || { a:'Đ', b:'S', c:'Đ', d:'S' };
-          html += `<div class="bg-white rounded-lg border border-slate-200 p-2.5 space-y-1.5">
-            <div class="text-xs font-bold text-slate-800">Câu ${i + 1}</div>
-            ${['a','b','c','d'].map((sub) => {
-              const v = row[sub];
-              return `<div class="flex items-center justify-between text-xs">
-                <span class="font-semibold text-slate-600">${sub})</span>
-                <div class="flex gap-1">
-                  <button onclick="setAkP2(${i}, '${sub}', 'Đ')" class="px-2.5 py-0.5 rounded font-bold border ${v==='Đ' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 text-slate-600 border-slate-200'}">Đ</button>
-                  <button onclick="setAkP2(${i}, '${sub}', 'S')" class="px-2.5 py-0.5 rounded font-bold border ${v==='S' ? 'bg-red-600 text-white border-red-600' : 'bg-slate-50 text-slate-600 border-slate-200'}">S</button>
-                </div>
-              </div>`;
-            }).join('')}
-          </div>`;
-        }
-        html += `</div></div>`;
-      }
-
-      // P3
-      if (state.config.p3 > 0) {
-        html += `<div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
-          <div class="text-xs font-bold text-blue-950 mb-2">Phần III — Trả lời ngắn (${state.config.p3} câu, tối đa 4 ký tự: -, phẩy, 0-9)</div>
-          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">`;
-        for (let i = 0; i < state.config.p3; i++) {
-          const val = key.p3[i] || '';
-          html += `<div class="bg-white rounded-lg border border-slate-200 p-2">
-            <label class="block text-[11px] font-bold text-slate-600 mb-1">Câu ${i + 1}</label>
-            <input type="text" maxlength="4" value="${val}" onchange="setAkP3(${i}, this.value)" placeholder="vd: -1,5" class="w-full px-2 py-1 rounded border border-slate-300 font-mono-num text-xs font-bold text-center focus:border-blue-600 outline-none" />
-          </div>`;
-        }
-        html += `</div></div>`;
-      }
-
-      body.innerHTML = html;
-    }
-
-    function setAkP1(idx, val) { state.answerKeys[state.activeCode].p1[idx] = val; renderManualAnswerKey(); }
-    function setAkP2(idx, sub, val) { state.answerKeys[state.activeCode].p2[idx][sub] = val; renderManualAnswerKey(); }
-    function setAkP3(idx, val) { state.answerKeys[state.activeCode].p3[idx] = val.trim().replace('.', ','); }
-
-    // Excel Template Download & Multi-code Import
-    function downloadAnswerKeyTemplate() {
-      const codes = Object.keys(state.answerKeys);
-      const rows = [];
-      for (let i = 0; i < Math.max(state.config.p1, 18); i++) {
-        const r = { CAU: `P1_${i + 1}` };
-        codes.forEach((c) => { r[c] = state.answerKeys[c].p1[i] || 'A'; });
-        rows.push(r);
-      }
-      for (let i = 0; i < Math.max(state.config.p2, 4); i++) {
-        const r = { CAU: `P2_${i + 1}` };
-        codes.forEach((c) => {
-          const o = state.answerKeys[c].p2[i] || { a:'Đ', b:'S', c:'Đ', d:'S' };
-          r[c] = `${o.a},${o.b},${o.c},${o.d}`;
-        });
-        rows.push(r);
-      }
-      for (let i = 0; i < Math.max(state.config.p3, 6); i++) {
-        const r = { CAU: `P3_${i + 1}` };
-        codes.forEach((c) => { r[c] = state.answerKeys[c].p3[i] || ''; });
-        rows.push(r);
-      }
-      const ws = XLSX.utils.json_to_sheet(rows);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'DapAn');
-      XLSX.writeFile(wb, 'Mau_Dap_An_TLTN_2025.xlsx');
-      openToast('Đã tải file Excel mẫu!', 'emerald');
-    }
-
-    function importAnswerKeyExcel(event) {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        try {
-          const wb = XLSX.read(e.target.result, { type: 'array' });
-          const sheet = wb.Sheets[wb.SheetNames[0]];
-          const data = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-          if (!data.length) throw new Error('File rỗng');
-          const cols = Object.keys(data[0]).filter((c) => c.toUpperCase() !== 'CAU');
-          const imported = {};
-          cols.forEach((c) => {
-            const code = String(c).replace(/\D/g, '').padStart(4, '0').slice(0, 4);
-            imported[code] = {
-              p1: Array(40).fill('A'),
-              p2: Array.from({ length: 8 }, () => ({ a:'Đ', b:'S', c:'Đ', d:'S' })),
-              p3: Array(6).fill('')
-            };
-            data.forEach((row) => {
-              const label = String(row.CAU || '').trim().toUpperCase();
-              const val = String(row[c] ?? '').trim();
-              if (label.startsWith('P1_')) {
-                const idx = parseInt(label.slice(3)) - 1;
-                if (idx >= 0 && idx < 40 && ['A','B','C','D'].includes(val.toUpperCase())) {
-                  imported[code].p1[idx] = val.toUpperCase();
-                }
-              } else if (label.startsWith('P2_')) {
-                const idx = parseInt(label.slice(3)) - 1;
-                const parts = val.split(/[,;\s]+/).map((s) => s.toUpperCase().startsWith('Đ') || s.toUpperCase() === 'D' ? 'Đ' : 'S');
-                if (idx >= 0 && idx < 8 && parts.length >= 4) {
-                  imported[code].p2[idx] = { a:parts[0], b:parts[1], c:parts[2], d:parts[3] };
-                }
-              } else if (label.startsWith('P3_')) {
-                const idx = parseInt(label.slice(3)) - 1;
-                if (idx >= 0 && idx < 6) imported[code].p3[idx] = val.replace('.', ',');
-              }
-            });
-          });
-          state.answerKeys = imported;
-          state.activeCode = Object.keys(imported)[0];
-          renderExamCodeChips();
-          renderManualAnswerKey();
-          setAnswerTab('manual');
-          openToast(`Đã nạp ${Object.keys(imported).length} mã đề từ Excel!`, 'emerald');
-        } catch (err) {
-          openToast('Không đọc được file Excel. Vui lòng dùng đúng file mẫu!', 'red');
-        }
-      };
-      reader.readAsArrayBuffer(file);
-      event.target.value = '';
-    }
-
-    // =========================================================================
-    // 5. CAMERA & LIVE QUALITY GATE
-    // =========================================================================
-    async function startCamera() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 1600 } },
-          audio: false
-        });
-        state.cameraStream = stream;
-        const video = document.getElementById('camera-video');
-        video.srcObject = stream;
-        document.getElementById('camera-placeholder').classList.add('hidden');
-        document.getElementById('scan-line').classList.remove('hidden');
-        document.getElementById('btn-toggle-cam-label').textContent = 'Tắt Camera';
-        startQualityGateLoop();
-        openToast('Camera đã sẵn sàng. Đưa phiếu vào khung 4 góc.', 'emerald');
-      } catch (err) {
-        openToast('Không thể mở camera (trình duyệt hoặc quyền bị chặn). Hãy dùng "Tải ảnh" hoặc "Chấm phiếu mẫu".', 'amber');
-      }
-    }
-
-    function stopCamera() {
-      if (state.cameraStream) {
-        state.cameraStream.getTracks().forEach((t) => t.stop());
-        state.cameraStream = null;
-      }
-      if (state.qgTimer) { clearInterval(state.qgTimer); state.qgTimer = null; }
-      document.getElementById('camera-placeholder').classList.remove('hidden');
-      document.getElementById('scan-line').classList.add('hidden');
-      document.getElementById('btn-toggle-cam-label').textContent = 'Bật Camera';
-    }
-
-    function toggleCamera() {
-      if (state.cameraStream) stopCamera();
-      else startCamera();
-    }
-
-    function startQualityGateLoop() {
-      if (state.qgTimer) clearInterval(state.qgTimer);
-      const qgCanvas = document.createElement('canvas');
-      qgCanvas.width = 160;
-      qgCanvas.height = 220;
-      const qgCtx = qgCanvas.getContext('2d', { willReadFrequently: true });
-
-      state.qgTimer = setInterval(() => {
-        if (!state.cameraStream || state.step !== 2) return;
-        const video = document.getElementById('camera-video');
-        if (!video.videoWidth) return;
-        qgCtx.drawImage(video, 0, 0, qgCanvas.width, qgCanvas.height);
-        const img = qgCtx.getImageData(0, 0, qgCanvas.width, qgCanvas.height).data;
-
-        // Mean brightness & simplified Laplacian sharpness
-        let sum = 0, lapSum = 0, count = 0;
-        const w = qgCanvas.width, h = qgCanvas.height;
-        const gray = new Float32Array(w * h);
-        for (let i = 0; i < w * h; i++) {
-          gray[i] = 0.299 * img[i*4] + 0.587 * img[i*4+1] + 0.114 * img[i*4+2];
-          sum += gray[i];
-        }
-        const meanLight = sum / (w * h);
-        for (let y = 1; y < h - 1; y += 2) {
-          for (let x = 1; x < w - 1; x += 2) {
-            const c = y * w + x;
-            const lap = Math.abs(4 * gray[c] - gray[c-1] - gray[c+1] - gray[c-w] - gray[c+w]);
-            lapSum += lap;
-            count++;
-          }
-        }
-        const sharpness = lapSum / Math.max(1, count);
-
-        // Quick 4-corner dark marker check
-        const cornerBoxes = [
-          [0, 0, 32, 32],
-          [w - 32, 0, 32, 32],
-          [0, h - 32, 32, 32],
-          [w - 32, h - 32, 32, 32]
-        ];
-        let matched = 0;
-        cornerBoxes.forEach(([bx, by, bw, bh]) => {
-          let dark = 0;
-          for (let y = by; y < by + bh; y++) {
-            for (let x = bx; x < bx + bw; x++) {
-              if (gray[y * w + x] < meanLight * 0.58) dark++;
-            }
-          }
-          if (dark > 8) matched++;
-        });
-
-        const sharpOk = sharpness > 14;
-        const lightOk = meanLight > 75 && meanLight < 235;
-        const markerOk = matched >= 4;
-
-        setBadge('qg-sharpness', `Độ nét: ${Math.round(sharpness)}`, sharpOk);
-        setBadge('qg-light', `Sáng: ${Math.round(meanLight)}`, lightOk);
-        setBadge('qg-markers', `Mốc: ${matched}/4`, markerOk);
-
-        // Auto-capture when all checks pass
-        const auto = document.getElementById('opt-auto-capture').checked;
-        if (auto && sharpOk && lightOk && markerOk && Date.now() - state.lastAutoCaptureAt > 3200) {
-          state.lastAutoCaptureAt = Date.now();
-          captureAndGrade();
-        }
-      }, 450);
-    }
-
-    function setBadge(id, text, ok) {
-      const el = document.getElementById(id);
-      el.textContent = text;
-      el.className = `px-2 py-1 rounded-lg backdrop-blur text-[10px] font-mono-num border ${
-        ok ? 'bg-emerald-600/85 text-white border-emerald-300/60' : 'bg-slate-950/75 text-slate-200 border-white/15'
-      }`;
-    }
-
-    function captureAndGrade() {
-      const video = document.getElementById('camera-video');
-      if (!state.cameraStream || !video.videoWidth) {
-        openToast('Camera chưa bật. Bấm "Chấm phiếu mẫu" hoặc "Bật Camera".', 'amber');
-        return;
-      }
-      // Flash effect
-      const flash = document.getElementById('shutter-flash');
-      flash.classList.remove('hidden');
-      flash.classList.add('shutter-flash');
-      setTimeout(() => { flash.classList.add('hidden'); flash.classList.remove('shutter-flash'); }, 350);
-
-      const c = document.createElement('canvas');
-      c.width = SHEET_W;
-      c.height = SHEET_H;
-      const ctx = c.getContext('2d');
-      ctx.drawImage(video, 0, 0, SHEET_W, SHEET_H);
-      processAndAddSheet(c.toDataURL('image/jpeg', 0.92), c);
-    }
-
-    function handleImageUpload(event) {
-      const files = Array.from(event.target.files || []);
-      if (!files.length) return;
-      files.forEach((file) => {
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          const img = new Image();
-          img.onload = () => {
-            const c = document.createElement('canvas');
-            c.width = SHEET_W;
-            c.height = SHEET_H;
-            const ctx = c.getContext('2d');
-            ctx.drawImage(img, 0, 0, SHEET_W, SHEET_H);
-            processAndAddSheet(e.target.result, c);
-          };
-          img.src = e.target.result;
-        };
-        reader.readAsDataURL(file);
-      });
-      event.target.value = '';
-    }
-
-    // =========================================================================
-    // 6. CORE OMR PIPELINE (NORMALIZATION + INNER ROI + 3-STATE + MARGIN RULE)
-    // =========================================================================
-    function computeInnerROIFill(gray, w, h, cx, cy, r) {
-      // Inner ROI shrunk by 20% to avoid printed circle borders
-      const ri = Math.max(2, r * 0.8);
-      const x0 = Math.max(0, Math.floor(cx - ri));
-      const x1 = Math.min(w - 1, Math.ceil(cx + ri));
-      const y0 = Math.max(0, Math.floor(cy - ri));
-      const y1 = Math.min(h - 1, Math.ceil(cy + ri));
-      let darkSum = 0, count = 0;
-      for (let y = y0; y <= y1; y++) {
-        for (let x = x0; x <= x1; x++) {
-          const dx = x - cx, dy = y - cy;
-          if (dx * dx + dy * dy <= ri * ri) {
-            // gray is already illumination-normalized (0=black, 255=white)
-            const ink = (255 - gray[y * w + x]) / 255;
-            darkSum += ink;
-            count++;
-          }
-        }
-      }
-      return count > 0 ? Math.min(1, darkSum / count) : 0;
-    }
-
-    function normalizeIllumination(canvas) {
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      const w = canvas.width, h = canvas.height;
-      const src = ctx.getImageData(0, 0, w, h).data;
-      const gray = new Float32Array(w * h);
-      for (let i = 0; i < w * h; i++) {
-        gray[i] = 0.299 * src[i*4] + 0.587 * src[i*4+1] + 0.114 * src[i*4+2];
-      }
-      // Estimate local background using downsampled grid (fast on mobile)
-      const gStep = 40;
-      const gw = Math.ceil(w / gStep);
-      const gh = Math.ceil(h / gStep);
-      const bg = new Float32Array(gw * gh);
-      for (let gy = 0; gy < gh; gy++) {
-        for (let gx = 0; gx < gw; gx++) {
-          let maxVal = 120;
-          const yEnd = Math.min(h, (gy + 1) * gStep);
-          const xEnd = Math.min(w, (gx + 1) * gStep);
-          for (let y = gy * gStep; y < yEnd; y += 4) {
-            for (let x = gx * gStep; x < xEnd; x += 4) {
-              const v = gray[y * w + x];
-              if (v > maxVal) maxVal = v;
-            }
-          }
-          bg[gy * gw + gx] = maxVal;
-        }
-      }
-      // Divide by local background to eliminate shadows / uneven lighting
-      for (let y = 0; y < h; y++) {
-        const gy = Math.min(gh - 1, Math.floor(y / gStep));
-        for (let x = 0; x < w; x++) {
-          const gx = Math.min(gw - 1, Math.floor(x / gStep));
-          const b = Math.max(80, bg[gy * gw + gx]);
-          gray[y * w + x] = Math.min(255, (gray[y * w + x] / b) * 255);
-        }
-      }
-      return gray;
-    }
-
-    function classifyGroup(scores, labels) {
-      const { mark, residue, margin } = state.thresholds;
-      const indexed = scores.map((s, i) => ({ s, label: labels[i], i })).sort((a, b) => b.s - a.s);
-      const m1 = indexed[0];
-      const m2 = indexed[1] || { s: 0, label: null, i: -1 };
-
-      if (m1.s < residue) {
-        return { state: 'EMPTY', value: '', flagged: false, hasResidue: false, m1: m1.s, m2: m2.s, scores };
-      }
-      if (m1.s >= mark && m2.s >= mark && (m1.s - m2.s) < margin) {
-        return { state: 'DOUBLE', value: `${m1.label}+${m2.label}`, flagged: true, hasResidue: false, m1: m1.s, m2: m2.s, scores };
-      }
-      if (m1.s >= mark) {
-        const hasResidue = m2.s >= residue;
-        return { state: 'MARKED', value: m1.label, flagged: false, hasResidue, m1: m1.s, m2: m2.s, scores };
-      }
-      return { state: 'UNCERTAIN', value: m1.label, flagged: true, hasResidue: true, m1: m1.s, m2: m2.s, scores };
-    }
-
-    function analyzeSheetCanvas(canvas) {
-      const gray = normalizeIllumination(canvas);
-      const w = canvas.width, h = canvas.height;
-      const warnings = [];
-
-      // 1. SBD (6 digits)
-      const sbdDigits = [];
-      for (let c = 0; c < LAYOUT.sbd.cols; c++) {
-        const cx = LAYOUT.sbd.x0 + c * LAYOUT.sbd.dx;
-        const scores = [];
-        for (let r = 0; r < LAYOUT.sbd.rows; r++) {
-          scores.push(computeInnerROIFill(gray, w, h, cx, LAYOUT.sbd.y0 + r * LAYOUT.sbd.dy, LAYOUT.sbd.r));
-        }
-        const res = classifyGroup(scores, ['0','1','2','3','4','5','6','7','8','9']);
-        sbdDigits.push(res.state === 'MARKED' ? res.value : '?');
-      }
-      const sbd = sbdDigits.join('');
-      if (sbd.includes('?')) warnings.push('SBD thiếu hoặc tô mờ');
-
-      // 2. Mã đề (4 digits)
-      const codeDigits = [];
-      for (let c = 0; c < LAYOUT.code.cols; c++) {
-        const cx = LAYOUT.code.x0 + c * LAYOUT.code.dx;
-        const scores = [];
-        for (let r = 0; r < LAYOUT.code.rows; r++) {
-          scores.push(computeInnerROIFill(gray, w, h, cx, LAYOUT.code.y0 + r * LAYOUT.code.dy, LAYOUT.code.r));
-        }
-        const res = classifyGroup(scores, ['0','1','2','3','4','5','6','7','8','9']);
-        codeDigits.push(res.state === 'MARKED' ? res.value : '?');
-      }
-      const code = codeDigits.join('');
-      if (code.includes('?') || !state.answerKeys[code]) warnings.push(`Mã đề "${code}" không có trong đáp án`);
-
-      // 3. Phần I (up to 40)
-      const p1 = [];
-      for (let q = 0; q < state.config.p1; q++) {
-        const col = Math.floor(q / 10);
-        const row = q % 10;
-        const x0 = LAYOUT.p1.colXs[col];
-        const cy = LAYOUT.p1.y0 + row * LAYOUT.p1.dy;
-        const scores = LABELS_ABCD.map((_, i) => computeInnerROIFill(gray, w, h, x0 + i * LAYOUT.p1.dx, cy, LAYOUT.p1.r));
-        const res = classifyGroup(scores, LABELS_ABCD);
-        p1.push(res);
-        if (res.state === 'DOUBLE') warnings.push(`P1 Câu ${q + 1}: tô 2 ô (${res.value})`);
-        else if (res.state === 'UNCERTAIN') warnings.push(`P1 Câu ${q + 1}: tô nhạt/nghi ngờ`);
-        else if (res.hasResidue) warnings.push(`P1 Câu ${q + 1}: có vết tẩy mờ`);
-      }
-
-      // 4. Phần II (Đúng/Sai, 4 ý a,b,c,d)
-      const p2 = [];
-      for (let q = 0; q < state.config.p2; q++) {
-        const blk = Math.floor(q / 2);
-        const subCol = q % 2;
-        const xBase = LAYOUT.p2.blockXs[blk] + subCol * LAYOUT.p2.qGap;
-        const rowObj = {};
-        ['a','b','c','d'].forEach((sub, idx) => {
-          const cy = LAYOUT.p2.y0 + idx * LAYOUT.p2.dy;
-          const sD = computeInnerROIFill(gray, w, h, xBase, cy, LAYOUT.p2.r);
-          const sS = computeInnerROIFill(gray, w, h, xBase + LAYOUT.p2.dsGap, cy, LAYOUT.p2.r);
-          const res = classifyGroup([sD, sS], ['Đ', 'S']);
-          rowObj[sub] = res;
-          if (res.state === 'DOUBLE') warnings.push(`P2 Câu ${q + 1}${sub}: tô cả Đ&S`);
-          else if (res.state === 'UNCERTAIN') warnings.push(`P2 Câu ${q + 1}${sub}: tô nhạt`);
-        });
-        p2.push(rowObj);
-      }
-
-      // 5. Phần III (6 short answer numeric columns)
-      const p3 = [];
-      for (let q = 0; q < state.config.p3; q++) {
-        const xBase = LAYOUT.p3.blockXs[q];
-        const chars = [];
-        for (let c = 0; c < 4; c++) {
-          const cx = xBase + c * LAYOUT.p3.dx;
-          const scores = P3_SYMBOLS.map((_, r) => computeInnerROIFill(gray, w, h, cx, LAYOUT.p3.y0 + r * LAYOUT.p3.dy, LAYOUT.p3.r));
-          const res = classifyGroup(scores, P3_SYMBOLS);
-          if (res.state === 'MARKED') chars.push(res.value);
-          else if (res.state === 'DOUBLE') warnings.push(`P3 Câu ${q + 1} cột ${c + 1}: tô 2 ký tự`);
-        }
-        p3.push({ value: chars.join(''), raw: chars });
-      }
-
-      return { sbd, code, p1, p2, p3, warnings };
-    }
-
-    function scoreResult(parsed) {
-      const ak = state.answerKeys[parsed.code];
-      let p1Correct = 0, p2Score = 0, p3Correct = 0;
-
-      if (ak) {
-        parsed.p1.forEach((r, i) => {
-          if (r.state === 'MARKED' && r.value === ak.p1[i]) p1Correct++;
-        });
-        parsed.p2.forEach((rowObj, i) => {
-          const keyRow = ak.p2[i] || {};
-          let matched = 0;
-          ['a','b','c','d'].forEach((sub) => {
-            if (rowObj[sub].state === 'MARKED' && rowObj[sub].value === keyRow[sub]) matched++;
-          });
-          p2Score += P2_SCORE_TABLE[matched] || 0;
-        });
-        parsed.p3.forEach((item, i) => {
-          const target = (ak.p3[i] || '').trim().replace('.', ',');
-          if (target && item.value.replace('.', ',') === target) p3Correct++;
-        });
-      }
-
-      const scoreP1 = +(p1Correct * state.config.p1Pt).toFixed(2);
-      const scoreP2 = +p2Score.toFixed(2);
-      const scoreP3 = +(p3Correct * state.config.p3Pt).toFixed(2);
-      const total = +(scoreP1 + scoreP2 + scoreP3).toFixed(2);
-      return { p1Correct, p3Correct, scoreP1, scoreP2, scoreP3, total };
-    }
-
-    function renderOverlayCanvas(originalCanvas, parsed) {
-      const out = document.createElement('canvas');
-      out.width = SHEET_W;
-      out.height = SHEET_H;
-      const ctx = out.getContext('2d');
-      ctx.drawImage(originalCanvas, 0, 0, SHEET_W, SHEET_H);
-      const ak = state.answerKeys[parsed.code];
-
-      // Draw Phần I circles
-      parsed.p1.forEach((res, q) => {
-        const col = Math.floor(q / 10);
-        const row = q % 10;
-        const x0 = LAYOUT.p1.colXs[col];
-        const cy = LAYOUT.p1.y0 + row * LAYOUT.p1.dy;
-        const ans = ak ? ak.p1[q] : null;
-        LABELS_ABCD.forEach((lbl, idx) => {
-          const cx = x0 + idx * LAYOUT.p1.dx;
-          if (res.state === 'MARKED' && res.value === lbl) {
-            ctx.beginPath(); ctx.arc(cx, cy, LAYOUT.p1.r + 2.5, 0, Math.PI * 2);
-            ctx.strokeStyle = lbl === ans ? '#16a34a' : '#dc2626';
-            ctx.lineWidth = 3.5; ctx.stroke();
-          } else if (res.state === 'DOUBLE' && res.value.includes(lbl)) {
-            ctx.beginPath(); ctx.arc(cx, cy, LAYOUT.p1.r + 2.5, 0, Math.PI * 2);
-            ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 3.5; ctx.stroke();
-          } else if (res.state === 'UNCERTAIN' && res.value === lbl) {
-            ctx.beginPath(); ctx.arc(cx, cy, LAYOUT.p1.r + 2.5, 0, Math.PI * 2);
-            ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3.5; ctx.stroke();
-          } else if (ans === lbl && res.value !== lbl) {
-            ctx.beginPath(); ctx.arc(cx, cy, LAYOUT.p1.r + 2, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(22, 163, 74, 0.55)'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
-          }
-        });
-      });
-
-      // Draw Phần II circles
-      parsed.p2.forEach((rowObj, q) => {
-        const blk = Math.floor(q / 2);
-        const subCol = q % 2;
-        const xBase = LAYOUT.p2.blockXs[blk] + subCol * LAYOUT.p2.qGap;
-        const keyRow = ak ? ak.p2[q] : {};
-        ['a','b','c','d'].forEach((sub, idx) => {
-          const cy = LAYOUT.p2.y0 + idx * LAYOUT.p2.dy;
-          const res = rowObj[sub];
-          ['Đ','S'].forEach((lbl, i) => {
-            const cx = xBase + i * LAYOUT.p2.dsGap;
-            if (res.state === 'MARKED' && res.value === lbl) {
-              ctx.beginPath(); ctx.arc(cx, cy, LAYOUT.p2.r + 2.5, 0, Math.PI * 2);
-              ctx.strokeStyle = lbl === keyRow[sub] ? '#16a34a' : '#dc2626';
-              ctx.lineWidth = 3; ctx.stroke();
-            } else if (res.flagged && res.value.includes(lbl)) {
-              ctx.beginPath(); ctx.arc(cx, cy, LAYOUT.p2.r + 2.5, 0, Math.PI * 2);
-              ctx.strokeStyle = res.state === 'DOUBLE' ? '#dc2626' : '#f59e0b';
-              ctx.lineWidth = 3; ctx.stroke();
-            }
-          });
-        });
-      });
-
-      // Top summary banner on overlay
-      const sc = scoreResult(parsed);
-      ctx.fillStyle = 'rgba(30, 58, 138, 0.92)';
-      ctx.fillRect(0, 0, SHEET_W, 56);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '700 22px Inter, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`SBD: ${parsed.sbd}   |   Mã đề: ${parsed.code}   |   Tổng: ${sc.total.toFixed(2)}đ`, 24, 28);
-      return out;
-    }
-
-    function processAndAddSheet(originalDataUrl, workCanvas, overrideMeta = null) {
-      const parsed = analyzeSheetCanvas(workCanvas);
-      const scored = scoreResult(parsed);
-      const overlayCanvas = renderOverlayCanvas(workCanvas, parsed);
-      const entry = {
-        id: Date.now() + Math.random(),
-        sessionName: overrideMeta?.sessionName || state.activeSession,
-        roomClass: overrideMeta?.roomClass || state.activeRoom,
-        originalDataUrl,
-        overlayDataUrl: overlayCanvas.toDataURL('image/jpeg', 0.88),
-        ...parsed,
-        ...scored
-      };
-      state.results.unshift(entry);
-      state.lastSheetIdx = 0;
-
-      // Update UI
-      updateHeaderAndLastPanel(entry, overlayCanvas);
-      syncSessionRoomSelectors();
-      if (!overrideMeta?.silent) {
-        playBeep(entry.warnings.length ? 'warn' : 'ok');
-        speakResult(entry.sbd, entry.total);
-        openToast(`Đã chấm SBD ${entry.sbd} (${entry.roomClass}) → ${entry.total.toFixed(2)} điểm`, entry.warnings.length ? 'amber' : 'emerald');
-      }
-      if (state.step === 3) renderResultsTable();
-    }
-
-    function updateHeaderAndLastPanel(entry, overlayCanvas) {
-      document.getElementById('header-graded-count').textContent = state.results.length;
-      const lastCanvas = document.getElementById('last-overlay-canvas');
-      lastCanvas.width = SHEET_W;
-      lastCanvas.height = SHEET_H;
-      lastCanvas.getContext('2d').drawImage(overlayCanvas, 0, 0);
-      lastCanvas.classList.remove('hidden');
-      document.getElementById('last-empty-hint').classList.add('hidden');
-      document.getElementById('last-summary').classList.remove('hidden');
-
-      document.getElementById('last-sbd').textContent = entry.sbd;
-      document.getElementById('last-code').textContent = entry.code;
-      document.getElementById('last-total').textContent = entry.total.toFixed(2);
-      document.getElementById('last-p1-detail').textContent = `P1: ${entry.scoreP1.toFixed(2)}đ`;
-      document.getElementById('last-p2-detail').textContent = `P2: ${entry.scoreP2.toFixed(2)}đ`;
-      document.getElementById('last-p3-detail').textContent = `P3: ${entry.scoreP3.toFixed(2)}đ`;
-
-      const badge = document.getElementById('last-status-badge');
-      const warnBox = document.getElementById('last-warnings-box');
-      if (entry.warnings.length) {
-        badge.textContent = `${entry.warnings.length} cảnh báo`;
-        badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200';
-        warnBox.classList.remove('hidden');
-        warnBox.innerHTML = `<strong>Cảnh báo nghi ngờ:</strong> ${entry.warnings.slice(0, 4).join(' • ')}${entry.warnings.length > 4 ? ` (+${entry.warnings.length - 4})` : ''}`;
-      } else {
-        badge.textContent = 'Đạt chuẩn';
-        badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200';
-        warnBox.classList.add('hidden');
-      }
-    }
-
-    // =========================================================================
-    // 7. SYNTHETIC SAMPLE SHEET GENERATOR ("Chấm phiếu mẫu")
-    // =========================================================================
-    function gradeSampleSheet(overrideMeta = null) {
-      const codes = Object.keys(state.answerKeys);
-      const code = overrideMeta?.code || codes[state.sampleCounter % codes.length];
-      const ak = state.answerKeys[code];
-      const sbd = overrideMeta?.sbd || String(120401 + state.sampleCounter);
-      state.sampleCounter++;
-
-      const c = document.createElement('canvas');
-      c.width = SHEET_W;
-      c.height = SHEET_H;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#fcfcfb';
-      ctx.fillRect(0, 0, SHEET_W, SHEET_H);
-
-      // 4 black corner fiducials
-      ctx.fillStyle = '#0f172a';
-      LAYOUT.fiducials.forEach((f) => ctx.fillRect(f.x - 16, f.y - 16, 32, 32));
-
-      // Title
-      ctx.fillStyle = '#0f172a';
-      ctx.font = '800 24px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('PHIẾU TRẢ LỜI TRẮC NGHIỆM 2025', SHEET_W / 2, 92);
-
-      const drawB = (x, y, r, fillLevel, lbl) => {
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fillStyle = '#fff';
-        ctx.fill();
-        ctx.strokeStyle = '#334155';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-        if (lbl) {
-          ctx.fillStyle = '#94a3b8';
-          ctx.font = '600 9px Inter, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(lbl, x, y);
-        }
-        if (fillLevel > 0.05) {
-          ctx.beginPath();
-          ctx.arc(x, y, r - 1.2, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(18, 22, 28, ${Math.min(0.95, fillLevel)})`;
-          ctx.fill();
-        }
-      };
-
-      // SBD bubbles
-      ctx.fillStyle = '#0f172a'; ctx.font = '700 13px Inter, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('7. SỐ BÁO DANH', LAYOUT.sbd.x0 + 60, 174);
-      for (let col = 0; col < 6; col++) {
-        const digit = parseInt(sbd[col]);
-        for (let row = 0; row < 10; row++) {
-          drawB(LAYOUT.sbd.x0 + col * LAYOUT.sbd.dx, LAYOUT.sbd.y0 + row * LAYOUT.sbd.dy, LAYOUT.sbd.r, row === digit ? 0.88 : 0, String(row));
-        }
-      }
-
-      // Exam Code bubbles
-      ctx.fillStyle = '#0f172a'; ctx.font = '700 13px Inter, sans-serif';
-      ctx.fillText('8. MÃ ĐỀ', LAYOUT.code.x0 + 38, 174);
-      for (let col = 0; col < 4; col++) {
-        const digit = parseInt(code[col]);
-        for (let row = 0; row < 10; row++) {
-          drawB(LAYOUT.code.x0 + col * LAYOUT.code.dx, LAYOUT.code.y0 + row * LAYOUT.code.dy, LAYOUT.code.r, row === digit ? 0.88 : 0, String(row));
-        }
-      }
-
-      // PHẦN I
-      ctx.fillStyle = '#0f172a'; ctx.font = '800 16px Inter, sans-serif'; ctx.textAlign = 'left';
-      ctx.fillText('PHẦN I', 72, 478);
-      for (let q = 0; q < state.config.p1; q++) {
-        const col = Math.floor(q / 10), row = q % 10;
-        const x0 = LAYOUT.p1.colXs[col], cy = LAYOUT.p1.y0 + row * LAYOUT.p1.dy;
-        ctx.fillStyle = '#1e293b'; ctx.font = '700 12px JetBrains Mono, monospace'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-        ctx.fillText(String(q + 1), x0 - 20, cy);
-        const correctLbl = ak.p1[q];
-        LABELS_ABCD.forEach((lbl, i) => {
-          let fill = 0;
-          if (q === 3) fill = (i === 1 || i === 2) ? 0.78 : 0;
-          else if (q === 8) fill = (lbl === correctLbl) ? 0.34 : 0;
-          else if (q === 5) fill = (lbl === correctLbl) ? 0.86 : (i === 0 && correctLbl !== 'A' ? 0.28 : 0);
-          else if (q === 2) fill = (i === (LABELS_ABCD.indexOf(correctLbl) + 1) % 4) ? 0.85 : 0;
-          else fill = lbl === correctLbl ? 0.88 : 0;
-          drawB(x0 + i * LAYOUT.p1.dx, cy, LAYOUT.p1.r, fill, lbl);
-        });
-      }
-
-      // PHẦN II
-      if (state.config.p2 > 0) {
-        ctx.fillStyle = '#0f172a'; ctx.font = '800 16px Inter, sans-serif'; ctx.textAlign = 'left';
-        ctx.fillText('PHẦN II', 72, 854);
-        for (let q = 0; q < state.config.p2; q++) {
-          const blk = Math.floor(q / 2), subCol = q % 2;
-          const xBase = LAYOUT.p2.blockXs[blk] + subCol * LAYOUT.p2.qGap;
-          ctx.fillStyle = '#334155'; ctx.font = '700 11px Inter, sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText(`Câu ${q + 1}`, xBase + 18, 868);
-          ['a','b','c','d'].forEach((sub, idx) => {
-            const cy = LAYOUT.p2.y0 + idx * LAYOUT.p2.dy;
-            const target = ak.p2[q][sub];
-            drawB(xBase, cy, LAYOUT.p2.r, target === 'Đ' ? 0.85 : 0, 'Đ');
-            drawB(xBase + LAYOUT.p2.dsGap, cy, LAYOUT.p2.r, target === 'S' ? 0.85 : 0, 'S');
-          });
-        }
-      }
-
-      // PHẦN III
-      if (state.config.p3 > 0) {
-        ctx.fillStyle = '#0f172a'; ctx.font = '800 16px Inter, sans-serif'; ctx.textAlign = 'left';
-        ctx.fillText('PHẦN III', 72, 1054);
-        for (let q = 0; q < state.config.p3; q++) {
-          const xBase = LAYOUT.p3.blockXs[q];
-          const val = (ak.p3[q] || '').replace('.', ',');
-          ctx.fillStyle = '#334155'; ctx.font = '700 11px Inter, sans-serif'; ctx.textAlign = 'center';
-          ctx.fillText(`Câu ${q + 1}`, xBase + 42, 1072);
-          for (let col = 0; col < 4; col++) {
-            const ch = val[col] || null;
-            for (let r = 0; r < P3_SYMBOLS.length; r++) {
-              drawB(xBase + col * LAYOUT.p3.dx, LAYOUT.p3.y0 + r * LAYOUT.p3.dy, LAYOUT.p3.r, P3_SYMBOLS[r] === ch ? 0.86 : 0, P3_SYMBOLS[r]);
-            }
-          }
-        }
-      }
-
-      processAndAddSheet(c.toDataURL('image/jpeg', 0.92), c, overrideMeta);
-    }
-
-    // =========================================================================
-    // 8. STEP 3: RESULTS TABLE, FILTERING, GROUPING, EXPORT EXCEL/ZIP & REGRADE
-    // =========================================================================
-    function getFilteredResults() {
-      const fSes = document.getElementById('filter-session')?.value || 'all';
-      const fRoom = document.getElementById('filter-room')?.value || 'all';
-      const fStatus = document.getElementById('filter-status')?.value || 'all';
-      const q = (document.getElementById('filter-search')?.value || '').trim().toLowerCase();
-
-      return state.results.filter((r) => {
-        if (fSes !== 'all' && r.sessionName !== fSes) return false;
-        if (fRoom !== 'all' && r.roomClass !== fRoom) return false;
-        if (fStatus === 'warn' && r.warnings.length === 0) return false;
-        if (fStatus === 'ok' && r.warnings.length > 0) return false;
-        if (q && !r.sbd.toLowerCase().includes(q) && !r.code.toLowerCase().includes(q)) return false;
-        return true;
-      });
-    }
-
-    function updateKPIs(list) {
-      const count = list.length;
-      const warnCount = list.filter((r) => r.warnings.length > 0).length;
-      let avg = 0, max = 0, min = 0;
-      if (count > 0) {
-        const totals = list.map((r) => r.total);
-        avg = totals.reduce((a, b) => a + b, 0) / count;
-        max = Math.max(...totals);
-        min = Math.min(...totals);
-      }
-      document.getElementById('kpi-total').textContent = count;
-      document.getElementById('kpi-avg').textContent = avg.toFixed(2);
-      document.getElementById('kpi-max').textContent = max.toFixed(2);
-      document.getElementById('kpi-min').textContent = min.toFixed(2);
-      document.getElementById('kpi-warn').textContent = warnCount;
-      document.getElementById('res-total-sheets').textContent = count;
-      document.getElementById('res-warn-sheets').textContent = warnCount;
-    }
-
-    function renderResultsTable() {
-      const list = getFilteredResults();
-      updateKPIs(list);
-
-      const tbody = document.getElementById('results-tbody');
-      const groupedWrap = document.getElementById('results-grouped-container');
-
-      if (!list.length) {
-        tbody.innerHTML = `<tr><td colspan="11" class="py-10 text-center text-slate-400">Không có phiếu nào khớp bộ lọc hiện tại.</td></tr>`;
-        groupedWrap.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-xs text-slate-400">Không có phiếu nào khớp bộ lọc hiện tại.</div>`;
-        return;
-      }
-
-      // Flat table view
-      tbody.innerHTML = '';
-      list.forEach((r, idx) => {
-        const realIdx = state.results.indexOf(r);
-        const tr = document.createElement('tr');
-        tr.className = 'hover:bg-slate-50 transition';
-        const statusHtml = r.warnings.length
-          ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-[11px]">⚠ ${r.warnings.length} cảnh báo</span>
-             <div class="text-[10px] text-slate-500 mt-0.5 max-w-[200px] truncate">${r.warnings.join('; ')}</div>`
-          : `<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold text-[11px]">✓ Đạt chuẩn</span>`;
-
-        tr.innerHTML = `
-          <td class="px-3 py-2.5 text-center font-mono-num text-slate-500">${idx + 1}</td>
-          <td class="px-3 py-2.5 text-[11px] font-medium text-slate-700 whitespace-nowrap">${r.sessionName}</td>
-          <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 font-bold text-[11px] whitespace-nowrap">${r.roomClass}</span></td>
-          <td class="px-3 py-2.5 font-mono-num font-bold text-slate-900">${r.sbd}</td>
-          <td class="px-3 py-2.5 font-mono-num font-semibold text-blue-800">${r.code}</td>
-          <td class="px-3 py-2.5 text-center font-mono-num">${r.scoreP1.toFixed(2)}</td>
-          <td class="px-3 py-2.5 text-center font-mono-num">${r.scoreP2.toFixed(2)}</td>
-          <td class="px-3 py-2.5 text-center font-mono-num">${r.scoreP3.toFixed(2)}</td>
-          <td class="px-3 py-2.5 text-center font-mono-num font-extrabold text-emerald-700">${r.total.toFixed(2)}</td>
-          <td class="px-3 py-2.5">${statusHtml}</td>
-          <td class="px-3 py-2.5 text-right whitespace-nowrap">
-            <button onclick="openEditModal(${realIdx})" class="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[11px] transition">Xem / Sửa</button>
-          </td>
-        `;
-        tbody.appendChild(tr);
-      });
-
-      // Grouped by Room/Class view
-      const groups = {};
-      list.forEach((r) => {
-        const key = `${r.sessionName}__||__${r.roomClass}`;
-        if (!groups[key]) groups[key] = { sessionName: r.sessionName, roomClass: r.roomClass, items: [] };
-        groups[key].items.push(r);
-      });
-
-      groupedWrap.innerHTML = '';
-      Object.values(groups).forEach((g) => {
-        const avg = g.items.reduce((s, x) => s + x.total, 0) / g.items.length;
-        const warnCnt = g.items.filter((x) => x.warnings.length > 0).length;
-        const details = document.createElement('details');
-        details.open = true;
-        details.className = 'bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden';
-
-        const rowsHtml = g.items.map((r, i) => {
-          const realIdx = state.results.indexOf(r);
-          return `<tr class="hover:bg-slate-50 border-t border-slate-100">
-            <td class="px-3 py-2 text-center font-mono-num text-slate-500">${i + 1}</td>
-            <td class="px-3 py-2 font-mono-num font-bold text-slate-900">${r.sbd}</td>
-            <td class="px-3 py-2 font-mono-num text-blue-800 font-semibold">${r.code}</td>
-            <td class="px-3 py-2 text-center font-mono-num">${r.scoreP1.toFixed(2)}</td>
-            <td class="px-3 py-2 text-center font-mono-num">${r.scoreP2.toFixed(2)}</td>
-            <td class="px-3 py-2 text-center font-mono-num">${r.scoreP3.toFixed(2)}</td>
-            <td class="px-3 py-2 text-center font-mono-num font-extrabold text-emerald-700">${r.total.toFixed(2)}</td>
-            <td class="px-3 py-2 text-[11px]">${r.warnings.length ? `<span class="text-amber-700 font-semibold">⚠ ${r.warnings.length} cảnh báo</span>` : `<span class="text-emerald-700 font-semibold">✓ Đạt</span>`}</td>
-            <td class="px-3 py-2 text-right"><button onclick="openEditModal(${realIdx})" class="px-2 py-1 rounded bg-blue-50 text-blue-800 border border-blue-200 font-bold text-[11px]">Sửa</button></td>
-          </tr>`;
-        }).join('');
-
-        details.innerHTML = `
-          <summary class="px-4 py-3 bg-slate-50 hover:bg-blue-50/40 cursor-pointer flex flex-wrap items-center justify-between gap-2 select-none">
-            <div class="flex items-center gap-2">
-              <span class="px-2.5 py-0.5 rounded-lg bg-blue-900 text-white text-xs font-bold">${g.roomClass}</span>
-              <span class="text-xs font-semibold text-slate-600">${g.sessionName}</span>
-            </div>
-            <div class="flex items-center gap-3 text-xs font-mono-num">
-              <span class="text-slate-600">Số phiếu: <strong class="text-slate-900">${g.items.length}</strong></span>
-              <span class="text-emerald-700">TB: <strong>${avg.toFixed(2)}</strong></span>
-              <span class="${warnCnt ? 'text-amber-700' : 'text-slate-400'}">Nghi ngờ: <strong>${warnCnt}</strong></span>
-            </div>
-          </summary>
-          <div class="overflow-x-auto custom-scroll">
-            <table class="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr class="bg-white border-t border-slate-200 text-slate-500 text-[10px] uppercase font-bold">
-                  <th class="px-3 py-2 text-center">STT</th>
-                  <th class="px-3 py-2">SBD</th>
-                  <th class="px-3 py-2">Mã đề</th>
-                  <th class="px-3 py-2 text-center">P1</th>
-                  <th class="px-3 py-2 text-center">P2</th>
-                  <th class="px-3 py-2 text-center">P3</th>
-                  <th class="px-3 py-2 text-center">Tổng</th>
-                  <th class="px-3 py-2">Trạng thái</th>
-                  <th class="px-3 py-2 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
-          </div>
-        `;
-        groupedWrap.appendChild(details);
-      });
-    }
-
-    function exportScoreExcel() {
-      const list = getFilteredResults();
-      if (!list.length) { openToast('Không có dữ liệu phù hợp bộ lọc để xuất!', 'amber'); return; }
-      const rows = list.map((r, i) => ({
-        STT: i + 1,
-        PhienLamViec: r.sessionName,
-        PhongLop: r.roomClass,
-        SBD: r.sbd,
-        MaDe: r.code,
-        Diem_P1: r.scoreP1,
-        Diem_P2: r.scoreP2,
-        Diem_P3: r.scoreP3,
-        TongDiem: r.total,
-        TrangThai: r.warnings.length ? 'Cảnh báo nghi ngờ' : 'Đạt chuẩn',
-        GhiChu_CanhBao: r.warnings.join('; ')
-      }));
-      const ws = XLSX.utils.json_to_sheet(rows);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'BangDiem');
-      XLSX.writeFile(wb, `Bang_Diem_${sanitizeFolderName(state.config.name)}_2025.xlsx`);
-      openToast(`Đã xuất Excel (${list.length} phiếu đang lọc)!`, 'emerald');
-    }
-
-    async function exportImagesZip(kind) {
-      const list = getFilteredResults();
-      if (!list.length) { openToast('Không có ảnh nào phù hợp bộ lọc!', 'amber'); return; }
-      const zip = new JSZip();
-      list.forEach((r, i) => {
-        const dataUrl = kind === 'original' ? r.originalDataUrl : r.overlayDataUrl;
-        const base64 = dataUrl.split(',')[1];
-        const folder = `${sanitizeFolderName(r.sessionName)}/${sanitizeFolderName(r.roomClass)}`;
-        const fname = `${folder}/${String(i + 1).padStart(3, '0')}_SBD_${r.sbd.replace(/\?/g,'X')}_Ma_${r.code}_${kind}.jpg`;
-        zip.file(fname, base64, { base64: true });
-      });
-      const blob = await zip.generateAsync({ type: 'blob' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = kind === 'original' ? 'Bo_Anh_Goc_Theo_Phien_Lop.zip' : 'Bo_Anh_Da_Cham_Theo_Phien_Lop.zip';
-      a.click();
-      openToast(`Đã xuất ZIP (${list.length} ảnh, chia thư mục Phiên/Lớp)!`, 'emerald');
-    }
-
-    function onThresholdChange() {
-      state.thresholds.mark = parseFloat(document.getElementById('sl-mark-th').value);
-      state.thresholds.residue = parseFloat(document.getElementById('sl-res-th').value);
-      state.thresholds.margin = parseFloat(document.getElementById('sl-margin-th').value);
-      document.getElementById('val-mark-th').textContent = state.thresholds.mark.toFixed(2);
-      document.getElementById('val-res-th').textContent = state.thresholds.residue.toFixed(2);
-      document.getElementById('val-margin-th').textContent = state.thresholds.margin.toFixed(2);
-    }
-
-    function regradeAllFromOriginals() {
-      if (!state.results.length) { openToast('Chưa có ảnh gốc nào để chấm lại!', 'amber'); return; }
-      let done = 0;
-      const total = state.results.length;
-      state.results.forEach((entry, idx) => {
-        const img = new Image();
-        img.onload = () => {
-          const c = document.createElement('canvas');
-          c.width = SHEET_W; c.height = SHEET_H;
-          c.getContext('2d').drawImage(img, 0, 0, SHEET_W, SHEET_H);
-          const parsed = analyzeSheetCanvas(c);
-          const scored = scoreResult(parsed);
-          const overlay = renderOverlayCanvas(c, parsed);
-          state.results[idx] = { ...entry, ...parsed, ...scored, overlayDataUrl: overlay.toDataURL('image/jpeg', 0.88) };
-          done++;
-          if (done === total) {
-            renderResultsTable();
-            openToast(`Đã chấm lại toàn bộ ${total} phiếu từ ảnh gốc!`, 'emerald');
-          }
-        };
-        img.src = entry.originalDataUrl;
-      });
-    }
-
-    // =========================================================================
-    // 9. MANUAL EDIT MODAL
-    // =========================================================================
-    function openLastSheetEditor() {
-      if (state.lastSheetIdx >= 0 && state.results[state.lastSheetIdx]) {
-        openEditModal(state.lastSheetIdx);
-      }
-    }
-
-    function openEditModal(idx) {
-      state.editingIdx = idx;
-      const r = state.results[idx];
-      if (!r) return;
-      document.getElementById('modal-title').textContent = `Sửa phiếu — SBD ${r.sbd} (Mã đề ${r.code})`;
-
-      const mc = document.getElementById('modal-overlay-canvas');
-      mc.width = SHEET_W; mc.height = SHEET_H;
-      const img = new Image();
-      img.onload = () => mc.getContext('2d').drawImage(img, 0, 0);
-      img.src = r.overlayDataUrl;
-
-      const form = document.getElementById('modal-edit-form');
-      let html = `
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-[11px] font-bold text-slate-600 mb-1">Số báo danh (SBD)</label>
-            <input id="edit-sbd" type="text" value="${r.sbd}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono-num text-sm font-bold" />
-          </div>
-          <div>
-            <label class="block text-[11px] font-bold text-slate-600 mb-1">Mã đề (4 số)</label>
-            <input id="edit-code" type="text" maxlength="4" value="${r.code}" class="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono-num text-sm font-bold" />
-          </div>
-        </div>
-        <div class="text-xs font-bold text-slate-700 pt-1">Phần I (${r.p1.length} câu)</div>
-        <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5">`;
-      r.p1.forEach((item, i) => {
-        const cls = item.flagged ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-white';
-        html += `<div class="rounded-lg border ${cls} p-1.5 flex items-center justify-between text-xs">
-          <span class="font-mono-num font-bold text-slate-600">${i+1}</span>
-          <select id="edit-p1-${i}" class="font-mono-num font-bold text-blue-900 bg-transparent outline-none">
-            <option value="" ${item.state==='EMPTY'?'selected':''}>-</option>
-            ${LABELS_ABCD.map((l) => `<option value="${l}" ${item.state==='MARKED'&&item.value===l?'selected':''}>${l}</option>`).join('')}
-          </select>
-        </div>`;
-      });
-      html += `</div>`;
-      form.innerHTML = html;
-      document.getElementById('edit-modal').classList.remove('hidden');
-    }
-
-    function closeEditModal() {
-      document.getElementById('edit-modal').classList.add('hidden');
-      state.editingIdx = -1;
-    }
-
-    function saveEditModal() {
-      const idx = state.editingIdx;
-      const r = state.results[idx];
-      if (!r) return;
-      r.sbd = document.getElementById('edit-sbd').value.trim();
-      r.code = document.getElementById('edit-code').value.trim();
-      r.p1.forEach((item, i) => {
-        const v = document.getElementById(`edit-p1-${i}`).value;
-        item.state = v ? 'MARKED' : 'EMPTY';
-        item.value = v;
-        item.flagged = false;
-      });
-      r.warnings = [];
-      if (!state.answerKeys[r.code]) r.warnings.push(`Mã đề "${r.code}" không có trong đáp án`);
-      const scored = scoreResult(r);
-      Object.assign(r, scored);
-
-      // Refresh overlay
-      const img = new Image();
-      img.onload = () => {
-        const c = document.createElement('canvas');
-        c.width = SHEET_W; c.height = SHEET_H;
-        c.getContext('2d').drawImage(img, 0, 0, SHEET_W, SHEET_H);
-        const ov = renderOverlayCanvas(c, r);
-        r.overlayDataUrl = ov.toDataURL('image/jpeg', 0.88);
-        if (idx === state.lastSheetIdx) updateHeaderAndLastPanel(r, ov);
-        if (state.step === 3) renderResultsTable();
-        closeEditModal();
-        openToast(`Đã cập nhật SBD ${r.sbd} → ${r.total.toFixed(2)} điểm`, 'emerald');
-      };
-      img.src = r.originalDataUrl;
-    }
-
-    // =========================================================================
-    // BOOTSTRAP
-    // =========================================================================
-    window.addEventListener('load', () => {
-      syncConfigInputs();
-      renderExamCodeChips();
-      renderManualAnswerKey();
-      syncSessionRoomSelectors();
-
-      // Seed initial sample records across multiple sessions & rooms so filtering/grouping works immediately
-      gradeSampleSheet({ sessionName: 'Cuối HK1 2026-2027', roomClass: '12A1', sbd: '120101', code: '0402', silent: true });
-      gradeSampleSheet({ sessionName: 'Cuối HK1 2026-2027', roomClass: '12A2', sbd: '120205', code: '0403', silent: true });
-      gradeSampleSheet({ sessionName: 'Kiểm tra giữa kỳ',   roomClass: 'Phòng 01', sbd: '120312', code: '0402', silent: true });
-      syncSessionRoomSelectors();
-    });
-  </script>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="help-modal" id="helpModal" aria-hidden="true"><div class="help-card"><button id="closeHelpBtn" class="icon-btn" type="button">×</button><div class="eyebrow">HƯỚNG DẪN NHANH</div><h3>Quy trình chấm phiếu</h3><ol><li>Chọn môn, số câu và nhập đáp án theo từng mã đề hoặc nạp file Excel.</li><li>Chọn một cách phân loại: Phòng thi hoặc Lớp; nhập tên phòng/lớp, giữ điện thoại và phiếu theo chiều dọc, mở camera và canh các ô vuông đen ngoài phiếu vào 4 ô viền trong suốt. Ô nào khớp sẽ chuyển xanh lá chuối. App dùng trực tiếp hướng hình ảnh do điện thoại cung cấp, không xoay hoặc ép hướng.</li><li>Khi khớp ít nhất 3/4 góc, đủ mốc và ảnh rõ, app tự chấm nếu bật “Tự động”. Có thể tắt để chụp thủ công. Sau khi chấm, app phát âm báo và chờ phiếu kế tiếp.</li><li>Kiểm tra các cảnh báo màu cam/đỏ; nhấn vào dòng kết quả để sửa SBD, mã đề hoặc câu trả lời.</li><li>Xuất Excel và bộ ảnh gốc/ảnh đã chấm để lưu trữ, đối soát.</li></ol><p class="help-foot">Ảnh và đáp án được xử lý trong trình duyệt. Không gửi ảnh lên máy chủ của ứng dụng.</p></div></div>
 </body>
 </html>

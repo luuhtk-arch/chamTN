@@ -1,0 +1,2117 @@
+'use strict';
+
+const PRESETS = {
+  'Toán': { p1: 12, p2: 4, p3: 6, p1Point: 0.25, p2Point: 1, p3Point: 0.5, minutes: 90 },
+  'Vật lí': { p1: 18, p2: 4, p3: 6, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 },
+  'Hóa học': { p1: 18, p2: 4, p3: 6, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 },
+  'Sinh học': { p1: 18, p2: 4, p3: 6, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 },
+  'Địa lí': { p1: 18, p2: 4, p3: 6, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 },
+  'Lịch sử': { p1: 24, p2: 4, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 },
+  'Giáo dục kinh tế - pháp luật': { p1: 24, p2: 4, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 },
+  'Tin học': { p1: 24, p2: 6, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 },
+  'Công nghệ công nghiệp': { p1: 24, p2: 4, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 },
+  'Công nghệ nông nghiệp': { p1: 24, p2: 4, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 },
+  'Ngoại ngữ': { p1: 40, p2: 0, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 }
+};
+const STORE_KEY = 'omr_teacher_app_v1';
+const FORM_TYPES = { 'BGD-TVL': 'Phiếu BGD-TVL', 'BGD-HTK': 'Phiếu BGD-HTK' };
+const DB_NAME = 'omr_teacher_images_v1';
+const DB_STORE = 'images';
+const $ = (id) => document.getElementById(id);
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const normalizeText = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/[^a-z0-9]/g, '');
+const normalizeCode = (v) => {
+  const digits = String(v ?? '').trim().replace(/\D/g, '');
+  return digits ? digits.slice(-4).padStart(4, '0') : '';
+};
+const defaultConfig = () => ({ subject: 'Toán', ...clone(PRESETS['Toán']), custom: false });
+const emptyKey = () => ({ p1: Array(40).fill(''), p2: Array.from({ length: 8 }, () => Array(4).fill('')), p3: Array(6).fill('') });
+
+let config = defaultConfig();
+let answerKeys = { '0001': emptyKey() };
+let rosterSbd = [];
+let scanContext = { room: '', className: '', mode: 'room' };
+let activeFormType = 'BGD-TVL';
+let scanGroupMode = 'room';
+let activeCode = '0001';
+let keyTab = 'p1';
+let records = [];
+let sessions = [];
+let activeSessionId = '';
+let currentEditId = null;
+let cameraStream = null;
+let qualityTimer = null;
+let qualityBusy = false;
+let stableSince = 0;
+let badQualityFrames = 0;
+let autoLocked = false;
+let scanBusy = false;
+let worker = null;
+let workerSeq = 0;
+const workerPending = new Map();
+let dbPromise = null;
+let audioCtx = null;
+let toastTimer = null;
+let resultImageObjectUrl = null;
+let lastScanRecordId = null;
+let cameraResultTimer = null;
+// BGD-HTK uses a single consecutive-frame motion comparison. No 2-second
+// hold timer and no 3-check counter. BGD-TVL keeps its original capture path.
+const HTK_MOTION_THRESHOLD_PX = 2.4;
+let htkPreviousStabilityPoints = null;
+let htkCandidateSince = 0;
+let htkStableReady = false;
+let htkRemovalWarnAt = 0;
+
+function makeSessionId() {
+  return `SES-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
+}
+
+function getActiveSession() {
+  return sessions.find(s => s.id === activeSessionId) || null;
+}
+
+function getActiveFormType() {
+  const session = getActiveSession();
+  const value = session?.formType || activeFormType;
+  return Object.prototype.hasOwnProperty.call(FORM_TYPES, value) ? value : 'BGD-TVL';
+}
+
+function getRecordSession(record) {
+  return sessions.find(s => s.id === record?.sessionId) || null;
+}
+
+function getRecordConfig(record) {
+  const session = getRecordSession(record);
+  if (session?.config) return session.config;
+  return config;
+}
+
+function getRecordAnswerKeys(record) {
+  const session = getRecordSession(record);
+  return session?.answerKeys || answerKeys;
+}
+
+function normalizeSessionObject(session) {
+  const subject = session.subject || session.config?.subject || 'Toán';
+  const formType = Object.prototype.hasOwnProperty.call(FORM_TYPES, session.formType) ? session.formType : 'BGD-TVL';
+  const base = PRESETS[subject] ? clone(PRESETS[subject]) : {
+    subject: 'Môn khác', p1: 40, p2: 0, p3: 0,
+    p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50, custom: true
+  };
+  const cfg = { ...base, ...(session.config || {}), subject };
+  cfg.custom = subject === 'Môn khác' || !!cfg.custom;
+  cfg.p1Point = Number.isFinite(Number(cfg.p1Point)) ? Number(cfg.p1Point) : 0.25;
+  cfg.p2Point = Number.isFinite(Number(cfg.p2Point)) ? Number(cfg.p2Point) : 1;
+  cfg.p3Point = Number.isFinite(Number(cfg.p3Point)) ? Number(cfg.p3Point) : 0.25;
+  delete cfg.reviewThreshold; // V1.4 no longer uses low-score review status.
+  return {
+    id: session.id || makeSessionId(), name: session.name || `Phiên ${subject}`,
+    subject, formType, config: cfg,
+    answerKeys: session.answerKeys && Object.keys(session.answerKeys).length ? session.answerKeys : { '0001': emptyKey() },
+    rosterSbd: Array.isArray(session.rosterSbd) ? session.rosterSbd : [],
+    activeCode: session.activeCode || '0001', createdAt: session.createdAt || new Date().toISOString()
+  };
+}
+
+function persistActiveSession() {
+  const session = getActiveSession();
+  if (!session) return;
+  session.subject = config.subject;
+  session.formType = activeFormType;
+  session.config = clone(config);
+  session.answerKeys = clone(answerKeys);
+  session.rosterSbd = [...rosterSbd];
+  session.activeCode = activeCode;
+}
+
+function applySession(session) {
+  if (!session) return;
+  activeFormType = Object.prototype.hasOwnProperty.call(FORM_TYPES, session.formType) ? session.formType : 'BGD-TVL';
+  config = clone(session.config || defaultConfig());
+  answerKeys = clone(session.answerKeys || { '0001': emptyKey() });
+  rosterSbd = Array.isArray(session.rosterSbd) ? [...session.rosterSbd] : [];
+  activeCode = answerKeys[session.activeCode] ? session.activeCode : Object.keys(answerKeys)[0] || '0001';
+  if (!Object.keys(answerKeys).length) answerKeys = { '0001': emptyKey() };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) {
+      const id = makeSessionId();
+      sessions = [normalizeSessionObject({ id, name: 'Phiên làm việc 1', subject: config.subject, config, answerKeys, activeCode })];
+      activeSessionId = id;
+      return;
+    }
+    const saved = JSON.parse(raw);
+    records = Array.isArray(saved.records) ? saved.records : [];
+    if (Array.isArray(saved.sessions) && saved.sessions.length) {
+      sessions = saved.sessions.map(normalizeSessionObject);
+      activeSessionId = sessions.some(s => s.id === saved.activeSessionId) ? saved.activeSessionId : sessions[0].id;
+      applySession(getActiveSession());
+      records = records.map(r => {
+        const sessionId = r.sessionId || activeSessionId;
+        const session = sessions.find(s => s.id === sessionId);
+        return { ...r, sessionId, subject: r.subject || session?.subject || config.subject, formType: r.formType || session?.formType || 'BGD-TVL' };
+      });
+    } else {
+      if (saved.config) {
+        const subject = saved.config.subject || 'Toán';
+        config = { ...(PRESETS[subject] ? clone(PRESETS[subject]) : defaultConfig()), ...saved.config, subject };
+        config.custom = subject === 'Môn khác' || !!config.custom;
+      }
+      if (saved.answerKeys && typeof saved.answerKeys === 'object') answerKeys = saved.answerKeys;
+      rosterSbd = Array.isArray(saved.rosterSbd) ? saved.rosterSbd.filter(x => /^[0-9]{8}$/.test(String(x))) : [];
+      if (saved.scanContext && typeof saved.scanContext === 'object') scanContext = {
+        room: String(saved.scanContext.room || ''), className: String(saved.scanContext.className || ''), mode: saved.scanContext.mode === 'class' ? 'class' : (saved.scanContext.mode === 'room' ? 'room' : (saved.scanContext.className ? 'class' : 'room'))
+      };
+      if (!Object.keys(answerKeys).length) answerKeys = { '0001': emptyKey() };
+      activeCode = answerKeys[saved.activeCode] ? saved.activeCode : Object.keys(answerKeys)[0];
+      activeSessionId = makeSessionId();
+      sessions = [normalizeSessionObject({ id: activeSessionId, name: 'Phiên làm việc cũ', subject: config.subject, config, answerKeys, rosterSbd, activeCode })];
+      records = records.map(r => ({ ...r, sessionId: activeSessionId, subject: r.subject || config.subject, formType: r.formType || 'BGD-TVL' }));
+    }
+    if (saved.scanContext && typeof saved.scanContext === 'object') scanContext = {
+      room: String(saved.scanContext.room || ''), className: String(saved.scanContext.className || ''), mode: saved.scanContext.mode === 'class' ? 'class' : (saved.scanContext.mode === 'room' ? 'room' : (saved.scanContext.className ? 'class' : 'room'))
+    };
+    persistActiveSession();
+  } catch (err) {
+    console.warn('Không đọc được dữ liệu đã lưu:', err);
+    if (!sessions.length) {
+      activeSessionId = makeSessionId();
+      sessions = [normalizeSessionObject({ id: activeSessionId, name: 'Phiên làm việc 1', subject: config.subject, config, answerKeys })];
+    }
+  }
+}
+
+function saveState() {
+  try {
+    persistActiveSession();
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      config, answerKeys, rosterSbd, scanContext, activeCode, records,
+      sessions, activeSessionId
+    }));
+  } catch (err) {
+    console.warn('Không thể lưu đầy đủ vào localStorage:', err);
+    toast('Bộ nhớ trình duyệt gần đầy. Hãy xuất Excel và ảnh để sao lưu.');
+  }
+}
+
+function renderSessionSelect() {
+  const select = $('sessionSelect');
+  if (!select) return;
+  select.innerHTML = sessions.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} · ${escapeHtml(s.subject)} · ${escapeHtml(FORM_TYPES[s.formType || 'BGD-TVL'])}</option>`).join('');
+  select.value = activeSessionId;
+  const activeSession = getActiveSession();
+  // Keep the session's stored template as the single source of truth.
+  activeFormType = Object.prototype.hasOwnProperty.call(FORM_TYPES, activeSession?.formType)
+    ? activeSession.formType : 'BGD-TVL';
+  const activeFormSelect = $('activeSessionFormSelect');
+  if (activeFormSelect) activeFormSelect.value = activeFormType;
+  $('activeSessionSummary').innerHTML = `<b>${escapeHtml(activeSession?.name || 'Phiên làm việc')}</b><span>${escapeHtml(config.subject)} · ${escapeHtml(FORM_TYPES[activeFormType])} · ${records.filter(r => r.sessionId === activeSessionId).length} phiếu đã chấm</span>`;
+  document.body.dataset.formType = activeFormType;
+  // Keep the active session and subject visible on the scan screen.
+  const scanSessionName = $('scanSessionName');
+  const scanSubjectName = $('scanSubjectName');
+  const scanTemplateName = $('scanTemplateName');
+  const sessionNameText = activeSession?.name || 'Chưa chọn phiên';
+  const subjectText = config.subject || activeSession?.subject || 'Chưa chọn môn';
+  if (scanSessionName) { scanSessionName.textContent = sessionNameText; scanSessionName.title = sessionNameText; }
+  if (scanSubjectName) { scanSubjectName.textContent = subjectText; scanSubjectName.title = subjectText; }
+  if (scanTemplateName) { scanTemplateName.textContent = FORM_TYPES[activeFormType] || FORM_TYPES['BGD-TVL']; scanTemplateName.title = scanTemplateName.textContent; }
+}
+
+function resetHTKStability() {
+  htkPreviousStabilityPoints = null;
+  htkCandidateSince = 0;
+  htkStableReady = false;
+}
+
+function updateHTKStabilityGate(result) {
+  const now = Date.now();
+  if (result.formType !== 'BGD-HTK') {
+    resetHTKStability();
+    return { ready: !!result.ok, reason: result.reason || '' };
+  }
+
+  if (!result.ok) {
+    const candidateAge = htkCandidateSince ? now - htkCandidateSince : Infinity;
+    const candidateActuallyLost = (Number(result.fiducialCount) || 0) < (Number(result.minimumFiducials) || 5)
+      || (Number(result.matchedCornerCount) || 0) < 3;
+    const removedBeforeConfirmation = !autoLocked && !htkStableReady
+      && candidateAge >= 250 && candidateActuallyLost;
+    const reason = removedBeforeConfirmation
+      ? 'Phiếu BGD-HTK bị rút khỏi khung trước khi camera xác nhận đủ mốc. Hãy đưa phiếu vào lại và căn đủ góc.'
+      : (result.reason || 'Đang tìm phiếu BGD-HTK');
+    if (removedBeforeConfirmation && now - htkRemovalWarnAt > 4500) {
+      htkRemovalWarnAt = now;
+      toast('Phiếu BGD-HTK đã rời khung trước khi nhận dạng hoàn tất. Hãy đặt phiếu lại vào khung camera.', 4200);
+    }
+    resetHTKStability();
+    return { ready: false, reason };
+  }
+
+  if (!htkCandidateSince) htkCandidateSince = now;
+  const points = Array.isArray(result.stabilityPoints) ? result.stabilityPoints : [];
+  const current = new Map(points.map(p => [p.index, { x: p.x, y: p.y }]));
+  if (current.size < 5) {
+    htkPreviousStabilityPoints = current;
+    htkStableReady = false;
+    return { ready: false, reason: 'Đã nhận phiếu BGD-HTK · đang đối chiếu mốc qua hai khung hình.' };
+  }
+
+  // One previous/current frame pair is enough to reject visible movement.
+  // This deliberately replaces the former 3-frame + ~2-second hold gate.
+  if (!htkPreviousStabilityPoints || htkPreviousStabilityPoints.size < 5) {
+    htkPreviousStabilityPoints = current;
+    htkStableReady = false;
+    return { ready: false, reason: 'Đã nhận đủ mốc BGD-HTK · đang kiểm tra chuyển động.' };
+  }
+
+  const deltas = [];
+  for (const [index, point] of current) {
+    const previous = htkPreviousStabilityPoints.get(index);
+    if (previous) deltas.push(Math.hypot(point.x - previous.x, point.y - previous.y));
+  }
+  htkPreviousStabilityPoints = current;
+  if (deltas.length < 5) {
+    htkStableReady = false;
+    return { ready: false, reason: 'Đang đối chiếu các mốc BGD-HTK…' };
+  }
+
+  const sorted = [...deltas].sort((a, b) => a - b);
+  const medianMotion = sorted[Math.floor(sorted.length / 2)];
+  if (medianMotion > HTK_MOTION_THRESHOLD_PX) {
+    htkStableReady = false;
+    return { ready: false, reason: 'Phiếu BGD-HTK đang di chuyển · giữ phiếu và điện thoại chắc hơn.' };
+  }
+
+  // Ready immediately after one valid frame-to-frame comparison. There is no
+  // elapsed-time requirement or minimum motion-check count.
+  htkStableReady = true;
+  return { ready: true, reason: `BGD-HTK đạt điều kiện · ${result.matchedCornerCount || 0}/4 góc · sẵn sàng chụp` };
+}
+
+function setActiveSessionFormType(formType) {
+  const session = getActiveSession();
+  if (!session) return;
+  const next = Object.prototype.hasOwnProperty.call(FORM_TYPES, formType) ? formType : 'BGD-TVL';
+  if (session.formType === next && activeFormType === next) return;
+  // Persist the selected geometry profile on the active session itself.
+  session.formType = next;
+  activeFormType = next;
+  saveState();
+  renderSessionSelect();
+  // Refresh both the visual guide and quality gate with the newly selected
+  // geometry. This also handles changing the form while the camera is open.
+  stableSince = 0;
+  autoLocked = false;
+  resetHTKStability();
+  if (cameraStream) layoutCameraGuide();
+  if ($('cameraSubline')) $('cameraSubline').textContent = cameraStream
+    ? `Đang nhận dạng theo ${FORM_TYPES[next]} · nguồn camera nguyên bản`
+    : `Mẫu phiếu đang chọn: ${FORM_TYPES[next]}`;
+  toast(`Đã chọn ${FORM_TYPES[next]} cho phiên “${session.name}”.`);
+}
+
+function switchSession(sessionId) {
+  if (!sessions.some(s => s.id === sessionId) || sessionId === activeSessionId) return;
+  persistActiveSession();
+  activeSessionId = sessionId;
+  applySession(getActiveSession());
+  renderSessionSelect();
+  renderConfig();
+  updateKeyCodeSelect();
+  renderKeyEditor();
+  renderRosterSummary();
+  recalculateAll();
+  saveState();
+  stableSince = 0;
+  autoLocked = false;
+  resetHTKStability();
+  if (cameraStream) layoutCameraGuide();
+  toast(`Đã chuyển sang ${getActiveSession()?.name || 'phiên làm việc'}.`);
+}
+
+function createNewSession() {
+  persistActiveSession();
+  const subject = $('newSessionSubjectSelect').value;
+  const formType = $('newSessionFormSelect')?.value === 'BGD-HTK' ? 'BGD-HTK' : 'BGD-TVL';
+  const name = $('newSessionName').value.trim() || `${subject} · ${new Date().toLocaleDateString('vi-VN')}`;
+  let nextConfig;
+  if (subject === 'Môn khác') {
+    const n = id => Math.max(0, Math.min(id === 'newCountP1' ? 40 : id === 'newCountP2' ? 8 : 6, Math.floor(Number($(id).value) || 0)));
+    const point = id => Math.max(0, Math.min(10, Number($(id).value) || 0));
+    nextConfig = {
+      subject: 'Môn khác', custom: true, p1: n('newCountP1'), p2: n('newCountP2'), p3: n('newCountP3'),
+      p1Point: point('newP1Point'), p2Point: point('newP2Point'), p3Point: point('newP3Point'),
+      minutes: 50
+    };
+  } else {
+    nextConfig = { subject, custom: false, ...clone(PRESETS[subject]) };
+  }
+  const id = makeSessionId();
+  const session = normalizeSessionObject({ id, name, subject, formType, config: nextConfig, answerKeys: { '0001': emptyKey() }, activeCode: '0001' });
+  sessions.push(session);
+  activeSessionId = id;
+  applySession(session);
+  $('newSessionName').value = '';
+  renderSessionSelect();
+  renderConfig();
+  updateKeyCodeSelect();
+  renderKeyEditor();
+  renderRosterSummary();
+  saveState();
+  updateResultsUI();
+  toast(`Đã tạo ${name}. Hãy nạp đáp án cho mã đề.`);
+}
+function ensureKey(code) {
+  const normalized = normalizeCode(code) || '0001';
+  if (!answerKeys[normalized]) answerKeys[normalized] = emptyKey();
+  const k = answerKeys[normalized];
+  k.p1 ||= Array(40).fill(''); k.p2 ||= Array.from({ length: 8 }, () => Array(4).fill('')); k.p3 ||= Array(6).fill('');
+  k.p1 = [...k.p1, ...Array(Math.max(0, 40 - k.p1.length)).fill('')].slice(0, 40);
+  k.p2 = [...k.p2, ...Array.from({ length: Math.max(0, 8 - k.p2.length) }, () => Array(4).fill(''))].slice(0, 8).map(row => [...(row || []), ...Array(Math.max(0, 4 - (row || []).length)).fill('')].slice(0, 4));
+  k.p3 = [...k.p3, ...Array(Math.max(0, 6 - k.p3.length)).fill('')].slice(0, 6);
+  return k;
+}
+
+function initWorker() {
+  if (worker) return worker;
+  try {
+    worker = new Worker('./scanner.worker.js?v=1.15');
+    worker.onmessage = (event) => {
+      const { id, result, error, type } = event.data || {};
+      const pending = workerPending.get(id);
+      if (!pending) return;
+      workerPending.delete(id);
+      if (error) pending.reject(new Error(error));
+      else pending.resolve({ type, result });
+    };
+    worker.onerror = (event) => {
+      console.error('Scanner worker error:', event.message);
+      for (const pending of workerPending.values()) pending.reject(new Error('Bộ xử lý ảnh gặp lỗi.'));
+      workerPending.clear();
+    };
+    return worker;
+  } catch (err) {
+    toast('Trình duyệt không khởi tạo được Web Worker. Hãy mở ứng dụng qua máy chủ web.');
+    throw err;
+  }
+}
+
+function askWorker(type, bitmap, extra = {}) {
+  initWorker();
+  const id = ++workerSeq;
+  return new Promise((resolve, reject) => {
+    workerPending.set(id, { resolve, reject });
+    worker.postMessage({ id, type, bitmap, ...extra }, [bitmap]);
+  }).then(v => v.result);
+}
+
+function openDB() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) { reject(new Error('Trình duyệt không hỗ trợ lưu ảnh cục bộ.')); return; }
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'id' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Không mở được kho ảnh.'));
+  });
+  return dbPromise;
+}
+
+async function putImage(id, original, overlay, warped, filename, formType = 'BGD-TVL') {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put({ id, original, overlay, warped, filename, formType, savedAt: Date.now() });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function getImage(id) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(id);
+    req.onsuccess = () => resolve(req.result || null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+// Add a score summary in the blank "Điểm" box at the upper-left of the
+// supplied TLTN form. The source overlay is already perspective-corrected
+// (1100 x 1598); all coordinates below are scaled proportionally so the same
+// function also works if a future template renderer changes output size.
+function overlayScoreText(value, notApplicable = false) {
+  if (notApplicable) return '—';
+  if (value == null || !Number.isFinite(Number(value))) return '—';
+  return Number(value).toFixed(2).replace('.', ',');
+}
+
+async function addScoreSummaryOverlay(sourceBlob, record) {
+  if (!sourceBlob || !record || record.scanValid === false) return sourceBlob;
+  const formType = record.formType || getRecordSession(record)?.formType || 'BGD-TVL';
+  let bitmap;
+  try { bitmap = await createImageBitmap(sourceBlob); }
+  catch (error) { console.warn('Không thể tạo ảnh để ghi điểm lên overlay:', error); return sourceBlob; }
+
+  try {
+    const width = bitmap.width, height = bitmap.height;
+    const cfg = getRecordConfig(record);
+    const total = overlayScoreText(record.score);
+    const p1 = overlayScoreText(record.p1Score, Number(cfg.p1) === 0);
+    const p2 = overlayScoreText(record.p2Score, Number(cfg.p2) === 0);
+    const p3 = overlayScoreText(record.p3Score, Number(cfg.p3) === 0);
+    const red = '#c62828';
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return sourceBlob;
+
+    const fitText = (text, centerX, centerY, maxWidth, baseSize, weight = 800) => {
+      let size = baseSize;
+      ctx.font = `${weight} ${size}px Arial, sans-serif`;
+      while (ctx.measureText(text).width > maxWidth && size > 8) {
+        size -= 1;
+        ctx.font = `${weight} ${size}px Arial, sans-serif`;
+      }
+      ctx.fillText(text, centerX, centerY, maxWidth);
+    };
+
+    if (formType === 'BGD-HTK') {
+      // BGD-HTK has no printed score box. Put an added strip above the sheet,
+      // never over the printed signature fields or answer bubbles. If an
+      // overlay already has the strip, crop it before drawing the updated one.
+      const baseHeight = 1571;
+      const bannerHeight = 124;
+      const alreadyHasBanner = Math.abs(height - (baseHeight + bannerHeight)) <= 2;
+      if (!alreadyHasBanner && Math.abs(height - baseHeight) > 36) return sourceBlob;
+      canvas.width = width;
+      canvas.height = baseHeight + bannerHeight;
+      const scale = width / 1100;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, alreadyHasBanner ? bannerHeight : 0, width, baseHeight, 0, bannerHeight, width, baseHeight);
+      ctx.save();
+      ctx.fillStyle = '#fffafa';
+      ctx.fillRect(0, 0, width, bannerHeight);
+      ctx.strokeStyle = 'rgba(198,40,40,.65)';
+      ctx.lineWidth = Math.max(1, 1.5 * scale);
+      ctx.strokeRect(8 * scale, 8 * scale, width - 16 * scale, bannerHeight - 16 * scale);
+      ctx.fillStyle = red;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      fitText('TỔNG ĐIỂM', width / 2, 28 * scale, width - 44 * scale, 16 * scale, 900);
+      fitText(total, width / 2, 63 * scale, width - 44 * scale, 34 * scale, 900);
+      fitText(`PHẦN I: ${p1}     PHẦN II: ${p2}     PHẦN III: ${p3}`, width / 2, 101 * scale, width - 34 * scale, 15 * scale, 850);
+      ctx.restore();
+    } else {
+      // Original BGD-TVL score box in the upper-left of the answer sheet.
+      if (width / Math.max(1, height) < 0.64 || width / Math.max(1, height) > 0.73) return sourceBlob;
+      canvas.width = width; canvas.height = height;
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const sx = width / 1100, sy = height / 1598;
+      const x = 63 * sx, y = 198 * sy, boxW = 214 * sx, boxH = 80 * sy;
+      const cx = x + boxW / 2;
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,0.97)';
+      ctx.fillRect(x, y, boxW, boxH);
+      ctx.strokeStyle = 'rgba(198,40,40,0.55)';
+      ctx.lineWidth = Math.max(1, 1.15 * Math.min(sx, sy));
+      ctx.strokeRect(x + 1 * sx, y + 1 * sy, boxW - 2 * sx, boxH - 2 * sy);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = red;
+      fitText('TỔNG ĐIỂM', cx, y + 11 * sy, boxW - 12 * sx, 10.5 * sy, 900);
+      fitText(total, cx, y + 38 * sy, boxW - 12 * sx, 27 * sy, 900);
+      fitText(`I: ${p1}   II: ${p2}   III: ${p3}`, cx, y + 68 * sy, boxW - 12 * sx, 10.5 * sy, 800);
+      ctx.restore();
+    }
+    const output = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    return output || sourceBlob;
+  } catch (error) {
+    console.warn('Không thể chèn điểm lên ảnh phiếu:', error);
+    return sourceBlob;
+  } finally {
+    bitmap.close?.();
+  }
+}
+
+async function getAllImages() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function deleteImage(id) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).delete(id);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function clearImageStore() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).clear();
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+function toast(message, duration = 2800) {
+  const el = $('toast');
+  el.textContent = message;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), duration);
+}
+
+function goToStep(step) {
+  const n = String(step);
+  document.querySelectorAll('.step-panel').forEach(el => el.classList.toggle('active', el.id === `step${n}`));
+  document.querySelectorAll('.step[data-step]').forEach(el => {
+    const s = Number(el.dataset.step);
+    el.classList.toggle('active', s === Number(n));
+    el.classList.toggle('done', s < Number(n));
+  });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (n === '3') updateResultsUI();
+}
+
+function fillSubjectSelect() {
+  const select = $('newSessionSubjectSelect');
+  select.innerHTML = [...Object.keys(PRESETS), 'Môn khác'].map(subject => `<option value="${escapeHtml(subject)}">${escapeHtml(subject)}</option>`).join('');
+  select.value = 'Toán';
+  renderNewSessionFields();
+  renderSessionSelect();
+  renderConfig();
+}
+
+function renderNewSessionFields() {
+  const custom = $('newSessionSubjectSelect')?.value === 'Môn khác';
+  $('newCustomFields').hidden = !custom;
+}
+
+function renderConfig() {
+  $('countP1').value = config.p1;
+  $('countP2').value = config.p2;
+  $('countP3').value = config.p3;
+  $('subjectSummary').innerHTML = `<b>${escapeHtml(config.subject)}</b> · ${config.minutes || 50} phút<br><small>Phần I: ${config.p1} câu · Phần II: ${config.p2} câu · Phần III: ${config.p3} câu. Cấu hình này được khóa theo phiên.</small>`;
+  $('scoringNote').textContent = config.subject === 'Tin học'
+    ? 'Tin học: Phần II chỉ tính 2 câu chung và 2 câu theo một định hướng.'
+    : `Điểm tối đa/câu: Phần I ${config.p1Point ?? 0.25}; Phần II ${config.p2Point ?? 1}; Phần III ${config.p3Point ?? 0.25}.`;
+  $('activeCodeLabel').textContent = activeCode;
+  renderSessionSelect();
+}
+
+
+function updateKeyCodeSelect() {
+  if (!answerKeys[activeCode]) ensureKey(activeCode);
+  const codes = Object.keys(answerKeys).sort();
+  $('keyCodeSelect').innerHTML = codes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  $('keyCodeSelect').value = activeCode;
+  $('activeCodeLabel').textContent = activeCode;
+  $('removeCodeBtn').disabled = codes.length <= 1;
+}
+
+function selectedOptions(value, opts) {
+  return `<option value="">—</option>` + opts.map(o => `<option value="${escapeHtml(o.value)}" ${String(o.value) === String(value) ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('');
+}
+
+function renderKeyEditor() {
+  const key = ensureKey(activeCode);
+  const host = $('keyEditor');
+  if (keyTab === 'p1') {
+    let html = '<div class="answer-grid">';
+    for (let i = 0; i < config.p1; i++) {
+      html += `<div class="answer-cell"><label>Câu ${i + 1}</label><select data-p1="${i}">${selectedOptions(key.p1[i], ['A','B','C','D'].map(v => ({ value: v, label: v })))}</select></div>`;
+    }
+    html += '</div>';
+    host.innerHTML = html;
+    host.querySelectorAll('[data-p1]').forEach(el => el.addEventListener('change', () => { key.p1[Number(el.dataset.p1)] = el.value; updateKeyCompleteness(); saveState(); }));
+  } else if (keyTab === 'p2') {
+    let html = '<div class="tf-grid">';
+    for (let q = 0; q < config.p2; q++) {
+      html += `<div class="tf-card"><b>Câu ${q + 1}</b><div class="tf-parts">`;
+      for (let j = 0; j < 4; j++) html += `<label>${'abcd'[j]}<select data-p2="${q}" data-part="${j}">${selectedOptions(key.p2[q][j], [{ value: 'Đ', label: 'Đúng' }, { value: 'S', label: 'Sai' }])}</select></label>`;
+      html += '</div></div>';
+    }
+    html += '</div>';
+    host.innerHTML = html;
+    host.querySelectorAll('[data-p2]').forEach(el => el.addEventListener('change', () => { key.p2[Number(el.dataset.p2)][Number(el.dataset.part)] = el.value; updateKeyCompleteness(); saveState(); }));
+  } else {
+    let html = '<div class="answer-grid">';
+    for (let i = 0; i < config.p3; i++) html += `<div class="answer-cell"><label>Câu ${i + 1}</label><input data-p3="${i}" type="text" inputmode="decimal" maxlength="4" placeholder="VD: 7,5 / -7,5 / 1234" value="${escapeHtml(key.p3[i])}"></div>`;
+    html += '</div><p class="scoring-note">Mỗi cột chỉ chọn một ô: số 0–9 hoặc dấu đặc biệt cùng cột. Dấu trừ ở cột 1; dấu phẩy ở cột 2 hoặc 3. Tối đa 4 ký tự, tô từ trái sang phải. Ví dụ: 7,5 · -7,5 · 75,2 · 1234.</p>';
+    host.innerHTML = html;
+    host.querySelectorAll('[data-p3]').forEach(el => el.addEventListener('input', () => { key.p3[Number(el.dataset.p3)] = el.value.trim(); el.classList.toggle('invalid-answer', !!el.value.trim() && parseDecimal(el.value) == null); el.title = el.classList.contains('invalid-answer') ? 'Đáp án tối đa 4 ký tự/cột; dấu trừ ở cột 1, dấu phẩy ở cột 2 hoặc 3.' : ''; updateKeyCompleteness(); saveState(); }));
+  }
+  document.querySelectorAll('.key-tab').forEach(el => el.classList.toggle('active', el.dataset.keytab === keyTab));
+  updateKeyCompleteness();
+}
+
+function updateKeyCompleteness() {
+  const key = ensureKey(activeCode);
+  const filledP1 = key.p1.slice(0, config.p1).filter(Boolean).length;
+  const filledP2 = key.p2.slice(0, config.p2).flat().filter(Boolean).length;
+  const filledP3 = key.p3.slice(0, config.p3).filter(v => parseDecimal(v) != null).length;
+  const total = config.p1 + config.p2 * 4 + config.p3;
+  const done = filledP1 + filledP2 + filledP3;
+  const completeness = total
+    ? `Đã nhập ${done}/${total} ý · P.I ${filledP1}/${config.p1} · P.II ${filledP2}/${config.p2 * 4} · P.III ${filledP3}/${config.p3}`
+    : 'Môn này không sử dụng phần câu hỏi nào trên phiếu';
+  $('keyCompleteness').textContent = completeness;
+  const summary = $('keyCompletenessSummary');
+  if (summary) summary.textContent = completeness;
+}
+
+function changeKeyCode(code) {
+  activeCode = normalizeCode(code);
+  ensureKey(activeCode);
+  updateKeyCodeSelect(); renderConfig(); renderKeyEditor(); saveState();
+}
+
+function addExamCode() {
+  const raw = prompt('Nhập mã đề (4 chữ số):', '0002');
+  if (raw == null) return;
+  const code = normalizeCode(raw);
+  if (!code) { toast('Mã đề phải có chữ số.'); return; }
+  if (answerKeys[code]) { toast('Mã đề này đã tồn tại.'); changeKeyCode(code); return; }
+  answerKeys[code] = emptyKey(); changeKeyCode(code); toast(`Đã tạo mã đề ${code}.`);
+}
+
+function removeExamCode() {
+  if (Object.keys(answerKeys).length <= 1) return;
+  if (!confirm(`Xóa đáp án mã đề ${activeCode}?`)) return;
+  delete answerKeys[activeCode]; activeCode = Object.keys(answerKeys).sort()[0];
+  updateKeyCodeSelect(); renderKeyEditor(); renderConfig(); saveState();
+}
+
+function keyTemplateRows() {
+  const codes = Object.keys(answerKeys).sort();
+  const rows = [['Phần', 'Câu', ...codes]];
+  for (let q = 1; q <= config.p1; q++) rows.push(['Phần I', q, ...codes.map(code => ensureKey(code).p1[q - 1] || '')]);
+  for (let q = 1; q <= config.p2; q++) rows.push(['Phần II', q, ...codes.map(code => {
+    const values = ensureKey(code).p2[q - 1] || [];
+    return values.every(Boolean) ? values.join('-') : values.map(v => v || '').join('-');
+  })]);
+  for (let q = 1; q <= config.p3; q++) rows.push(['Phần III', q, ...codes.map(code => ensureKey(code).p3[q - 1] || '')]);
+  return rows;
+}
+
+function downloadKeyTemplate() {
+  if (!window.XLSX) { toast('Không tải được thư viện Excel. Hãy kiểm tra kết nối mạng.'); return; }
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(keyTemplateRows());
+  ws['!cols'] = [{ wch: 14 }, { wch: 8 }, ...Object.keys(answerKeys).map(() => ({ wch: 18 }))];
+  XLSX.utils.book_append_sheet(wb, ws, 'DapAn');
+  const guide = XLSX.utils.aoa_to_sheet([
+    ['HƯỚNG DẪN NHẬP ĐÁP ÁN'],
+    ['Cột A: Phần (Phần I, Phần II hoặc Phần III). Cột B: số thứ tự câu.'],
+    ['Từ cột C trở đi: mỗi cột là một mã đề; tiêu đề cột phải là mã đề 4 chữ số.'],
+    ['Phần I: nhập một đáp án A, B, C hoặc D trong mỗi ô.'],
+    ['Phần II: nhập đủ 4 ý theo thứ tự a-b-c-d, ví dụ Đ-S-Đ-S (có thể viết ĐSĐS).'],
+    ['Phần III: nhập số trả lời ngắn, ví dụ 1,25 hoặc -0,5.'],
+    ['Có thể thêm cột mã đề mới ở bên phải. Không thay đổi hai cột đầu: Phần, Câu.']
+  ]);
+  XLSX.utils.book_append_sheet(wb, guide, 'HuongDan');
+  XLSX.writeFile(wb, `Mau_dap_an_${normalizeText(config.subject)}.xlsx`);
+}
+
+function readFirstValue(row, keys) {
+  for (const wanted of keys) {
+    const match = Object.keys(row).find(k => normalizeText(k) === wanted);
+    if (match != null) return row[match];
+  }
+  return undefined;
+}
+
+function importLongRows(rows, imported) {
+  let recognized = false;
+  for (const row of rows) {
+    const codeVal = readFirstValue(row, ['made', 'madethi', 'examcode', 'code']);
+    const typeVal = readFirstValue(row, ['loai', 'phan', 'type', 'part']);
+    const qVal = readFirstValue(row, ['cau', 'cauhoi', 'question', 'stt']);
+    const yVal = readFirstValue(row, ['y', 'menhde', 'subpart', 'item']);
+    const answer = readFirstValue(row, ['dapan', 'answer', 'key']);
+    if (codeVal === undefined || typeVal === undefined || qVal === undefined || answer === undefined) continue;
+    const code = normalizeCode(codeVal);
+    const typeText = normalizeText(typeVal);
+    const type = typeText === 'p1' || typeText.includes('phan1') || typeText === 'mc' ? 'p1'
+      : typeText === 'p2' || typeText.includes('phan2') || typeText.includes('dungsai') || typeText === 'tf' ? 'p2'
+      : typeText === 'p3' || typeText.includes('phan3') || typeText.includes('traloingan') || typeText === 'sa' ? 'p3' : null;
+    if (!type) continue;
+    const q = Number(String(qVal).match(/\d+/)?.[0]);
+    if (!q || q < 1) continue;
+    const k = imported[code] || (imported[code] = emptyKey());
+    if (type === 'p1' && q <= 40) k.p1[q - 1] = String(answer).trim().toUpperCase();
+    if (type === 'p2' && q <= 8) {
+      const part = String(yVal ?? '').trim().toLowerCase().replace(/[()]/g, '');
+      const idx = 'abcd'.indexOf(part[0]);
+      if (idx >= 0) k.p2[q - 1][idx] = normalizeTF(answer);
+    }
+    if (type === 'p3' && q <= 6) k.p3[q - 1] = String(answer).trim();
+    recognized = true;
+  }
+  return recognized;
+}
+
+function importWideRows(rows, imported) {
+  let recognized = false;
+  for (const row of rows) {
+    const codeVal = readFirstValue(row, ['made', 'madethi', 'examcode', 'code']);
+    if (codeVal === undefined) continue;
+    const code = normalizeCode(codeVal);
+    const key = imported[code] || (imported[code] = emptyKey());
+    const entries = Object.entries(row);
+    for (const [header, value] of entries) {
+      if (value === '' || value == null) continue;
+      const h = normalizeText(header);
+      let m = h.match(/^(?:p1|phan1|i)cau?(\d+)$/);
+      if (m) { const q = Number(m[1]); if (q >= 1 && q <= 40) key.p1[q - 1] = String(value).trim().toUpperCase(); recognized = true; continue; }
+      m = h.match(/^(?:p2|phan2|ii)cau?(\d+)([abcd])$/);
+      if (m) { const q = Number(m[1]); if (q >= 1 && q <= 8) key.p2[q - 1]['abcd'.indexOf(m[2])] = normalizeTF(value); recognized = true; continue; }
+      m = h.match(/^(?:p3|phan3|iii)cau?(\d+)$/);
+      if (m) { const q = Number(m[1]); if (q >= 1 && q <= 6) key.p3[q - 1] = String(value).trim(); recognized = true; }
+    }
+  }
+  return recognized;
+}
+
+function normalizePart(value) {
+  const s = normalizeText(value);
+  if (['p1', 'i', '1', 'phan1', 'phani'].includes(s) || s.includes('phan1')) return 'p1';
+  if (['p2', 'ii', '2', 'phan2', 'phanii'].includes(s) || s.includes('phan2')) return 'p2';
+  if (['p3', 'iii', '3', 'phan3', 'phaniii'].includes(s) || s.includes('phan3')) return 'p3';
+  return '';
+}
+
+function parseFourTF(value) {
+  if (value == null || String(value).trim() === '') return null;
+  const raw = String(value).trim().toUpperCase();
+  let tokens = raw.split(/[\s,;|./\\-]+/).filter(Boolean);
+  if (tokens.length === 1) {
+    const compact = raw.replace(/[\s,;|./\\-]+/g, '');
+    if (compact.length === 4) tokens = Array.from(compact);
+  }
+  if (tokens.length !== 4) return null;
+  const values = tokens.map(normalizeTF);
+  return values.every(v => v === 'Đ' || v === 'S') ? values : null;
+}
+
+function importMatrixRows(matrix, imported) {
+  if (!Array.isArray(matrix) || matrix.length < 2) return false;
+  const header = (matrix[0] || []).map(v => String(v ?? '').trim());
+  if (normalizeText(header[0]) !== 'phan' || normalizeText(header[1]) !== 'cau') return false;
+  const codeColumns = header.map((h, i) => ({ code: normalizeCode(h), index: i }))
+    .filter(x => x.index >= 2 && x.code);
+  if (!codeColumns.length) return false;
+  let recognized = false;
+  for (const row of matrix.slice(1)) {
+    const type = normalizePart(row?.[0]);
+    const question = Number(String(row?.[1] ?? '').match(/\d+/)?.[0]);
+    if (!type || !question || question < 1) continue;
+    for (const column of codeColumns) {
+      const value = row?.[column.index];
+      if (value == null || String(value).trim() === '') continue;
+      const key = imported[column.code] || (imported[column.code] = emptyKey());
+      if (type === 'p1' && question <= 40) {
+        const answer = String(value).trim().toUpperCase();
+        if (/^[ABCD]$/.test(answer)) { key.p1[question - 1] = answer; recognized = true; }
+      } else if (type === 'p2' && question <= 8) {
+        const answers = parseFourTF(value);
+        if (answers) { key.p2[question - 1] = answers; recognized = true; }
+      } else if (type === 'p3' && question <= 6) {
+        key.p3[question - 1] = String(value).trim(); recognized = true;
+      }
+    }
+  }
+  return recognized;
+}
+
+function setScanGroupMode(mode, preserveValue = false) {
+  const nextMode = mode === 'class' ? 'class' : 'room';
+  const value = preserveValue ? String($('scanGroupValue')?.value || '').trim() : '';
+  scanGroupMode = nextMode;
+  scanContext = { room: '', className: '', mode: nextMode };
+  if (nextMode === 'room') scanContext.room = value;
+  else scanContext.className = value;
+  if ($('scanGroupMode')) $('scanGroupMode').value = nextMode;
+  if ($('scanGroupLabel')) {
+    $('scanGroupLabel').childNodes[0].textContent = nextMode === 'room' ? 'Số phòng' : 'Tên lớp';
+  }
+  if ($('scanGroupValue')) $('scanGroupValue').placeholder = nextMode === 'room' ? 'VD: 101 hoặc P.01' : 'VD: 12A1';
+  $('scanRoom').value = scanContext.room;
+  $('scanClass').value = scanContext.className;
+  if ($('scanGroupValue') && !preserveValue) $('scanGroupValue').value = '';
+  saveState();
+}
+
+function updateScanGroupValue() {
+  const value = String($('scanGroupValue')?.value || '').trim();
+  scanContext = { room: '', className: '', mode: scanGroupMode };
+  if (scanGroupMode === 'room') scanContext.room = value;
+  else scanContext.className = value;
+  $('scanRoom').value = scanContext.room;
+  $('scanClass').value = scanContext.className;
+  saveState();
+}
+
+function normalizeSbd(value) {
+  const digits = String(value ?? '').trim().replace(/\D/g, '');
+  return digits.length > 0 && digits.length <= 8 ? digits.padStart(8, '0') : '';
+}
+
+function renderRosterSummary() {
+  const el = $('rosterSummary');
+  if (!el) return;
+  el.textContent = rosterSbd.length
+    ? `Đã nạp ${rosterSbd.length} SBD để hỗ trợ đối chiếu thủ công`
+    : 'Chưa nạp danh sách SBD';
+}
+
+async function importRosterExcel(file) {
+  if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
+    const roster = new Set();
+    for (const sheetName of wb.SheetNames) {
+      const ws = wb.Sheets[sheetName];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+      if (!rows.length) continue;
+      const header = (rows[0] || []).map(normalizeText);
+      const aliases = ['sbd', 'sobd', 'sobaodanh', 'studentid', 'mahocsinh'];
+      let col = header.findIndex(h => aliases.includes(h));
+      let start = 0;
+      if (col >= 0) start = 1;
+      else {
+        col = 0;
+        // If the first row contains a textual header, skip it.
+        if (String(rows[0]?.[0] ?? '').trim() && !/^\d+$/.test(String(rows[0][0]).trim())) start = 1;
+      }
+      for (const row of rows.slice(start)) {
+        const sbd = normalizeSbd(row?.[col]);
+        if (sbd) roster.add(sbd);
+      }
+    }
+    if (!roster.size) { toast('Không tìm thấy SBD hợp lệ. Hãy dùng cột có tiêu đề SBD; chấp nhận tối đa 8 chữ số.'); return; }
+    rosterSbd = [...roster].sort();
+    saveState(); renderRosterSummary(); recalculateAll();
+    toast(`Đã nạp ${rosterSbd.length} SBD để đối chiếu.`);
+  } catch (err) {
+    console.error(err); toast('Không đọc được danh sách SBD: ' + err.message);
+  }
+}
+
+function clearRoster() {
+  rosterSbd = [];
+  saveState(); renderRosterSummary(); recalculateAll();
+  toast('Đã xóa danh sách đối chiếu SBD.');
+}
+
+function normalizeTF(value) {
+  const s = normalizeText(value);
+  if (['d', 'dung', 'true', 't', '1', 'yes'].includes(s)) return 'Đ';
+  if (['s', 'sai', 'false', 'f', '0', 'no'].includes(s)) return 'S';
+  return String(value ?? '').trim().toUpperCase();
+}
+
+async function importAnswerExcel(file) {
+  if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
+    const imported = {};
+    let recognized = false;
+    for (const name of wb.SheetNames) {
+      const ws = wb.Sheets[name];
+      const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+      recognized = importMatrixRows(matrix, imported) || recognized;
+      if (recognized) continue;
+      const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+      recognized = importLongRows(rows, imported) || recognized;
+      if (!recognized) recognized = importWideRows(rows, imported) || recognized;
+      else importWideRows(rows, imported);
+    }
+    if (!recognized || !Object.keys(imported).length) {
+      toast('Không nhận ra cấu trúc file. Hãy dùng mẫu Excel của ứng dụng.'); return;
+    }
+    answerKeys = { ...answerKeys, ...imported };
+    activeCode = Object.keys(imported).sort()[0];
+    updateKeyCodeSelect(); renderConfig(); renderKeyEditor(); recalculateAll(); saveState();
+    const importedCodes = Object.keys(imported);
+    const p3Valid = importedCodes.reduce((sum, code) => sum + imported[code].p3.slice(0, config.p3).filter(v => parseDecimal(v) != null).length, 0);
+    const p3Expected = importedCodes.length * config.p3;
+    const p3Note = config.p3 ? ` Phần III: ${p3Valid}/${p3Expected} đáp án số hợp lệ.` : '';
+    toast(`Đã nạp ${importedCodes.length} mã đề từ Excel.${p3Note}`, 4800);
+  } catch (err) {
+    console.error(err); toast('Không đọc được file Excel. Kiểm tra định dạng và thử lại.');
+  } finally { $('keyFileInput').value = ''; }
+}
+
+function parseDecimal(value) {
+  if (value == null || String(value).trim() === '') return null;
+  // Part III has four unified columns. Each column can contain one digit,
+  // or the printed minus/comma option occupying that same column.
+  let s = String(value).trim()
+    .replace(/[−–—﹣]/g, '-')
+    .replace(/[＋]/g, '+')
+    .replace(/[٫]/g, ',')
+    .replace(/\s/g, '');
+  if (s.length < 1 || s.length > 4) return null;
+  const match = s.match(/^(-?)(\d{1,4})(?:[.,](\d{1,2}))?$/);
+  if (!match) return null;
+  const integerDigits = match[2];
+  const fractionDigits = match[3] || '';
+  const digitCount = integerDigits.length + fractionDigits.length;
+  if (digitCount < 1 || digitCount > 4) return null;
+  if (fractionDigits && ![1, 2].includes(integerDigits.length)) return null;
+  const normalized = `${match[1]}${integerDigits}${fractionDigits ? '.' + fractionDigits : ''}`;
+  const number = Number(normalized);
+  return Number.isFinite(number) ? number : null;
+}
+
+function buildSheetSignature(record) {
+  const cfg = getRecordConfig(record);
+  const sbd = String(record.sbd || '').trim();
+  const code = String(record.examCode || '').trim();
+  if (!/^[0-9]{8}$/.test(sbd) || !/^[0-9]{4}$/.test(code)) return '';
+  const p1 = (record.p1 || []).slice(0, cfg.p1).map(v => v == null ? '' : String(v).toUpperCase());
+  const p2 = (record.p2 || []).slice(0, cfg.p2).map(row => (row || []).slice(0, 4).map(v => v === true ? 'T' : v === false ? 'F' : ''));
+  const p3 = (record.p3 || []).slice(0, cfg.p3).map(v => String(v ?? '').trim().replace(/[−–—﹣]/g, '-').replace(/[٫]/g, ','));
+  const responseCount = p1.filter(Boolean).length
+    + p2.reduce((sum, row) => sum + row.filter(Boolean).length, 0)
+    + p3.filter(Boolean).length;
+  if (responseCount < 1) return '';
+  return JSON.stringify([record.subject || cfg.subject, sbd, code, p1, p2, p3]);
+}
+
+function applyIdentityReviewStatus(record, warnings, _sessionRoster, codeProblem) {
+  // V1.5: only a wrong/missing exam code or a duplicate answer sheet triggers review.
+  // SBD read errors and duplicate SBD are intentionally not warnings/status flags.
+  const duplicateSheet = (!!record.originalHash && records.some(r => r.id !== record.id && r.originalHash && r.originalHash === record.originalHash))
+    || (!!record.sheetSignature && records.some(r => r.id !== record.id && r.sessionId === record.sessionId && r.sheetSignature && r.sheetSignature === record.sheetSignature));
+
+  if (duplicateSheet) addWarningUnique(warnings, 'Trùng phiếu: ảnh gốc hoặc nội dung trả lời trùng với một phiếu đã chấm.');
+
+  const reasons = [];
+  if (codeProblem) reasons.push('wrong-code');
+  if (duplicateSheet) reasons.push('duplicate-sheet');
+  record.reviewReasons = reasons;
+  record.needsReview = reasons.length > 0;
+  record.reviewReason = reasons[0] || '';
+  return { duplicateSheet };
+}
+
+function reviewStatusLabel(record) {
+  const labels = {
+    'wrong-code': 'Sai mã đề',
+    'duplicate-sheet': 'Trùng phiếu'
+  };
+  const reasons = Array.isArray(record.reviewReasons) && record.reviewReasons.length
+    ? record.reviewReasons : (record.reviewReason ? [record.reviewReason] : []);
+  return reasons.map(reason => labels[reason]).filter(Boolean).join(' · ') || (record.score == null ? 'Chưa tính' : 'Đã chấm');
+}
+
+async function fingerprintBlob(blob) {
+  if (!blob) return '';
+  const buffer = await blob.arrayBuffer();
+  if (window.crypto?.subtle) {
+    const digest = await window.crypto.subtle.digest('SHA-256', buffer);
+    return [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, '0')).join('');
+  }
+  // Fallback for browsers without SubtleCrypto (e.g. non-secure local origins).
+  const bytes = new Uint8Array(buffer);
+  let h1 = 0x811c9dc5, h2 = 0x9e3779b9;
+  for (let i = 0; i < bytes.length; i++) {
+    h1 = Math.imul(h1 ^ bytes[i], 0x01000193);
+    h2 = Math.imul(h2 ^ (bytes[i] + i), 0x85ebca6b);
+  }
+  return `fnv-${(h1 >>> 0).toString(16)}-${(h2 >>> 0).toString(16)}-${bytes.length}`;
+}
+
+function scoreRecord(record, addRuntimeWarnings = true) {
+  const session = getRecordSession(record);
+  const cfg = session?.config || config;
+  const keys = session?.answerKeys || answerKeys;
+  const sessionRoster = session?.rosterSbd || [];
+  const subject = record.subject || session?.subject || cfg.subject;
+  const warnings = [...(record.baseWarnings || [])].filter(w => !/(?:Số báo danh sai định dạng|Số báo danh không có trong danh sách|Trùng số báo danh)/i.test(String(w)));
+  const rawCode = String(record.examCode ?? '').trim();
+  // Missing, malformed or unconfigured exam codes are the only code-related
+  // condition that triggers the review status.
+  const code = /^[0-9]{4}$/.test(rawCode) ? rawCode : '';
+  const key = code ? keys[code] : null;
+  const codeProblem = !code || !key;
+  applyIdentityReviewStatus(record, warnings, sessionRoster, codeProblem);
+
+  if (record.scanValid === false) {
+    record.p1Score = record.p2Score = record.p3Score = null;
+    record.score = null;
+    addWarningUnique(warnings, 'Ảnh chưa được căn chỉnh/nhận dạng đầy đủ; chưa tính điểm tự động.');
+    record.warnings = warnings;
+    applyIdentityReviewStatus(record, warnings, sessionRoster, codeProblem);
+    return record;
+  }
+  if (!code) {
+    record.p1Score = record.p2Score = record.p3Score = null;
+    record.score = null;
+    addWarningUnique(warnings, 'Mã đề chưa đọc đủ đúng 4 chữ số; chưa tính điểm tự động.');
+    record.warnings = warnings;
+    applyIdentityReviewStatus(record, warnings, sessionRoster, true);
+    return record;
+  }
+  if (!key) {
+    record.p1Score = record.p2Score = record.p3Score = null;
+    record.score = null;
+    addWarningUnique(warnings, `Không có đáp án cho mã đề ${code} trong phiên làm việc này.`);
+    record.warnings = warnings;
+    applyIdentityReviewStatus(record, warnings, sessionRoster, true);
+    return record;
+  }
+
+  let p1Correct = 0, p1Available = 0;
+  for (let q = 0; q < cfg.p1; q++) {
+    const expected = key.p1[q];
+    if (!expected) continue;
+    p1Available++;
+    if (record.p1?.[q] && String(record.p1[q]).toUpperCase() === String(expected).toUpperCase()) p1Correct++;
+  }
+
+  let p2Score = 0, p2Available = 0;
+  const p2Breakdown = [];
+  const p2Points = [0, 0.1, 0.25, 0.5, 1];
+  let p2ScoredQuestions = new Set(Array.from({ length: cfg.p2 }, (_, i) => i));
+  let p2Direction = '';
+  if (subject === 'Tin học' && cfg.p2 >= 6) {
+    const hasResponse = q => (record.p2?.[q] || []).some(v => v === true || v === false);
+    const hasComputerScience = [2, 3].some(hasResponse);
+    const hasApplications = [4, 5].some(hasResponse);
+    if (hasComputerScience && hasApplications) {
+      p2Direction = 'Cả hai định hướng';
+      p2ScoredQuestions = new Set([0, 1]);
+      addWarningUnique(warnings, 'Tin học: có tô ở cả hai nhóm định hướng; không tính điểm các câu Phần II thuộc hai nhóm riêng.');
+    } else if (hasComputerScience) {
+      p2Direction = 'Khoa học máy tính';
+      p2ScoredQuestions = new Set([0, 1, 2, 3]);
+    } else if (hasApplications) {
+      p2Direction = 'Tin học ứng dụng';
+      p2ScoredQuestions = new Set([0, 1, 4, 5]);
+    } else {
+      p2Direction = 'Chưa nhận diện';
+      p2ScoredQuestions = new Set([0, 1]);
+    }
+  }
+  for (let q = 0; q < cfg.p2; q++) {
+    const expectedRow = key.p2[q] || [];
+    let correct = 0, complete = true;
+    for (let j = 0; j < 4; j++) {
+      const exp = normalizeTF(expectedRow[j]);
+      if (!['Đ', 'S'].includes(exp)) { complete = false; continue; }
+      p2Available++;
+      const got = record.p2?.[q]?.[j];
+      if (got === (exp === 'Đ')) correct++;
+    }
+    const scored = p2ScoredQuestions.has(q);
+    const points = complete && scored ? p2Points[correct] * Number(cfg.p2Point ?? 1) : 0;
+    if (complete && scored) p2Score += points;
+    p2Breakdown.push({ correct, complete, scored, points });
+  }
+  record.p2Direction = p2Direction;
+
+  let p3Correct = 0, p3Available = 0;
+  const p3Details = [], missingP3Keys = [];
+  for (let q = 0; q < cfg.p3; q++) {
+    const expectedRaw = String(key.p3?.[q] ?? '').trim();
+    const scannedRaw = String(record.p3?.[q] ?? '').trim();
+    const expected = parseDecimal(expectedRaw);
+    const got = parseDecimal(scannedRaw);
+    let result = 'KEY_MISSING';
+    if (expected == null) {
+      missingP3Keys.push(q + 1);
+    } else {
+      p3Available++;
+      if (got == null) result = 'NO_READ';
+      else if (Math.abs(got - expected) < 1e-8) { p3Correct++; result = 'CORRECT'; }
+      else result = 'WRONG';
+    }
+    p3Details.push({ question: q + 1, scannedRaw, scanned: got, expectedRaw, expected, result,
+      digitsByColumn: record.p3Meta?.[q]?.digitsByColumn || [],
+      candidateDigitsByColumn: record.p3Meta?.[q]?.candidateDigitsByColumn || record.p3Meta?.[q]?.digitsByColumn || [],
+      tokensByColumn: record.p3Meta?.[q]?.tokensByColumn || [], candidateTokensByColumn: record.p3Meta?.[q]?.candidateTokensByColumn || [], columnStatuses: record.p3Meta?.[q]?.columnStatuses || [],
+      candidateAnswer: record.p3Meta?.[q]?.candidateAnswer || '',
+      digitStatuses: record.p3Meta?.[q]?.digitStatuses || [],
+      digitConfidenceByColumn: record.p3Meta?.[q]?.digitConfidenceByColumn || [],
+      decimalPosition: record.p3Meta?.[q]?.decimalPosition ?? null,
+      signSelected: !!record.p3Meta?.[q]?.signSelected });
+  }
+  if (missingP3Keys.length) addWarningUnique(warnings, `Chưa nhập đáp án Phần III câu ${missingP3Keys.join(', ')} cho mã đề ${code}.`);
+  const unreadP3 = p3Details.filter(x => x.result === 'NO_READ').map(x => x.question);
+  if (unreadP3.length) addWarningUnique(warnings, `Phần III chưa nhận diện được đáp án câu ${unreadP3.join(', ')}.`);
+
+  const p1Point = Number(cfg.p1Point ?? 0.25);
+  const p2Point = Number(cfg.p2Point ?? 1);
+  const p3Point = Number(cfg.p3Point ?? 0.25);
+  const p1Score = p1Correct * p1Point;
+  const p3Score = p3Correct * p3Point;
+  record.p1Correct = p1Correct; record.p1Available = p1Available;
+  record.p2Breakdown = p2Breakdown; record.p3Correct = p3Correct; record.p3Available = p3Available;
+  record.p3KeyCount = p3Available; record.p3Details = p3Details;
+  record.p1Score = round2(p1Score); record.p2Score = round2(p2Score); record.p3Score = round2(p3Score);
+  const allPartsAvailable = (cfg.p1 === 0 || p1Available === cfg.p1)
+    && (cfg.p2 === 0 || p2Breakdown.every(x => x.complete))
+    && (cfg.p3 === 0 || p3Available === cfg.p3);
+  if (!allPartsAvailable) addWarningUnique(warnings, 'Đáp án phiên/mã đề chưa nhập đủ; điểm hiện tại có thể chưa hoàn chỉnh.');
+  record.maxScore = round2(cfg.p1 * p1Point + p2ScoredQuestions.size * p2Point + cfg.p3 * p3Point);
+  record.score = round2(p1Score + p2Score + p3Score);
+
+  // V1.5 review status: wrong exam code or duplicate answer sheet only.
+  applyIdentityReviewStatus(record, warnings, sessionRoster, codeProblem);
+  record.warnings = warnings;
+  return record;
+}
+
+function addWarningUnique(arr, value) { if (!arr.includes(value)) arr.push(value); }
+function round2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+
+function resultFromScan(scan, id, filename, context = {}) {
+  const answers = scan.answers || {};
+  const record = {
+    id, filename, createdAt: new Date().toISOString(), sessionId: context.sessionId || activeSessionId, subject: context.subject || config.subject, formType: context.formType || activeFormType || 'BGD-TVL',
+    room: String(context.room || ''), className: String(context.className || ''),
+    sbd: answers.sbd || '', examCode: answers.examCode || '', scanValid: !!scan.valid,
+    p1: answers.p1 || Array(40).fill(null), p1Status: answers.p1Status || [],
+    p2: answers.p2 || Array.from({ length: 8 }, () => Array(4).fill(null)), p2Status: answers.p2Status || [],
+    // Keep every decoded short answer as a string all the way into scoreRecord.
+    p3: Array.from({ length: 6 }, (_, q) => String(answers.p3?.[q] ?? '').trim()),
+    p3Status: answers.p3Status || [],
+    p3Meta: Array.from({ length: 6 }, (_, q) => answers.p3Meta?.[q] || null),
+    diagnostics: answers.diagnostics || {},
+    baseWarnings: [...(scan.warnings || [])], warnings: [],
+    manualEdited: false
+  };
+  if (!scan.valid) addWarningUnique(record.baseWarnings, 'Ảnh không được hiệu chỉnh tự động đầy đủ.');
+  return scoreRecord(record);
+}
+
+function recordId() { return `OMR-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`; }
+
+function hideCameraResultBanner() {
+  clearTimeout(cameraResultTimer);
+  cameraResultTimer = null;
+  const banner = $('cameraResultBanner');
+  if (banner) banner.hidden = true;
+  document.body.classList.remove('camera-result-visible');
+}
+
+function formatCameraScore(value) {
+  return Number.isFinite(Number(value)) && value != null
+    ? Number(value).toFixed(2).replace('.', ',')
+    : '—';
+}
+
+function showCameraResultBanner(record) {
+  if (!cameraStream || !document.body.classList.contains('camera-live')) return;
+  const banner = $('cameraResultBanner');
+  if (!banner) return;
+  clearTimeout(cameraResultTimer);
+  const scored = record.score != null && Number.isFinite(Number(record.score));
+  $('cameraResultKicker').textContent = scored ? 'ĐÃ CHẤM XONG' : 'ĐÃ LƯU PHIẾU';
+  $('cameraResultTotal').textContent = scored ? formatCameraScore(record.score) : '—';
+  $('cameraResultUnit').textContent = scored ? 'ĐIỂM' : 'CHƯA TÍNH ĐIỂM';
+  const cfg = getRecordConfig(record);
+  const part = (label, value, count) => Number(count) > 0 ? `${label}: ${formatCameraScore(value)}` : `${label}: —`;
+  $('cameraResultParts').textContent = [
+    part('Phần I', record.p1Score, cfg.p1),
+    part('Phần II', record.p2Score, cfg.p2),
+    part('Phần III', record.p3Score, cfg.p3)
+  ].join('  ·  ');
+  banner.hidden = false;
+  document.body.classList.add('camera-result-visible');
+  banner.classList.remove('is-visible');
+  requestAnimationFrame(() => banner.classList.add('is-visible'));
+  cameraResultTimer = setTimeout(() => {
+    banner.classList.remove('is-visible');
+    setTimeout(() => {
+      if (banner) banner.hidden = true;
+      document.body.classList.remove('camera-result-visible');
+    }, 240);
+  }, 3600);
+}
+
+async function processPhoto(bitmap, originalBlob, filename, options = {}) {
+  if (scanBusy) { bitmap.close?.(); toast('Đang xử lý phiếu trước.'); return null; }
+  scanBusy = true;
+  hideCameraResultBanner();
+  $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đang căn chỉnh và đọc ô…</span>';
+  try {
+    const id = options.id || recordId();
+    const previousRecord = records.find(r => r.id === id);
+    // Freeze the exact session + form profile before awaiting the worker. This
+    // prevents a UI/session change from mixing HTK geometry with TVL metadata.
+    const sessionForScan = previousRecord ? getRecordSession(previousRecord) : getActiveSession();
+    const sessionIdForScan = previousRecord?.sessionId || sessionForScan?.id || activeSessionId;
+    const requestedFormType = options.formType || previousRecord?.formType || sessionForScan?.formType || activeFormType || 'BGD-TVL';
+    const formType = Object.prototype.hasOwnProperty.call(FORM_TYPES, requestedFormType) ? requestedFormType : 'BGD-TVL';
+    const scanConfig = sessionForScan?.config || config;
+    const scanKeys = sessionForScan?.answerKeys || answerKeys;
+    const scanSubject = previousRecord?.subject || sessionForScan?.subject || scanConfig.subject || config.subject;
+    const scan = await askWorker('scan', bitmap, { ...(Number.isInteger(options.orientation) ? { orientation: options.orientation } : {}), activeCounts: { p1: scanConfig.p1, p2: scanConfig.p2, p3: scanConfig.p3 }, answerKeys: clone(scanKeys), formType });
+    const context = options.preserveContext && previousRecord
+      ? { room: previousRecord.room, className: previousRecord.className, formType,
+          sessionId: sessionIdForScan, subject: scanSubject }
+      : { room: $('scanRoom')?.value.trim() || '', className: $('scanClass')?.value.trim() || '', formType,
+          sessionId: sessionIdForScan, subject: scanSubject };
+    const record = resultFromScan(scan, id, filename || 'phieu.jpg', context);
+    record.originalHash = await fingerprintBlob(originalBlob);
+    record.sheetSignature = buildSheetSignature(record);
+    const scanRoster = sessionForScan?.rosterSbd || rosterSbd;
+    const scanKeySet = sessionForScan?.answerKeys || scanKeys;
+    applyIdentityReviewStatus(record, record.warnings, scanRoster, !/^\d{4}$/.test(String(record.examCode || '')) || !Object.prototype.hasOwnProperty.call(scanKeySet, normalizeCode(record.examCode)));
+    const baseOverlayBlob = scan.overlayBlob || scan.warpedBlob || originalBlob;
+    const overlayBlob = await addScoreSummaryOverlay(baseOverlayBlob, record);
+    await putImage(id, originalBlob, overlayBlob, scan.warpedBlob || null, filename || 'phieu.jpg', formType);
+    const previousIndex = records.findIndex(r => r.id === id);
+    if (previousIndex >= 0) records[previousIndex] = record;
+    else records.push(record);
+    recalculateAll(); updateScanCounters(); await renderLastScan(records.find(r => r.id === id) || record, overlayBlob);
+    $('qualityStatus').classList.add('good');
+    $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đã chấm xong · nhấc phiếu để tiếp tục</span>';
+    showCameraResultBanner(record);
+    playBeep();
+    toast(record.score == null ? (record.needsReview ? `Đã lưu ảnh ${filename || ''}; kiểm tra thông tin phiếu.` : `Đã lưu ảnh ${filename || ''}; chưa đủ dữ liệu để tính điểm.`) : `Đã chấm ${record.sbd || 'chưa rõ SBD'} · ${record.score.toFixed(2)} điểm${record.needsReview ? ` · ${reviewStatusLabel(record)}` : ''}.`);
+    return record;
+  } catch (err) {
+    console.error(err);
+    toast('Không xử lý được ảnh: ' + err.message);
+    $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Lỗi xử lý ảnh</span>';
+    return null;
+  } finally { scanBusy = false; }
+}
+
+function recordsForLastScanPreview(record) {
+  const sessionId = record?.sessionId || activeSessionId;
+  return records
+    .filter(r => r.sessionId === sessionId)
+    .slice()
+    .sort((a, b) => {
+      const ta = Date.parse(a.createdAt || '') || 0;
+      const tb = Date.parse(b.createdAt || '') || 0;
+      return ta - tb;
+    });
+}
+
+async function navigateLastScan(direction) {
+  const current = records.find(r => r.id === lastScanRecordId);
+  if (!current) return;
+  const list = recordsForLastScanPreview(current);
+  const currentIndex = list.findIndex(r => r.id === current.id);
+  const next = list[currentIndex + direction];
+  if (!next) return;
+  try {
+    const image = await getImage(next.id);
+    const baseBlob = image?.overlay || image?.warped || image?.original || null;
+    const blob = await addScoreSummaryOverlay(baseBlob, next);
+    if (image && blob && blob !== baseBlob) await putImage(next.id, image.original, blob, image.warped, image.filename, next.formType || image.formType || 'BGD-TVL');
+    await renderLastScan(next, blob);
+  } catch (error) {
+    console.error(error);
+    toast('Không mở được ảnh phiếu đã lưu.');
+  }
+}
+
+async function renderLastScan(record, blob) {
+  const host = $('lastScanCard');
+  if (!record) {
+    lastScanRecordId = null;
+    host.className = 'last-scan empty-state';
+    host.innerHTML = '<div class="empty-icon">▧</div><b>Chưa có phiếu</b>';
+    return;
+  }
+
+  lastScanRecordId = record.id;
+  const list = recordsForLastScanPreview(record);
+  const currentIndex = Math.max(0, list.findIndex(r => r.id === record.id));
+  const old = host.querySelector('img');
+  if (old?.dataset.objectUrl) URL.revokeObjectURL(old.dataset.objectUrl);
+  const url = blob ? URL.createObjectURL(blob) : '';
+  host.className = 'last-scan';
+
+  const scoreText = Number.isFinite(Number(record.score)) && record.score != null
+    ? Number(record.score).toFixed(2)
+    : '—';
+  const imageMarkup = url
+    ? `<img alt="Ảnh phiếu đã chấm" src="${url}" data-object-url="${url}">`
+    : '<div class="last-scan-no-image">Không còn ảnh lưu cho phiếu này</div>';
+
+  host.innerHTML = `
+    <div class="last-scan-nav" aria-label="Điều hướng phiếu đã chấm">
+      <button class="last-scan-nav-btn" id="lastScanPrevBtn" type="button" ${currentIndex <= 0 ? 'disabled' : ''}>‹ Phiếu trước</button>
+      <span class="last-scan-position">${list.length ? currentIndex + 1 : 0}/${list.length}</span>
+      <button class="last-scan-nav-btn" id="lastScanNextBtn" type="button" ${currentIndex >= list.length - 1 ? 'disabled' : ''}>Phiếu sau ›</button>
+    </div>
+    ${imageMarkup}
+    <div class="last-scan-meta">
+      <div class="last-scan-meta-item"><small>SBD</small><b>${escapeHtml(record.sbd || '—')}</b></div>
+      <div class="last-scan-meta-item"><small>MÃ ĐỀ</small><b>${escapeHtml(record.examCode || '—')}</b></div>
+      <div class="last-scan-meta-item last-scan-score"><small>ĐIỂM</small><b>${scoreText}</b></div>
+    </div>
+    <button class="button button-primary last-scan-edit" id="editLastScanBtn" type="button">Sửa kết quả phiếu này</button>`;
+
+  $('lastScanPrevBtn')?.addEventListener('click', () => navigateLastScan(-1));
+  $('lastScanNextBtn')?.addEventListener('click', () => navigateLastScan(1));
+  $('editLastScanBtn')?.addEventListener('click', () => openEdit(record.id));
+}
+
+function updateScanCounters() {
+  const activeRecords = records.filter(r => r.sessionId === activeSessionId);
+  $('scanCount').textContent = activeRecords.length;
+  $('reviewCount').textContent = activeRecords.filter(r => r.needsReview).length;
+}
+
+function updateQualityUI(result) {
+  const el = $('qualityStatus');
+  el.classList.toggle('good', !!result.ok);
+  el.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(result.reason || (result.ok ? 'Phiếu sẵn sàng' : 'Đang tìm phiếu'))}</span>`;
+  const cornerMatches = Array.isArray(result.cornerMatches) ? result.cornerMatches : [false, false, false, false];
+  document.querySelectorAll('.guide-corner').forEach((node, index) => {
+    node.classList.toggle('matched', !!cornerMatches[index]);
+    node.setAttribute('aria-label', `${['Trên trái', 'Trên phải', 'Dưới phải', 'Dưới trái'][index]} ${cornerMatches[index] ? 'đã khớp' : 'chưa khớp'}`);
+  });
+  $('guideCenter')?.classList.toggle('is-ready', !!result.ok);
+  $('captureBtn').disabled = !cameraStream || !result.ok || scanBusy;
+  const expectedMarkers = Number(result.expectedFiducials) || (result.formType === 'BGD-HTK' ? 10 : 8);
+  $('markerQuality').textContent = result.fiducialCount ? `${result.fiducialCount}/${expectedMarkers} mốc ngoài · ${result.formLabel || FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : result.markerCount ? `${result.markerCount} ứng viên · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : `Chưa thấy mốc · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}`;
+  $('sharpnessQuality').textContent = result.sharpness ? `${result.sharpness} ${result.sharpness > 16 ? '· đạt' : '· mờ'}` : 'Chưa có';
+  const matched = Number(result.matchedCornerCount ?? cornerMatches.filter(Boolean).length);
+  $('alignQuality').textContent = result.ok ? `Đủ ${matched}/4 góc · sẵn sàng` : `Khớp ${matched}/4 góc`;
+  // Camera input remains in the native orientation supplied by the device.
+}
+
+function layoutCameraGuide() {
+  const stage = $('cameraStage'), video = $('cameraVideo'), guide = $('cameraGuide');
+  if (!stage || !video || !guide || !video.videoWidth || !video.videoHeight) return;
+
+  // Native camera preview: no canvas preview, no CSS rotation, no forced
+  // portrait/landscape constraints. The browser's video frame is displayed
+  // with its original width, height and pixel order.
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const scale = Math.min(sw / video.videoWidth, sh / video.videoHeight);
+  const contentW = video.videoWidth * scale;
+  const contentH = video.videoHeight * scale;
+  const contentLeft = (sw - contentW) / 2;
+  const contentTop = (sh - contentH) / 2;
+
+  video.style.position = 'absolute';
+  video.style.inset = '0';
+  video.style.width = '100%';
+  video.style.height = '100%';
+  video.style.transform = 'none';
+  video.style.objectFit = 'contain';
+  video.style.objectPosition = 'center center';
+
+  const formType = getActiveFormType();
+  const sheetRatio = formType === 'BGD-HTK' ? (2048 / 2924) : (1863 / 2705);
+  // HTK's outer fiducials are nearer to the paper edge than TVL's. Keep this
+  // visual guide in sync with the worker's profile-specific target geometry.
+  const guideScale = formType === 'BGD-HTK' ? 0.98 : 0.90;
+  const guideW = Math.min(contentW * guideScale, contentH * guideScale * sheetRatio);
+  const guideH = guideW / sheetRatio;
+  guide.style.width = `${guideW}px`;
+  guide.style.height = `${guideH}px`;
+  // Prevent CSS max-width rules from shrinking the guide after its dimensions
+  // have been calculated. Worker corner targets use the same 98% HTK geometry.
+  guide.style.maxWidth = 'none';
+  guide.style.left = `${contentLeft + (contentW - guideW) / 2}px`;
+  guide.style.top = `${contentTop + (contentH - guideH) / 2}px`;
+
+  $('cameraSubline').textContent = `${FORM_TYPES[formType] || 'Phiếu đang chọn'} · nguồn camera nguyên bản ${video.videoWidth}×${video.videoHeight} · không xoay`;
+}
+
+async function startCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toast('Camera cần HTTPS hoặc localhost và trình duyệt hỗ trợ getUserMedia.'); return;
+  }
+  try {
+    initWorker();
+    const cameraVideo = $('cameraVideo');
+    // Ask only for the rear-facing camera. Do not impose aspect ratio,
+    // resolution, orientation or software rotation on the device stream.
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, frameRate: { ideal: 30, max: 30 } }
+    });
+    cameraVideo.srcObject = cameraStream;
+    cameraVideo.playsInline = true;
+    await cameraVideo.play();
+    if (!cameraVideo.videoWidth || !cameraVideo.videoHeight) {
+      await new Promise(resolve => cameraVideo.addEventListener('loadedmetadata', resolve, { once: true }));
+    }
+    document.body.classList.add('camera-live');
+    layoutCameraGuide();
+    $('cameraSubline').textContent = `Đang nhận dạng theo ${FORM_TYPES[getActiveFormType()]} · nguồn camera nguyên bản ${cameraVideo.videoWidth}×${cameraVideo.videoHeight} · không xoay`;
+    $('startCameraBtn').disabled = true;
+    $('stopCameraBtn').disabled = false;
+    $('captureBtn').disabled = true;
+    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); } catch (_) {}
+    autoLocked = false; stableSince = 0; badQualityFrames = 0;
+    resetHTKStability();
+    clearTimeout(qualityTimer);
+    pollCameraQuality();
+    toast('Camera đã mở. Hình ảnh giữ nguyên theo nguồn thiết bị.');
+  } catch (err) {
+    console.error(err);
+    toast('Không mở được camera. Hãy cấp quyền camera hoặc dùng HTTPS.');
+  }
+}
+
+async function pollCameraQuality() {
+  if (!cameraStream || !$('cameraVideo').videoWidth) return;
+  if (qualityBusy || scanBusy) { qualityTimer = setTimeout(pollCameraQuality, 650); return; }
+  qualityBusy = true;
+  try {
+    const bitmap = await createImageBitmap($('cameraVideo'));
+    const qualityFormType = getActiveFormType();
+    const result = await askWorker('quality', bitmap, { formType: qualityFormType });
+
+    if (qualityFormType === 'BGD-HTK') {
+      // HTK-specific gate: the worker requires any >=3 of 4 corners. One
+      // consecutive-frame comparison rejects visible movement; no 2-second
+      // timer and no 3-check counter are used.
+      const gate = updateHTKStabilityGate(result);
+      const displayResult = { ...result, ok: gate.ready, reason: gate.reason || result.reason };
+      updateQualityUI(displayResult);
+      if (gate.ready) {
+        badQualityFrames = 0;
+        const autoEnabled = $('autoMode').checked;
+        if (autoEnabled && !autoLocked && !scanBusy) {
+          autoLocked = true;
+          await captureAndScan(true);
+        }
+      } else {
+        stableSince = 0;
+        // A geometrically valid sheet may be waiting for one frame-pair
+        // comparison. Do not unlock a completed scan for this transient state.
+        if (!result.ok) {
+          badQualityFrames++;
+          if (autoLocked && badQualityFrames >= 2) autoLocked = false;
+        } else {
+          badQualityFrames = 0;
+        }
+      }
+    } else {
+      // Keep BGD-TVL's original quality and 1.25-second auto-capture path.
+      updateQualityUI(result);
+      if (result.ok) {
+        badQualityFrames = 0;
+        if (!stableSince) stableSince = Date.now();
+        const autoEnabled = $('autoMode').checked;
+        if (autoEnabled && !autoLocked && Date.now() - stableSince > 1250 && !scanBusy) {
+          autoLocked = true;
+          await captureAndScan(true);
+        }
+      } else {
+        stableSince = 0;
+        badQualityFrames++;
+        if (autoLocked && badQualityFrames >= 2) autoLocked = false;
+      }
+    }
+  } catch (err) {
+    console.warn('Quality loop:', err);
+  } finally {
+    qualityBusy = false;
+    if (cameraStream) qualityTimer = setTimeout(pollCameraQuality, 700);
+  }
+}
+
+function stopCamera() {
+  clearTimeout(qualityTimer);
+  if (cameraStream) cameraStream.getTracks().forEach(t => t.stop());
+  cameraStream = null;
+  resetHTKStability();
+  hideCameraResultBanner();
+  document.body.classList.remove('camera-live');
+  const video = $('cameraVideo');
+  video.pause();
+  video.srcObject = null;
+  video.removeAttribute('style');
+  $('startCameraBtn').disabled = false;
+  $('stopCameraBtn').disabled = true;
+  $('captureBtn').disabled = true;
+  $('cameraSubline').textContent = 'Chưa kết nối camera';
+  $('qualityStatus').classList.remove('good');
+  $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Camera đã đóng</span>';
+  document.querySelectorAll('.guide-corner').forEach(node => node.classList.remove('matched'));
+}
+
+async function captureAndScan(fromAuto = false) {
+  if (!cameraStream || scanBusy) return;
+  if (getActiveFormType() === 'BGD-HTK' && !htkStableReady) {
+    toast('Camera đang đối chiếu hai khung hình BGD-HTK. Hãy giữ phiếu yên trong lúc nhận dạng.');
+    return;
+  }
+  const video = $('cameraVideo');
+  const canvas = $('cameraCanvas');
+  // Copy the native video pixels 1:1. No rotate, flip, crop or portrait canvas.
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const bitmap = await createImageBitmap(canvas);
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.94));
+  if (!blob) { bitmap.close?.(); toast('Không tạo được ảnh từ camera.'); return; }
+  $('captureBtn').disabled = true;
+  if (fromAuto) $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đã nhận phiếu · đang chấm…</span>';
+  await processPhoto(bitmap, blob, `camera_${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, { orientation: 0 });
+  autoLocked = true;
+  stableSince = 0;
+  resetHTKStability();
+}
+
+async function processImageFiles(fileList, replaceAll = false) {
+  const files = Array.from(fileList || []).filter(f => f.type.startsWith('image/'));
+  if (!files.length) { toast('Chưa chọn tệp ảnh hợp lệ.'); return; }
+  if (replaceAll && !confirm('Chấm lại bộ ảnh đã chọn và thay thế danh sách kết quả hiện tại?')) return;
+  if (replaceAll) {
+    records = [];
+    await clearImageStore();
+    saveState();
+    updateResultsUI();
+  }
+  goToStep(2);
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    try {
+      const bitmap = await createImageBitmap(file);
+      await processPhoto(bitmap, file, file.name);
+    } catch (err) {
+      console.error(err); toast(`Không mở được ảnh ${file.name}.`);
+    }
+  }
+  toast(`Đã xử lý xong ${files.length} ảnh.`, 3800);
+}
+
+async function rescanSavedImages() {
+  let images;
+  try {
+    const allImages = await getAllImages();
+    const activeIds = new Set(records.filter(r => r.sessionId === activeSessionId).map(r => r.id));
+    images = allImages.filter(item => activeIds.has(item.id));
+  } catch (err) { toast(err.message); return; }
+  if (!images.length) { toast('Phiên hiện tại chưa có ảnh gốc để chấm lại.'); return; }
+  if (!confirm(`Chấm lại ${images.length} ảnh gốc của phiên hiện tại bằng đáp án đang mở? Điểm cũ sẽ được cập nhật.`)) return;
+  goToStep(2);
+  for (let i = 0; i < images.length; i++) {
+    const item = images[i];
+    if (!item.original) continue;
+    try {
+      const bitmap = await createImageBitmap(item.original);
+      await processPhoto(bitmap, item.original, item.filename || `rescan_${i + 1}.jpg`, { id: item.id, preserveContext: true });
+    } catch (err) { console.error(err); }
+  }
+  toast('Đã chấm lại bộ ảnh gốc.', 3500);
+}
+
+function playBeep() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const notes = [988, 1318, 1760, 1318, 1760];
+    notes.forEach((hz, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle'; osc.frequency.value = hz;
+      gain.gain.setValueAtTime(0.0001, audioCtx.currentTime + i * 0.19);
+      gain.gain.exponentialRampToValueAtTime(0.72, audioCtx.currentTime + i * 0.19 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + i * 0.19 + 0.17);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(audioCtx.currentTime + i * 0.19); osc.stop(audioCtx.currentTime + i * 0.19 + 0.18);
+    });
+  } catch (_) { /* Audio may be blocked until the next user gesture. */ }
+  try {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      setTimeout(() => {
+        const spoken = new SpeechSynthesisUtterance('Đã chấm xong. Mời đặt phiếu tiếp theo.');
+        spoken.lang = 'vi-VN'; spoken.rate = 1.02; spoken.volume = 1;
+        window.speechSynthesis.speak(spoken);
+      }, 1050);
+    }
+  } catch (_) { /* Speech synthesis is optional. */ }
+}
+
+function sessionName(sessionId) {
+  return sessions.find(s => s.id === sessionId)?.name || 'Phiên cũ';
+}
+
+function refreshScopeChoices() {
+  const modeEl = $('resultScopeMode'), valueEl = $('resultScopeValue');
+  if (!modeEl || !valueEl) return;
+  const mode = modeEl.value || 'all';
+  const oldValue = valueEl.value || '__all__';
+  let values = [];
+  if (mode === 'session') values = sessions.map(s => ({ value: s.id, label: `${s.name} · ${s.subject}` }));
+  else if (mode === 'subject') values = [...new Set(records.map(r => r.subject || getRecordSession(r)?.subject || '—'))].sort((a, b) => a.localeCompare(b, 'vi')).map(v => ({ value: v, label: v }));
+  else {
+    const field = mode === 'room' ? 'room' : mode === 'class' ? 'className' : '';
+    if (field) values = [...new Set(records.map(r => String(r[field] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')).map(v => ({ value: v, label: v }));
+  }
+  const allLabel = mode === 'session' ? 'Tất cả phiên' : mode === 'subject' ? 'Tất cả môn' : mode === 'room' ? 'Tất cả phòng' : mode === 'class' ? 'Tất cả lớp' : 'Tất cả';
+  valueEl.innerHTML = `<option value="__all__">${allLabel}</option>` + values.map(v => `<option value="${escapeHtml(v.value)}">${escapeHtml(v.label)}</option>`).join('');
+  valueEl.disabled = mode === 'all' || values.length === 0;
+  valueEl.value = values.some(v => v.value === oldValue) ? oldValue : '__all__';
+}
+
+function getScopedRecords() {
+  const mode = $('resultScopeMode')?.value || 'all';
+  const value = $('resultScopeValue')?.value || '__all__';
+  if (mode === 'all') return records;
+  if (value === '__all__') {
+    if (mode === 'room') return records.filter(r => String(r.room || '').trim());
+    if (mode === 'class') return records.filter(r => String(r.className || '').trim());
+    return records;
+  }
+  if (mode === 'session') return records.filter(r => r.sessionId === value);
+  if (mode === 'subject') return records.filter(r => (r.subject || getRecordSession(r)?.subject) === value);
+  const field = mode === 'room' ? 'room' : 'className';
+  return records.filter(r => String(r[field] || '').trim() === value);
+}
+
+function currentScopeLabel() {
+  const mode = $('resultScopeMode')?.value || 'all';
+  const value = $('resultScopeValue')?.value || '__all__';
+  if (value !== '__all__') return `${normalizeText(mode)}_${normalizeText(value)}`;
+  return ({ all: 'tat_ca', session: 'tat_ca_phien', subject: 'tat_ca_mon', room: 'tat_ca_phong', class: 'tat_ca_lop' })[mode] || 'tat_ca';
+}
+
+function updateResultsUI() {
+  refreshScopeChoices();
+  const scoped = getScopedRecords();
+  const search = normalizeText($('resultSearch')?.value || '');
+  const filtered = scoped.filter(r => !search
+    || normalizeText(r.sbd).includes(search)
+    || normalizeText(r.examCode).includes(search)
+    || normalizeText(r.room).includes(search)
+    || normalizeText(r.className).includes(search)
+    || normalizeText(r.subject || '').includes(search)
+    || normalizeText(sessionName(r.sessionId)).includes(search));
+  $('resultsBody').innerHTML = filtered.length ? filtered.map((r) => {
+    const state = r.needsReview ? 'bad' : r.score == null ? 'pending' : 'ok';
+    const label = reviewStatusLabel(r);
+    const scoreText = Number.isFinite(Number(r.score)) && r.score != null
+      ? Number(r.score).toFixed(2)
+      : '—';
+    return `<tr data-record="${escapeHtml(r.id)}" aria-label="Mở chỉnh sửa phiếu SBD ${escapeHtml(r.sbd || 'chưa rõ')}">
+      <td class="result-sbd"><b>${escapeHtml(r.sbd || '—')}</b></td>
+      <td class="result-score">${scoreText === '—' ? '—' : `<span class="score-chip">${scoreText}</span>`}</td>
+      <td class="result-status"><span class="status-chip ${state}">${escapeHtml(label)}</span></td>
+      <td class="result-image"><button class="view-image-btn" type="button" data-view-image="${escapeHtml(r.id)}" aria-label="Xem ảnh đã chấm phiếu ${escapeHtml(r.sbd || '')}">▧ Xem</button></td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="4" class="table-empty">Chưa có dữ liệu phù hợp.</td></tr>';
+  $('resultsBody').querySelectorAll('[data-record]').forEach(tr => tr.addEventListener('click', (event) => {
+    if (event.target.closest('[data-view-image]')) return;
+    openEdit(tr.dataset.record);
+  }));
+  $('resultsBody').querySelectorAll('[data-view-image]').forEach(button => button.addEventListener('click', event => {
+    event.preventDefault(); event.stopPropagation(); viewScannedImage(button.dataset.viewImage);
+  }));
+  const scored = scoped.filter(r => Number.isFinite(r.score));
+  const avg = scored.length ? scored.reduce((sum, r) => sum + r.score, 0) / scored.length : null;
+  $('sumTotal').textContent = scoped.length;
+  $('sumAverage').textContent = avg == null ? '—' : avg.toFixed(2);
+  $('sumPass').textContent = scored.filter(r => r.score >= Number(r.maxScore || 10) / 2).length;
+  $('sumReview').textContent = scoped.filter(r => r.needsReview).length;
+  $('resultCountTag').textContent = `${scoped.length} phiếu`;
+  $('tableFootText').textContent = `Hiển thị ${filtered.length}/${scoped.length} phiếu · Tổng lưu trữ: ${records.length}.`;
+  updateScanCounters();
+}
+
+function recalculateAll() {
+  persistActiveSession();
+  records = records.map(r => scoreRecord(r, false));
+  saveState(); updateResultsUI();
+}
+
+async function viewScannedImage(recordId) {
+  const record = records.find(r => r.id === recordId);
+  if (!record) { toast('Không tìm thấy phiếu được chọn.'); return; }
+  try {
+    const item = await getImage(recordId);
+    const baseBlob = item?.overlay || item?.warped || item?.original;
+    if (!baseBlob) { toast('Phiếu này không còn ảnh lưu trong bộ nhớ.'); return; }
+    const blob = await addScoreSummaryOverlay(baseBlob, record);
+    if (item && blob !== baseBlob) await putImage(recordId, item.original, blob, item.warped, item.filename, record.formType || item.formType || 'BGD-TVL');
+    const view = $('resultImageModal');
+    const img = $('resultImagePreview');
+    const title = $('resultImageTitle');
+    const note = $('resultImageNote');
+    if (resultImageObjectUrl) URL.revokeObjectURL(resultImageObjectUrl);
+    resultImageObjectUrl = URL.createObjectURL(blob);
+    img.src = resultImageObjectUrl;
+    title.textContent = `Ảnh đã chấm · ${FORM_TYPES[record.formType || 'BGD-TVL']} · SBD ${record.sbd || 'chưa rõ'} · Mã đề ${record.examCode || 'chưa rõ'}`;
+    note.textContent = item?.overlay ? `Điểm: ${record.score == null ? 'chưa tính' : `${record.score.toFixed(2)}/${Number(record.maxScore ?? 10).toFixed(2)}`} · Ảnh có lớp đánh dấu nhận dạng.`
+      : item?.warped ? 'Không có ảnh overlay; đang hiển thị ảnh đã căn chỉnh.' : 'Không có ảnh overlay; đang hiển thị ảnh gốc.';
+    view.classList.add('show');
+    view.setAttribute('aria-hidden', 'false');
+  } catch (error) {
+    console.error(error);
+    toast('Không mở được ảnh của phiếu này.');
+  }
+}
+
+function closeResultImage() {
+  const view = $('resultImageModal');
+  if (!view) return;
+  view.classList.remove('show');
+  view.setAttribute('aria-hidden', 'true');
+  $('resultImagePreview').removeAttribute('src');
+  if (resultImageObjectUrl) { URL.revokeObjectURL(resultImageObjectUrl); resultImageObjectUrl = null; }
+}
+
+function openEdit(id) {
+  const record = records.find(r => r.id === id);
+  if (!record) return;
+  currentEditId = id;
+  const recordConfig = getRecordConfig(record);
+  const recordKeys = getRecordAnswerKeys(record);
+  $('editTitle').textContent = `SBD ${record.sbd || 'chưa rõ'} · Mã đề ${record.examCode || 'chưa rõ'}`;
+  let html = `<div class="edit-meta">
+    <label>Số báo danh<input class="control" id="editSbd" maxlength="8" value="${escapeHtml(record.sbd || '')}"></label>
+    <label>Mã đề<input class="control" id="editCode" maxlength="4" inputmode="numeric" list="editCodeList" value="${escapeHtml(record.examCode || '')}"><datalist id="editCodeList">${Object.keys(recordKeys).sort().map(c => `<option value="${escapeHtml(c)}"></option>`).join('')}</datalist></label>
+    <label>Phòng<input class="control" id="editRoom" maxlength="40" value="${escapeHtml(record.room || '')}"></label>
+    <label>Lớp<input class="control" id="editClass" maxlength="40" value="${escapeHtml(record.className || '')}"></label>
+    <label>Điểm hiện tại<input class="control" value="${record.score == null ? 'Chưa tính' : record.score.toFixed(2)}" disabled></label>
+  </div>`;
+  if (recordConfig.p1) {
+    html += '<div class="edit-section"><h4>Phần I · Chọn A, B, C hoặc D</h4><div class="edit-answer-grid">';
+    for (let q = 0; q < recordConfig.p1; q++) html += `<label>Câu ${q + 1}<select data-edit-p1="${q}">${selectedOptions(record.p1?.[q], ['A','B','C','D'].map(x => ({ value: x, label: x })))}</select></label>`;
+    html += '</div></div>';
+  }
+  if (recordConfig.p2) {
+    html += '<div class="edit-section"><h4>Phần II · Đúng / Sai cho từng ý</h4><div class="edit-answer-grid">';
+    for (let q = 0; q < recordConfig.p2; q++) for (let j = 0; j < 4; j++) {
+      const v = record.p2?.[q]?.[j];
+      const str = v === true ? 'Đ' : v === false ? 'S' : '';
+      html += `<label>Câu ${q + 1}${'abcd'[j]}<select data-edit-p2="${q}" data-part="${j}">${selectedOptions(str, [{ value: 'Đ', label: 'Đúng' }, { value: 'S', label: 'Sai' }])}</select></label>`;
+    }
+    html += '</div></div>';
+  }
+  if (recordConfig.p3) {
+    html += '<div class="edit-section"><h4>Phần III · Đối chiếu đáp án ngắn</h4><div class="edit-answer-grid">';
+    const recordKey = recordKeys[normalizeCode(record.examCode)] || null;
+    for (let q = 0; q < recordConfig.p3; q++) {
+      const expectedText = String(recordKey?.p3?.[q] ?? '').trim() || 'CHƯA NHẬP';
+      const detail = record.p3Details?.[q];
+      const matchText = detail?.result === 'CORRECT' ? 'KHỚP' : detail?.result === 'WRONG' ? 'SAI' : detail?.result === 'NO_READ' ? 'CHƯA ĐỌC' : 'THIẾU ĐÁP ÁN';
+      const meta = record.p3Meta?.[q] || {}; const cols = meta.candidateTokensByColumn || meta.tokensByColumn || meta.candidateDigitsByColumn || meta.digitsByColumn || []; const states = meta.columnStatuses || meta.digitStatuses || []; const colRead = cols.map((v, i) => v == null ? '·' : ['UNCERTAIN', 'DOUBLE'].includes(states[i]) ? `${v}?` : v).join(' | '); const guessText = meta.candidateAnswer ? ` · Dự đoán: ${escapeHtml(meta.candidateAnswer)}` : '';
+      html += `<label>Câu ${q + 1}<small class="p3-audit">Bốn cột lựa chọn: [${escapeHtml(colRead || '—')}]${guessText} · Đáp án: ${escapeHtml(expectedText)} · Đọc: ${escapeHtml(record.p3?.[q] || '—')} · ${matchText}</small><input data-edit-p3="${q}" maxlength="4" value="${escapeHtml(record.p3?.[q] || '')}" inputmode="decimal"></label>`;
+    }
+    html += '</div></div>';
+  }
+  if (record.warnings?.length) html += `<div class="edit-warnings"><b>Cảnh báo đang có:</b><br>${record.warnings.map(w => `• ${escapeHtml(w)}`).join('<br>')}</div>`;
+  $('editBody').innerHTML = html;
+  $('editModal').classList.add('show'); $('editModal').setAttribute('aria-hidden', 'false');
+}
+
+function closeEdit() {
+  $('editModal').classList.remove('show'); $('editModal').setAttribute('aria-hidden', 'true'); currentEditId = null;
+}
+
+async function saveEditedRecord() {
+  const record = records.find(r => r.id === currentEditId);
+  if (!record) return;
+  const recordConfig = getRecordConfig(record);
+  record.sbd = normalizeSbd($('editSbd').value);
+  record.examCode = $('editCode').value.trim();
+  record.room = $('editRoom').value.trim();
+  record.className = $('editClass').value.trim();
+  record.p1 = Array(40).fill(null);
+  document.querySelectorAll('[data-edit-p1]').forEach(el => { record.p1[Number(el.dataset.editP1)] = el.value || null; });
+  record.p2 = Array.from({ length: 8 }, () => Array(4).fill(null));
+  document.querySelectorAll('[data-edit-p2]').forEach(el => {
+    const value = el.value;
+    record.p2[Number(el.dataset.editP2)][Number(el.dataset.part)] = value === 'Đ' ? true : value === 'S' ? false : null;
+  });
+  record.p3 = Array(6).fill('');
+  document.querySelectorAll('[data-edit-p3]').forEach(el => { record.p3[Number(el.dataset.editP3)] = el.value.trim(); });
+  record.manualEdited = true;
+  record.scanValid = true;
+  record.sheetSignature = buildSheetSignature(record);
+  record.baseWarnings = (record.baseWarnings || []).filter(w => !/cần xác nhận lại|cần xác nhận Đúng\/Sai|cần xác nhận đáp án ngắn|Số báo danh|Mã đề|Phần I câu|Phần II câu|Phần III câu/.test(w));
+  recalculateAll();
+  try {
+    const item = await getImage(record.id);
+    const baseBlob = item?.overlay || item?.warped || item?.original || null;
+    if (item && baseBlob) {
+      const updatedOverlay = await addScoreSummaryOverlay(baseBlob, record);
+      await putImage(record.id, item.original, updatedOverlay, item.warped, item.filename, record.formType || item.formType || 'BGD-TVL');
+      await renderLastScan(record, updatedOverlay);
+    }
+  } catch (error) {
+    console.error('Không cập nhật được điểm trên ảnh overlay:', error);
+  }
+  closeEdit(); toast('Đã lưu chỉnh sửa và tính lại điểm.');
+}
+
+function workbookRows(sourceRecords = getScopedRecords()) {
+  const summary = [['STT', 'Phien lam viec', 'Mon thi', 'Loai phieu', 'Phong', 'Lop', 'So bao danh', 'Ma de', 'Phan I dung', 'Diem Phan I', 'Diem Phan II', 'Huong_Phan_II', 'Phan III dung', 'Diem Phan III', 'Tong diem', 'Diem toi da', 'Trang thai', 'Ghi chu']];
+  sourceRecords.forEach((r, i) => summary.push([
+    i + 1, sessionName(r.sessionId), r.subject || getRecordSession(r)?.subject || '', FORM_TYPES[r.formType || getRecordSession(r)?.formType || 'BGD-TVL'], r.room || '', r.className || '', r.sbd || '', r.examCode || '',
+    `${r.p1Correct ?? 0}/${r.p1Available ?? 0}`, r.p1Score ?? '', r.p2Score ?? '', r.p2Direction || '',
+    `${r.p3Correct ?? 0}/${r.p3Available ?? 0}`, r.p3Score ?? '', r.score ?? '', r.maxScore ?? '',
+    r.needsReview ? reviewStatusLabel(r) : (r.score == null ? 'Chua tinh' : 'Da cham'), (r.warnings || []).join(' | ')
+  ]));
+  const maxP1 = Math.max(0, ...sourceRecords.map(r => getRecordConfig(r).p1));
+  const maxP2 = Math.max(0, ...sourceRecords.map(r => getRecordConfig(r).p2));
+  const maxP3 = Math.max(0, ...sourceRecords.map(r => getRecordConfig(r).p3));
+  const detailHeader = ['STT', 'Phien', 'Mon', 'LoaiPhieu', 'Phong', 'Lop', 'SBD', 'MaDe',
+    ...Array.from({ length: maxP1 }, (_, i) => `P1_${i + 1}`),
+    ...Array.from({ length: maxP2 }, (_, i) => ['a','b','c','d'].map(x => `P2_${i + 1}${x}`)).flat(),
+    ...Array.from({ length: maxP3 }, (_, i) => [`P3_${i + 1}_Cot1`, `P3_${i + 1}_Cot2`, `P3_${i + 1}_Cot3`, `P3_${i + 1}_Cot4`, `P3_${i + 1}_DauAm`, `P3_${i + 1}_ViTriPhay`, `P3_${i + 1}_DaDoc`, `P3_${i + 1}_DuDoan`, `P3_${i + 1}_DapAn`, `P3_${i + 1}_KetQua`]).flat(), 'Ghi chu'];
+  const detail = [detailHeader];
+  sourceRecords.forEach((r, i) => {
+    const cfg = getRecordConfig(r);
+    const row = [i + 1, sessionName(r.sessionId), r.subject || cfg.subject, FORM_TYPES[r.formType || getRecordSession(r)?.formType || 'BGD-TVL'], r.room || '', r.className || '', r.sbd || '', r.examCode || ''];
+    for (let q = 0; q < maxP1; q++) row.push(q < cfg.p1 ? (r.p1?.[q] || '') : '');
+    for (let q = 0; q < maxP2; q++) for (let j = 0; j < 4; j++) row.push(q < cfg.p2 && r.p2?.[q]?.[j] != null ? (r.p2[q][j] ? 'D' : 'S') : '');
+    for (let q = 0; q < maxP3; q++) {
+      if (q >= cfg.p3) { row.push(...Array(10).fill('')); continue; }
+      const detailP3 = r.p3Details?.[q];
+      const statusLabel = detailP3?.result === 'CORRECT' ? 'Dung' : detailP3?.result === 'WRONG' ? 'Sai' : detailP3?.result === 'NO_READ' ? 'Chua doc' : 'Chua nhap dap an';
+      const p3Meta = r.p3Meta?.[q] || {};
+      const cols = p3Meta.tokensByColumn || p3Meta.digitsByColumn || [];
+      row.push(cols[0] ?? '', cols[1] ?? '', cols[2] ?? '', cols[3] ?? '', p3Meta.signSelected ? '-' : '', p3Meta.decimalPosition ?? '', r.p3?.[q] || '', p3Meta.candidateAnswer || '', detailP3?.expectedRaw || '', statusLabel);
+    }
+    row.push((r.warnings || []).join(' | '));
+    detail.push(row);
+  });
+  return { summary, detail };
+}
+
+function exportExcel() {
+  if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
+  const exportRecords = getScopedRecords();
+  if (!exportRecords.length) { toast('Phạm vi đang chọn chưa có phiếu để xuất.'); return; }
+  const wb = XLSX.utils.book_new();
+  const rows = workbookRows(exportRecords);
+  const ws1 = XLSX.utils.aoa_to_sheet(rows.summary);
+  ws1['!cols'] = [6, 28, 22, 18, 12, 12, 16, 10, 14, 13, 13, 24, 14, 13, 12, 13, 16, 58].map(wch => ({ wch }));
+  XLSX.utils.book_append_sheet(wb, ws1, 'Bang diem');
+  const ws2 = XLSX.utils.aoa_to_sheet(rows.detail);
+  ws2['!cols'] = rows.detail[0].map(() => ({ wch: 12 }));
+  XLSX.utils.book_append_sheet(wb, ws2, 'Chi tiet dap an');
+  XLSX.writeFile(wb, `Bang_diem_${currentScopeLabel()}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+async function exportImages(mode = 'both') {
+  if (!window.JSZip) { toast('Không tải được thư viện ZIP.'); return; }
+  const exportRecords = getScopedRecords();
+  if (!exportRecords.length) { toast('Phạm vi đang chọn chưa có ảnh để xuất.'); return; }
+  try {
+    const zip = new JSZip();
+    const folderOriginal = zip.folder('anh_goc');
+    const folderOverlay = zip.folder('anh_da_cham');
+    let count = 0;
+    for (const record of exportRecords) {
+      const item = await getImage(record.id);
+      if (!item) continue;
+      const formType = record.formType || getRecordSession(record)?.formType || 'BGD-TVL';
+      const formOriginal = folderOriginal.folder(formType);
+      const formOverlay = folderOverlay.folder(formType);
+      const base = `${String(count + 1).padStart(4, '0')}_${formType}_SES-${normalizeText(sessionName(record.sessionId))}_M-${normalizeText(record.subject || '')}_P-${normalizeText(record.room || 'chua-gan')}_L-${normalizeText(record.className || 'chua-gan')}_SBD-${record.sbd || 'khong-ro'}_MD-${record.examCode || '????'}`;
+      if ((mode === 'both' || mode === 'original') && item.original) formOriginal.file(`${base}.${extensionFor(item.original.type)}`, item.original);
+      if (mode === 'both' || mode === 'overlay') {
+        const sourceOverlay = item.overlay || item.warped || item.original;
+        if (sourceOverlay) {
+          const withScore = await addScoreSummaryOverlay(sourceOverlay, record);
+          formOverlay.file(`${base}.${extensionFor(withScore.type || 'image/png')}`, withScore);
+          if (withScore !== item.overlay && item.overlay) await putImage(record.id, item.original, withScore, item.warped, item.filename, formType);
+        }
+      }
+      count++;
+    }
+    zip.file('README.txt', `Bo anh phieu TLTN\nLoai phieu: ${[...new Set(exportRecords.map(r => r.formType || 'BGD-TVL'))].join(', ')}\nPhien: ${[...new Set(exportRecords.map(r => sessionName(r.sessionId)))].join(', ')}\nMon: ${[...new Set(exportRecords.map(r => r.subject || ''))].join(', ')}\nSo phieu trong pham vi xuat: ${exportRecords.length}\nPhan loai xuat: ${currentScopeLabel()}\nThu muc anh_goc: anh chup goc.\nThu muc anh_da_cham: anh da can chinh va ve vong mau de doi soat.\n`);
+    const blob = await zip.generateAsync({ type: 'blob' });
+    downloadBlob(blob, `Bo_anh_TLTN_${mode}_${currentScopeLabel()}_${Date.now()}.zip`);
+    toast(`Đã đóng gói ${count} bộ ảnh theo phạm vi đang chọn.`);
+  } catch (err) {
+    console.error(err); toast('Không xuất được bộ ảnh: ' + err.message);
+  }
+}
+
+function extensionFor(mime) {
+  if (mime === 'image/png') return 'png';
+  if (mime === 'image/webp') return 'webp';
+  return 'jpg';
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+async function clearResults() {
+  const activeRecords = records.filter(r => r.sessionId === activeSessionId);
+  if (!activeRecords.length) return;
+  if (!confirm(`Xóa ${activeRecords.length} kết quả và ảnh của phiên “${getActiveSession()?.name || ''}”? Các phiên khác được giữ nguyên.`)) return;
+  const ids = activeRecords.map(r => r.id);
+  records = records.filter(r => r.sessionId !== activeSessionId);
+  saveState();
+  try { for (const id of ids) await deleteImage(id); } catch (_) {}
+  updateResultsUI();
+  lastScanRecordId = null;
+  const oldPreview = $('lastScanCard').querySelector('img');
+  if (oldPreview?.dataset.objectUrl) URL.revokeObjectURL(oldPreview.dataset.objectUrl);
+  $('lastScanCard').className = 'last-scan empty-state';
+  $('lastScanCard').innerHTML = '<div class="empty-icon">▧</div><b>Chưa có phiếu</b>';
+  renderSessionSelect();
+  toast('Đã xóa kết quả của phiên hiện tại.');
+}
+
+async function restoreLastScan() {
+  const activeRecords = records.filter(r => r.sessionId === activeSessionId);
+  if (!activeRecords.length) { updateResultsUI(); return; }
+  const last = activeRecords[activeRecords.length - 1];
+  try {
+    const item = await getImage(last.id);
+    const blob = item?.overlay || item?.warped || item?.original || null;
+    await renderLastScan(last, blob);
+  } catch (_) {}
+}
+
+function wireEvents() {
+  document.querySelectorAll('.step[data-step]').forEach(el => el.addEventListener('click', () => goToStep(el.dataset.step)));
+  document.querySelectorAll('[data-goto]').forEach(el => el.addEventListener('click', () => goToStep(el.dataset.goto)));
+  $('sessionSelect').addEventListener('change', () => switchSession($('sessionSelect').value));
+  $('activeSessionFormSelect').addEventListener('change', () => setActiveSessionFormType($('activeSessionFormSelect').value));
+  $('newSessionSubjectSelect').addEventListener('change', renderNewSessionFields);
+  $('createSessionBtn').addEventListener('click', createNewSession);
+  $('keyCodeSelect').addEventListener('change', () => changeKeyCode($('keyCodeSelect').value));
+  $('addCodeBtn').addEventListener('click', addExamCode);
+  $('removeCodeBtn').addEventListener('click', removeExamCode);
+  document.querySelectorAll('.key-tab').forEach(el => el.addEventListener('click', () => { keyTab = el.dataset.keytab; renderKeyEditor(); }));
+  $('downloadKeyTemplate').addEventListener('click', downloadKeyTemplate);
+  $('keyFileInput').addEventListener('change', e => e.target.files[0] && importAnswerExcel(e.target.files[0]));
+  $('rosterFileInput').addEventListener('change', e => { if (e.target.files[0]) importRosterExcel(e.target.files[0]); e.target.value = ''; });
+  $('clearRosterBtn').addEventListener('click', clearRoster);
+  $('saveKeyBtn').addEventListener('click', () => { saveState(); recalculateAll(); toast(`Đã lưu đáp án mã đề ${activeCode}.`); });
+  $('startCameraBtn').addEventListener('click', startCamera);
+  $('stopCameraBtn').addEventListener('click', stopCamera);
+  $('captureBtn').addEventListener('click', () => captureAndScan(false));
+  $('autoMode').addEventListener('change', () => {
+    stableSince = 0;
+    if ($('autoMode').checked) {
+      toast('Đã bật tự động chấm. Khi khớp ít nhất 3/4 góc và ảnh rõ, app sẽ tự chụp.');
+    } else {
+      toast('Đã tắt tự động chấm. Hãy nhấn “Chụp và chấm” khi phiếu đã vào khung.');
+    }
+  });
+  $('scanGroupMode').addEventListener('change', () => setScanGroupMode($('scanGroupMode').value, false));
+  $('scanGroupValue').addEventListener('input', updateScanGroupValue);
+  $('imageFiles').addEventListener('change', e => { if (e.target.files.length) processImageFiles(e.target.files); e.target.value = ''; });
+  $('batchFiles').addEventListener('change', e => { if (e.target.files.length) processImageFiles(e.target.files); e.target.value = ''; });
+  $('rescoreFiles').addEventListener('change', e => { if (e.target.files.length) processImageFiles(e.target.files, true); e.target.value = ''; });
+  $('rescanSavedBtn').addEventListener('click', rescanSavedImages);
+  $('exportExcelBtn').addEventListener('click', exportExcel);
+  $('exportImagesBtn').addEventListener('click', () => exportImages('both'));
+  $('exportOriginalsBtn').addEventListener('click', () => exportImages('original'));
+  $('exportOverlaysBtn').addEventListener('click', () => exportImages('overlay'));
+  $('clearResultsBtn').addEventListener('click', clearResults);
+  $('resultSearch').addEventListener('input', updateResultsUI);
+  $('resultScopeMode').addEventListener('change', () => { $('resultScopeValue').value = '__all__'; updateResultsUI(); });
+  $('resultScopeValue').addEventListener('change', updateResultsUI);
+  $('closeEditBtn').addEventListener('click', closeEdit);
+  $('closeResultImageBtn').addEventListener('click', closeResultImage);
+  $('resultImageModal').addEventListener('click', e => { if (e.target === $('resultImageModal')) closeResultImage(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeResultImage(); closeEdit(); } });
+  $('cancelEditBtn').addEventListener('click', closeEdit);
+  $('saveEditBtn').addEventListener('click', saveEditedRecord);
+  $('editModal').addEventListener('click', e => { if (e.target === $('editModal')) closeEdit(); });
+  $('helpBtn').addEventListener('click', () => $('helpModal').classList.add('show'));
+  $('closeHelpBtn').addEventListener('click', () => $('helpModal').classList.remove('show'));
+  $('helpModal').addEventListener('click', e => { if (e.target === $('helpModal')) $('helpModal').classList.remove('show'); });
+}
+
+async function initialize() {
+  loadState();
+  scanGroupMode = scanContext.mode === 'class' ? 'class' : 'room';
+  $('scanGroupMode').value = scanGroupMode;
+  $('scanGroupValue').value = scanGroupMode === 'room' ? (scanContext.room || '') : (scanContext.className || '');
+  $('scanRoom').value = scanContext.room || '';
+  $('scanClass').value = scanContext.className || '';
+  setScanGroupMode(scanGroupMode, true);
+  fillSubjectSelect();
+  renderSessionSelect();
+  updateKeyCodeSelect();
+  renderKeyEditor();
+  renderRosterSummary();
+  wireEvents();
+  recalculateAll();
+  await restoreLastScan();
+  $('cameraVideo').addEventListener('loadedmetadata', layoutCameraGuide);
+  $('cameraVideo').addEventListener('resize', layoutCameraGuide);
+  window.addEventListener('resize', layoutCameraGuide);
+  if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+    $('cameraSubline').textContent = 'Cần HTTPS để sử dụng camera trên điện thoại';
+  }
+}
+
+let deferredInstallPrompt = null;
+function setupPWAInstall() {
+  const installButton = $('installAppBtn');
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register('./sw.js').catch(err => console.warn('Không đăng ký được service worker:', err));
+  }
+  if (!installButton) return;
+  const isHandheld = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  const alreadyStandalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  // Keep an install/help action visible on phones. If the browser does not
+  // expose beforeinstallprompt (e.g. iOS Safari), clicking explains the manual path.
+  if (isHandheld && !alreadyStandalone) installButton.hidden = false;
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    installButton.hidden = false;
+  });
+  installButton.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) {
+      toast('Mở menu trình duyệt rồi chọn “Cài đặt ứng dụng” hoặc “Thêm vào màn hình chính”.');
+      return;
+    }
+    deferredInstallPrompt.prompt();
+    try {
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice?.outcome === 'accepted') toast('Đã bắt đầu cài TVL-OMR lên màn hình chính.');
+    } catch (err) {
+      console.warn('Install prompt:', err);
+    }
+    deferredInstallPrompt = null;
+    installButton.hidden = true;
+  });
+  window.addEventListener('appinstalled', () => {
+    installButton.hidden = true;
+    deferredInstallPrompt = null;
+    toast('TVL-OMR đã được cài đặt.');
+  });
+  if (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true) {
+    installButton.hidden = true;
+  }
+}
+
+initialize();
+setupPWAInstall();
