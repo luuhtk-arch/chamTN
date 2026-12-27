@@ -1,4 +1,4 @@
-# TVL-OMR V1.20
+# TVL-OMR V1.21
 
 ## Nội dung nâng cấp
 
@@ -11,7 +11,13 @@
 
 ### 2. Nền tảng kế thừa
 
-V1.20 kế thừa đầy đủ các tính năng của V1.19, bao gồm hỗ trợ hai mẫu phiếu BGD-TVL/BGD-HTK, danh sách SBD, xuất điểm theo danh sách, ngân hàng đáp án thu gọn và cài đặt PWA.
+V1.21 kế thừa đầy đủ các tính năng của V1.20, bao gồm hỗ trợ hai mẫu phiếu BGD-TVL/BGD-HTK, danh sách SBD, xuất điểm theo danh sách, ngân hàng đáp án thu gọn và cài đặt PWA.
+
+### V1.21 – Thu gọn toàn bộ chi tiết phiên đang mở
+
+- Nút **Xem chi tiết** điều khiển đồng thời phần tóm tắt phiên và khối cấu hình phiên trong mục Thiết lập.
+- Mặc định ẩn hoàn toàn **Loại phiếu đang dùng cho phiên này**, **SỐ CÂU SỬ DỤNG · KHÓA THEO MÔN** và phần tóm tắt số câu liên quan.
+- Nhấn **Xem chi tiết** để hiện; nhấn **Ẩn chi tiết** để thu gọn. Việc thu gọn chỉ thay đổi giao diện, không thay đổi cấu hình hoặc dữ liệu phiên.
 
 ## Lịch sử tính năng V1.19
 
@@ -49,7 +55,7 @@ Trên một số phiên bản MIUI/HyperOS, tên mục có thể là **Add to Ho
 
 ### 4. Chạy trên Windows để thử nghiệm
 
-- Giải nén toàn bộ thư mục `TVL-OMR_V1.20`.
+- Giải nén toàn bộ thư mục `TVL-OMR_V1.21`.
 - Chạy `CHAY_APP_WINDOWS.bat`.
 - Mở `http://localhost:8000`.
 - Camera trên máy tính có thể dùng qua localhost. Muốn điện thoại truy cập và cài PWA, cần triển khai thư mục trên HTTPS.
@@ -58,7 +64,7 @@ Trên một số phiên bản MIUI/HyperOS, tên mục có thể là **Add to Ho
 
 - Giữ nguyên `localStorage` key `omr_teacher_app_v1` và IndexedDB `omr_teacher_images_v1`; dữ liệu phiên, đáp án, kết quả và ảnh cũ không bị đổi cấu trúc.
 - Các đáp án vẫn được dựng trong DOM để mã xử lý hiện tại hoạt động, nhưng được ẩn bởi `<details>` khi mới vào trang.
-- Service Worker cache được thay phiên bản `tvl-omr-shell-v1.20`; cập nhật mới tự dọn cache shell của phiên bản TVL-OMR cũ.
+- Service Worker cache được thay phiên bản `tvl-omr-shell-v1.21`; cập nhật mới tự dọn cache shell của phiên bản TVL-OMR cũ.
 - Các thư viện XLSX/JSZip từ CDN được cache runtime sau lần tải online đầu tiên; tính năng cần thư viện vẫn cần có kết nối lần đầu để tải thư viện.
 
 ### 6. Kiểm tra kỹ thuật

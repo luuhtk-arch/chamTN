@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/tvl-omr-icon.svg">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>TVL-OMR · V1.20</title>
+  <title>TVL-OMR · V1.21</title>
   <link rel="stylesheet" href="styles.css?v=1.20">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
@@ -22,7 +22,7 @@
   <header class="topbar">
     <a class="brand" href="#" aria-label="TVL-OMR">
       <span class="brand-mark"><img src="assets/tvl-omr-icon.svg" alt="" width="38" height="38"></span>
-      <span><b>TVL-OMR <i class="version-badge">V1.20</i></b><small>TRỢ LÝ CHẤM TRẮC NGHIỆM</small></span>
+      <span><b>TVL-OMR <i class="version-badge">V1.21</i></b><small>TRỢ LÝ CHẤM TRẮC NGHIỆM</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -58,7 +58,7 @@
         <div class="session-manager-head">
           <div class="session-current-wrap">
             <label class="session-current-field">Phiên đang mở<select id="sessionSelect" class="control" aria-label="Chọn phiên làm việc"></select></label>
-            <button id="toggleSessionDetailsBtn" class="button button-quiet session-details-toggle" type="button" aria-expanded="false" aria-controls="activeSessionDetails">Xem chi tiết</button>
+            <button id="toggleSessionDetailsBtn" class="button button-quiet session-details-toggle" type="button" aria-expanded="false" aria-controls="activeSessionDetails activeSessionConfigDetails">Xem chi tiết</button>
           </div>
           <div class="session-new-title">Tạo phiên làm việc mới</div>
           <label>Tên phiên<input id="newSessionName" class="control" maxlength="70" placeholder="VD: Kiểm tra học kỳ I - 12A"></label>
@@ -85,6 +85,7 @@
       <div class="setup-grid">
         <aside class="panel subject-panel">
           <div class="panel-kicker">CẤU HÌNH BÀI THI</div>
+          <div id="activeSessionConfigDetails" class="active-session-config-details" hidden>
           <div class="subject-primary">
             <label class="active-form-field" for="activeSessionFormSelect">Loại phiếu đang dùng cho phiên này
               <select id="activeSessionFormSelect" class="control" aria-label="Loại phiếu của phiên đang mở">
@@ -103,6 +104,7 @@
               <div class="scoring-note" id="scoringNote"></div>
             </div>
               </div>
+          </div>
           <details class="roster-details">
             <summary>Danh sách SBD <small>(không bắt buộc)</small></summary>
             <div class="roster-content">

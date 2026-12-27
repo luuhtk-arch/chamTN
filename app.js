@@ -2148,9 +2148,13 @@ function wireEvents() {
   $('sessionSelect').addEventListener('change', () => switchSession($('sessionSelect').value));
   $('toggleSessionDetailsBtn').addEventListener('click', () => {
     const details = $('activeSessionDetails');
+    const configDetails = $('activeSessionConfigDetails');
     const button = $('toggleSessionDetailsBtn');
     const isOpening = !!details.hidden;
+    // The single control reveals/hides both the active-session summary and
+    // the detailed form/question-count settings in the subject panel.
     details.hidden = !isOpening;
+    configDetails.hidden = !isOpening;
     button.setAttribute('aria-expanded', String(isOpening));
     button.textContent = isOpening ? 'Ẩn chi tiết' : 'Xem chi tiết';
   });
