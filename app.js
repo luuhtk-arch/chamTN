@@ -31,6 +31,7 @@ const emptyKey = () => ({ p1: Array(40).fill(''), p2: Array.from({ length: 8 }, 
 let config = defaultConfig();
 let answerKeys = { '0001': emptyKey() };
 let rosterSbd = [];
+let rosterEntries = []; // {stt, sbd, name, className, score, note}
 let scanContext = { room: '', className: '', mode: 'room' };
 let activeFormType = 'BGD-TVL';
 let scanGroupMode = 'room';
@@ -111,6 +112,7 @@ function normalizeSessionObject(session) {
     subject, formType, config: cfg,
     answerKeys: session.answerKeys && Object.keys(session.answerKeys).length ? session.answerKeys : { '0001': emptyKey() },
     rosterSbd: Array.isArray(session.rosterSbd) ? session.rosterSbd : [],
+    rosterEntries: normalizeRosterEntries(session.rosterEntries || session.rosterSbd || []),
     activeCode: session.activeCode || '0001', createdAt: session.createdAt || new Date().toISOString()
   };
 }
@@ -123,6 +125,7 @@ function persistActiveSession() {
   session.config = clone(config);
   session.answerKeys = clone(answerKeys);
   session.rosterSbd = [...rosterSbd];
+  session.rosterEntries = clone(rosterEntries);
   session.activeCode = activeCode;
 }
 
@@ -131,7 +134,8 @@ function applySession(session) {
   activeFormType = Object.prototype.hasOwnProperty.call(FORM_TYPES, session.formType) ? session.formType : 'BGD-TVL';
   config = clone(session.config || defaultConfig());
   answerKeys = clone(session.answerKeys || { '0001': emptyKey() });
-  rosterSbd = Array.isArray(session.rosterSbd) ? [...session.rosterSbd] : [];
+  rosterEntries = normalizeRosterEntries(session.rosterEntries || session.rosterSbd || []);
+  rosterSbd = rosterEntries.map(x => x.sbd).filter(Boolean);
   activeCode = answerKeys[session.activeCode] ? session.activeCode : Object.keys(answerKeys)[0] || '0001';
   if (!Object.keys(answerKeys).length) answerKeys = { '0001': emptyKey() };
 }
@@ -163,14 +167,15 @@ function loadState() {
         config.custom = subject === 'Môn khác' || !!config.custom;
       }
       if (saved.answerKeys && typeof saved.answerKeys === 'object') answerKeys = saved.answerKeys;
-      rosterSbd = Array.isArray(saved.rosterSbd) ? saved.rosterSbd.filter(x => /^[0-9]{8}$/.test(String(x))) : [];
+      rosterEntries = normalizeRosterEntries(saved.rosterEntries || saved.rosterSbd || []);
+      rosterSbd = rosterEntries.map(x => x.sbd).filter(Boolean);
       if (saved.scanContext && typeof saved.scanContext === 'object') scanContext = {
         room: String(saved.scanContext.room || ''), className: String(saved.scanContext.className || ''), mode: saved.scanContext.mode === 'class' ? 'class' : (saved.scanContext.mode === 'room' ? 'room' : (saved.scanContext.className ? 'class' : 'room'))
       };
       if (!Object.keys(answerKeys).length) answerKeys = { '0001': emptyKey() };
       activeCode = answerKeys[saved.activeCode] ? saved.activeCode : Object.keys(answerKeys)[0];
       activeSessionId = makeSessionId();
-      sessions = [normalizeSessionObject({ id: activeSessionId, name: 'Phiên làm việc cũ', subject: config.subject, config, answerKeys, rosterSbd, activeCode })];
+      sessions = [normalizeSessionObject({ id: activeSessionId, name: 'Phiên làm việc cũ', subject: config.subject, config, answerKeys, rosterSbd, rosterEntries, activeCode })];
       records = records.map(r => ({ ...r, sessionId: activeSessionId, subject: r.subject || config.subject, formType: r.formType || 'BGD-TVL' }));
     }
     if (saved.scanContext && typeof saved.scanContext === 'object') scanContext = {
@@ -190,7 +195,7 @@ function saveState() {
   try {
     persistActiveSession();
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      config, answerKeys, rosterSbd, scanContext, activeCode, records,
+      config, answerKeys, rosterSbd, rosterEntries, scanContext, activeCode, records,
       sessions, activeSessionId
     }));
   } catch (err) {
@@ -202,7 +207,7 @@ function saveState() {
 function renderSessionSelect() {
   const select = $('sessionSelect');
   if (!select) return;
-  select.innerHTML = sessions.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} · ${escapeHtml(s.subject)} · ${escapeHtml(FORM_TYPES[s.formType || 'BGD-TVL'])}</option>`).join('');
+  select.innerHTML = sessions.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
   select.value = activeSessionId;
   const activeSession = getActiveSession();
   // Keep the session's stored template as the single source of truth.
@@ -876,42 +881,123 @@ function normalizeSbd(value) {
   return digits.length > 0 && digits.length <= 8 ? digits.padStart(8, '0') : '';
 }
 
+function normalizeRosterEntries(source) {
+  if (!Array.isArray(source)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const [index, raw] of source.entries()) {
+    const item = typeof raw === 'string' ? { sbd: raw } : (raw || {});
+    const sbd = normalizeSbd(item.sbd ?? item.SBD ?? item['Số báo danh']);
+    if (!sbd || seen.has(sbd)) continue;
+    seen.add(sbd);
+    out.push({
+      stt: Number(item.stt ?? item.STT) || out.length + 1,
+      sbd,
+      name: String(item.name ?? item.hoTen ?? item['Họ tên'] ?? '').trim(),
+      className: String(item.className ?? item.lop ?? item['Lớp'] ?? '').trim(),
+      score: item.score ?? item.diem ?? item['Điểm'] ?? '',
+      note: String(item.note ?? item.ghiChu ?? item['Ghi chú'] ?? '').trim()
+    });
+  }
+  return out.map((item, index) => ({ ...item, stt: index + 1 }));
+}
+
+function getSessionRosterEntries(session) {
+  if (!session) return [];
+  return normalizeRosterEntries(session.rosterEntries || session.rosterSbd || []);
+}
+
+function getRecordRosterSbdSet(record) {
+  const session = getRecordSession(record);
+  const entries = getSessionRosterEntries(session);
+  return new Set(entries.map(x => x.sbd));
+}
+
 function renderRosterSummary() {
   const el = $('rosterSummary');
   if (!el) return;
-  el.textContent = rosterSbd.length
-    ? `Đã nạp ${rosterSbd.length} SBD để hỗ trợ đối chiếu thủ công`
-    : 'Chưa nạp danh sách SBD';
+  el.textContent = rosterEntries.length
+    ? `Đã nạp ${rosterEntries.length} thí sinh (SBD, họ tên, lớp...)`
+    : 'Chưa nạp danh sách SBD · Không bắt buộc';
+}
+
+function downloadRosterTemplate() {
+  if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([
+    ['Số thứ tự', 'SBD', 'Họ tên', 'Lớp', 'Điểm', 'Ghi chú'],
+    [1, '', '', '', '', '']
+  ]);
+  ws['!cols'] = [{ wch: 12 }, { wch: 14 }, { wch: 28 }, { wch: 14 }, { wch: 12 }, { wch: 34 }];
+  ws['!freeze'] = { xSplit: 0, ySplit: 1 };
+  XLSX.utils.book_append_sheet(wb, ws, 'DanhSachSBD');
+  const guide = XLSX.utils.aoa_to_sheet([
+    ['HƯỚNG DẪN DANH SÁCH SBD'],
+    ['Số thứ tự: có thể để trống, ứng dụng tự đánh số khi xuất.'],
+    ['SBD: bắt buộc; tối đa 8 chữ số. SBD ngắn sẽ tự thêm số 0 ở đầu.'],
+    ['Họ tên, Lớp, Điểm, Ghi chú: không bắt buộc. Điểm sẽ được điền theo kết quả chấm khi xuất file điểm.'],
+    ['Có thể chỉ nhập SBD nếu không cần các thông tin khác.']
+  ]);
+  guide['!cols'] = [{ wch: 105 }];
+  XLSX.utils.book_append_sheet(wb, guide, 'HuongDan');
+  XLSX.writeFile(wb, 'Mau_Danh_sach_SBD.xlsx');
 }
 
 async function importRosterExcel(file) {
   if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
   try {
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
-    const roster = new Set();
+    let imported = [];
     for (const sheetName of wb.SheetNames) {
       const ws = wb.Sheets[sheetName];
       const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
       if (!rows.length) continue;
-      const header = (rows[0] || []).map(normalizeText);
-      const aliases = ['sbd', 'sobd', 'sobaodanh', 'studentid', 'mahocsinh'];
-      let col = header.findIndex(h => aliases.includes(h));
-      let start = 0;
-      if (col >= 0) start = 1;
-      else {
-        col = 0;
-        // If the first row contains a textual header, skip it.
-        if (String(rows[0]?.[0] ?? '').trim() && !/^\d+$/.test(String(rows[0][0]).trim())) start = 1;
+      let headerIndex = -1;
+      let dataStart = 1;
+      let cols = {};
+      for (let r = 0; r < Math.min(rows.length, 8); r++) {
+        const header = (rows[r] || []).map(normalizeText);
+        const sbdCol = header.findIndex(h => ['sbd', 'sobd', 'sobaodanh', 'studentid', 'mahocsinh'].includes(h));
+        if (sbdCol >= 0) {
+          headerIndex = r;
+          dataStart = r + 1;
+          cols = {
+            stt: header.findIndex(h => ['stt', 'so thu tu', 'sothutu'].includes(h)),
+            sbd: sbdCol,
+            name: header.findIndex(h => ['hoten', 'hovaten', 'tenhoc sinh', 'tenhocsinh', 'name', 'fullname'].includes(h)),
+            className: header.findIndex(h => ['lop', 'class', 'className'.toLowerCase()].includes(h)),
+            score: header.findIndex(h => ['diem', 'score', 'tongdiem'].includes(h)),
+            note: header.findIndex(h => ['ghichu', 'note', 'remark'].includes(h))
+          };
+          break;
+        }
       }
-      for (const row of rows.slice(start)) {
-        const sbd = normalizeSbd(row?.[col]);
-        if (sbd) roster.add(sbd);
+      if (headerIndex < 0) {
+        // Backward compatibility: legacy files may contain only SBD in column A.
+        headerIndex = 0;
+        cols = { stt: -1, sbd: 0, name: -1, className: -1, score: -1, note: -1 };
+        const firstCell = String(rows[0]?.[0] ?? '').trim();
+        dataStart = /^\d{1,8}$/.test(firstCell) ? 0 : 1;
+      }
+      for (const row of rows.slice(dataStart)) {
+        const rawSbd = String(row?.[cols.sbd] ?? '').trim();
+        const sbd = /^\d{1,8}$/.test(rawSbd) ? normalizeSbd(rawSbd) : '';
+        if (!sbd) continue;
+        imported.push({
+          stt: cols.stt >= 0 ? row?.[cols.stt] : imported.length + 1,
+          sbd,
+          name: cols.name >= 0 ? row?.[cols.name] : '',
+          className: cols.className >= 0 ? row?.[cols.className] : '',
+          score: cols.score >= 0 ? row?.[cols.score] : '',
+          note: cols.note >= 0 ? row?.[cols.note] : ''
+        });
       }
     }
-    if (!roster.size) { toast('Không tìm thấy SBD hợp lệ. Hãy dùng cột có tiêu đề SBD; chấp nhận tối đa 8 chữ số.'); return; }
-    rosterSbd = [...roster].sort();
+    rosterEntries = normalizeRosterEntries(imported);
+    if (!rosterEntries.length) { toast('Không tìm thấy SBD hợp lệ. Hãy dùng cột SBD; tối đa 8 chữ số.'); return; }
+    rosterSbd = rosterEntries.map(x => x.sbd);
     saveState(); renderRosterSummary(); recalculateAll();
-    toast(`Đã nạp ${rosterSbd.length} SBD để đối chiếu.`);
+    toast(`Đã nạp ${rosterEntries.length} thí sinh trong Danh sách SBD.`);
   } catch (err) {
     console.error(err); toast('Không đọc được danh sách SBD: ' + err.message);
   }
@@ -919,8 +1005,9 @@ async function importRosterExcel(file) {
 
 function clearRoster() {
   rosterSbd = [];
+  rosterEntries = [];
   saveState(); renderRosterSummary(); recalculateAll();
-  toast('Đã xóa danh sách đối chiếu SBD.');
+  toast('Đã xóa Danh sách SBD.');
 }
 
 function normalizeTF(value) {
@@ -1868,12 +1955,14 @@ async function saveEditedRecord() {
 }
 
 function workbookRows(sourceRecords = getScopedRecords()) {
-  const summary = [['STT', 'Phien lam viec', 'Mon thi', 'Loai phieu', 'Phong', 'Lop', 'So bao danh', 'Ma de', 'Phan I dung', 'Diem Phan I', 'Diem Phan II', 'Huong_Phan_II', 'Phan III dung', 'Diem Phan III', 'Tong diem', 'Diem toi da', 'Trang thai', 'Ghi chu']];
+  const summary = [['STT', 'Phien lam viec', 'Mon thi', 'Loai phieu', 'Phong', 'Lop', 'So bao danh', 'Ma de', 'Phan I dung', 'Diem Phan I', 'Diem Phan II', 'Huong_Phan_II', 'Phan III dung', 'Diem Phan III', 'Tong diem', 'Diem toi da', 'Trang thai', 'Canh bao SBD', 'Ghi chu']];
   sourceRecords.forEach((r, i) => summary.push([
     i + 1, sessionName(r.sessionId), r.subject || getRecordSession(r)?.subject || '', FORM_TYPES[r.formType || getRecordSession(r)?.formType || 'BGD-TVL'], r.room || '', r.className || '', r.sbd || '', r.examCode || '',
     `${r.p1Correct ?? 0}/${r.p1Available ?? 0}`, r.p1Score ?? '', r.p2Score ?? '', r.p2Direction || '',
     `${r.p3Correct ?? 0}/${r.p3Available ?? 0}`, r.p3Score ?? '', r.score ?? '', r.maxScore ?? '',
-    r.needsReview ? reviewStatusLabel(r) : (r.score == null ? 'Chua tinh' : 'Da cham'), (r.warnings || []).join(' | ')
+    r.needsReview ? reviewStatusLabel(r) : (r.score == null ? 'Chua tinh' : 'Da cham'),
+    (r.sbd && getRecordRosterSbdSet(r).size && !getRecordRosterSbdSet(r).has(normalizeSbd(r.sbd))) ? 'SBD không có trong danh sách' : '',
+    (r.warnings || []).join(' | ')
   ]));
   const maxP1 = Math.max(0, ...sourceRecords.map(r => getRecordConfig(r).p1));
   const maxP2 = Math.max(0, ...sourceRecords.map(r => getRecordConfig(r).p2));
@@ -1881,7 +1970,7 @@ function workbookRows(sourceRecords = getScopedRecords()) {
   const detailHeader = ['STT', 'Phien', 'Mon', 'LoaiPhieu', 'Phong', 'Lop', 'SBD', 'MaDe',
     ...Array.from({ length: maxP1 }, (_, i) => `P1_${i + 1}`),
     ...Array.from({ length: maxP2 }, (_, i) => ['a','b','c','d'].map(x => `P2_${i + 1}${x}`)).flat(),
-    ...Array.from({ length: maxP3 }, (_, i) => [`P3_${i + 1}_Cot1`, `P3_${i + 1}_Cot2`, `P3_${i + 1}_Cot3`, `P3_${i + 1}_Cot4`, `P3_${i + 1}_DauAm`, `P3_${i + 1}_ViTriPhay`, `P3_${i + 1}_DaDoc`, `P3_${i + 1}_DuDoan`, `P3_${i + 1}_DapAn`, `P3_${i + 1}_KetQua`]).flat(), 'Ghi chu'];
+    ...Array.from({ length: maxP3 }, (_, i) => [`P3_${i + 1}_Cot1`, `P3_${i + 1}_Cot2`, `P3_${i + 1}_Cot3`, `P3_${i + 1}_Cot4`, `P3_${i + 1}_DauAm`, `P3_${i + 1}_ViTriPhay`, `P3_${i + 1}_DaDoc`, `P3_${i + 1}_DuDoan`, `P3_${i + 1}_DapAn`, `P3_${i + 1}_KetQua`]).flat(), 'Canh bao SBD', 'Ghi chu'];
   const detail = [detailHeader];
   sourceRecords.forEach((r, i) => {
     const cfg = getRecordConfig(r);
@@ -1896,6 +1985,8 @@ function workbookRows(sourceRecords = getScopedRecords()) {
       const cols = p3Meta.tokensByColumn || p3Meta.digitsByColumn || [];
       row.push(cols[0] ?? '', cols[1] ?? '', cols[2] ?? '', cols[3] ?? '', p3Meta.signSelected ? '-' : '', p3Meta.decimalPosition ?? '', r.p3?.[q] || '', p3Meta.candidateAnswer || '', detailP3?.expectedRaw || '', statusLabel);
     }
+    const rosterSet = getRecordRosterSbdSet(r);
+    row.push((r.sbd && rosterSet.size && !rosterSet.has(normalizeSbd(r.sbd))) ? 'SBD không có trong danh sách' : '');
     row.push((r.warnings || []).join(' | '));
     detail.push(row);
   });
@@ -1909,12 +2000,69 @@ function exportExcel() {
   const wb = XLSX.utils.book_new();
   const rows = workbookRows(exportRecords);
   const ws1 = XLSX.utils.aoa_to_sheet(rows.summary);
-  ws1['!cols'] = [6, 28, 22, 18, 12, 12, 16, 10, 14, 13, 13, 24, 14, 13, 12, 13, 16, 58].map(wch => ({ wch }));
+  ws1['!cols'] = [6, 28, 22, 18, 12, 12, 16, 10, 14, 13, 13, 24, 14, 13, 12, 13, 16, 28, 58].map(wch => ({ wch }));
   XLSX.utils.book_append_sheet(wb, ws1, 'Bang diem');
   const ws2 = XLSX.utils.aoa_to_sheet(rows.detail);
   ws2['!cols'] = rows.detail[0].map(() => ({ wch: 12 }));
   XLSX.utils.book_append_sheet(wb, ws2, 'Chi tiet dap an');
   XLSX.writeFile(wb, `Bang_diem_${currentScopeLabel()}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+function exportExcelByRoster() {
+  if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
+  const scopedRecords = getScopedRecords();
+  const scopeMode = $('resultScopeMode')?.value || 'all';
+  const scopeValue = $('resultScopeValue')?.value || '__all__';
+  let rosterOwner = null;
+  if (scopeMode === 'session' && scopeValue !== '__all__') rosterOwner = sessions.find(session => session.id === scopeValue) || null;
+  if (!rosterOwner) {
+    const sessionIds = [...new Set(scopedRecords.map(record => record.sessionId).filter(Boolean))];
+    if (sessionIds.length === 1) rosterOwner = sessions.find(session => session.id === sessionIds[0]) || null;
+  }
+  if (!rosterOwner) rosterOwner = getActiveSession();
+  const exportRoster = getSessionRosterEntries(rosterOwner);
+  if (!exportRoster.length) {
+    toast('Phiên trong phạm vi xuất chưa có Danh sách SBD. Hãy nạp danh sách ở Bước 1 (không bắt buộc).');
+    return;
+  }
+  const rosterSessionId = rosterOwner?.id || activeSessionId;
+  const rosterScopeRecords = scopedRecords.filter(record => record.sessionId === rosterSessionId);
+  const bySbd = new Map();
+  rosterScopeRecords.forEach((record, index) => {
+    const sbd = normalizeSbd(record.sbd);
+    if (!sbd) return;
+    const prev = bySbd.get(sbd);
+    // Keep the most recent record in the current result scope.
+    if (!prev || index >= prev.index) bySbd.set(sbd, { record, index });
+  });
+  const rows = [['Số thứ tự', 'SBD', 'Họ tên', 'Lớp', 'Điểm', 'Ghi chú']];
+  exportRoster.forEach((student, index) => {
+    const match = bySbd.get(student.sbd)?.record || null;
+    const notes = [];
+    if (student.note) notes.push(student.note);
+    if (!match) notes.push('Chưa có phiếu trong phạm vi xuất');
+    else {
+      const hasScore = match.score != null && String(match.score).trim() !== '' && Number.isFinite(Number(match.score));
+      if (!hasScore) notes.push('Chưa có điểm');
+      if (match.needsReview) notes.push(reviewStatusLabel(match));
+      if (match.warnings?.length) notes.push(...match.warnings);
+    }
+    rows.push([
+      index + 1,
+      student.sbd,
+      student.name || '',
+      student.className || match?.className || '',
+      match && match.score != null && String(match.score).trim() !== '' && Number.isFinite(Number(match.score)) ? Number(match.score) : '',
+      notes.join(' | ')
+    ]);
+  });
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{ wch: 12 }, { wch: 14 }, { wch: 28 }, { wch: 14 }, { wch: 12 }, { wch: 58 }];
+  ws['!freeze'] = { xSplit: 0, ySplit: 1 };
+  XLSX.utils.book_append_sheet(wb, ws, 'Diem theo danh sach');
+  XLSX.writeFile(wb, `Bang_diem_theo_Danh_sach_SBD_${currentScopeLabel()}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  toast(`Đã xuất ${exportRoster.length} dòng theo Danh sách SBD.`);
 }
 
 async function exportImages(mode = 'both') {
@@ -1998,6 +2146,14 @@ function wireEvents() {
   document.querySelectorAll('.step[data-step]').forEach(el => el.addEventListener('click', () => goToStep(el.dataset.step)));
   document.querySelectorAll('[data-goto]').forEach(el => el.addEventListener('click', () => goToStep(el.dataset.goto)));
   $('sessionSelect').addEventListener('change', () => switchSession($('sessionSelect').value));
+  $('toggleSessionDetailsBtn').addEventListener('click', () => {
+    const details = $('activeSessionDetails');
+    const button = $('toggleSessionDetailsBtn');
+    const isOpening = !!details.hidden;
+    details.hidden = !isOpening;
+    button.setAttribute('aria-expanded', String(isOpening));
+    button.textContent = isOpening ? 'Ẩn chi tiết' : 'Xem chi tiết';
+  });
   $('activeSessionFormSelect').addEventListener('change', () => setActiveSessionFormType($('activeSessionFormSelect').value));
   $('newSessionSubjectSelect').addEventListener('change', renderNewSessionFields);
   $('createSessionBtn').addEventListener('click', createNewSession);
@@ -2009,6 +2165,7 @@ function wireEvents() {
   $('keyFileInput').addEventListener('change', e => e.target.files[0] && importAnswerExcel(e.target.files[0]));
   $('rosterFileInput').addEventListener('change', e => { if (e.target.files[0]) importRosterExcel(e.target.files[0]); e.target.value = ''; });
   $('clearRosterBtn').addEventListener('click', clearRoster);
+  $('downloadRosterTemplateBtn').addEventListener('click', downloadRosterTemplate);
   $('saveKeyBtn').addEventListener('click', () => { saveState(); recalculateAll(); toast(`Đã lưu đáp án mã đề ${activeCode}.`); });
   $('startCameraBtn').addEventListener('click', startCamera);
   $('stopCameraBtn').addEventListener('click', stopCamera);
@@ -2028,6 +2185,7 @@ function wireEvents() {
   $('rescoreFiles').addEventListener('change', e => { if (e.target.files.length) processImageFiles(e.target.files, true); e.target.value = ''; });
   $('rescanSavedBtn').addEventListener('click', rescanSavedImages);
   $('exportExcelBtn').addEventListener('click', exportExcel);
+  $('exportRosterExcelBtn').addEventListener('click', exportExcelByRoster);
   $('exportImagesBtn').addEventListener('click', () => exportImages('both'));
   $('exportOriginalsBtn').addEventListener('click', () => exportImages('original'));
   $('exportOverlaysBtn').addEventListener('click', () => exportImages('overlay'));

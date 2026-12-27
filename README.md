@@ -1,8 +1,22 @@
-# TVL-OMR V1.18
+# TVL-OMR V1.20
 
 ## Nội dung nâng cấp
 
-V1.18 tập trung vào giao diện thiết lập và khả năng cài TVL-OMR lên màn hình chính điện thoại. Giữ nguyên bộ nhận dạng hình học BGD-TVL/BGD-HTK, camera, điều kiện chụp, scanner worker và thuật toán tính điểm từ V1.17.
+### 1. Thu gọn thông tin phiên đang mở
+
+- Danh sách chọn **Phiên đang mở** chỉ hiển thị tên phiên, không còn hiển thị kèm môn thi và loại phiếu.
+- Thêm nút **Xem chi tiết** ngay bên cạnh lựa chọn phiên. Nhấn nút để mở phần tóm tắt gồm tên phiên, môn thi, loại phiếu và số phiếu đã chấm; nhấn **Ẩn chi tiết** để thu gọn lại.
+- Mặc định phần chi tiết được ẩn khi mở ứng dụng.
+- Không thay đổi cấu trúc lưu phiên, dữ liệu đáp án, danh sách SBD, kết quả, thuật toán nhận dạng hoặc tính điểm.
+
+### 2. Nền tảng kế thừa
+
+V1.20 kế thừa đầy đủ các tính năng của V1.19, bao gồm hỗ trợ hai mẫu phiếu BGD-TVL/BGD-HTK, danh sách SBD, xuất điểm theo danh sách, ngân hàng đáp án thu gọn và cài đặt PWA.
+
+## Lịch sử tính năng V1.19
+
+
+V1.19 tập trung vào giao diện thiết lập và khả năng cài TVL-OMR lên màn hình chính điện thoại. Giữ nguyên bộ nhận dạng hình học BGD-TVL/BGD-HTK, camera, điều kiện chụp, scanner worker và thuật toán tính điểm từ V1.17.
 
 ### 1. Thu gọn ngân hàng đáp án
 
@@ -35,7 +49,7 @@ Trên một số phiên bản MIUI/HyperOS, tên mục có thể là **Add to Ho
 
 ### 4. Chạy trên Windows để thử nghiệm
 
-- Giải nén toàn bộ thư mục `TVL-OMR_V1.18`.
+- Giải nén toàn bộ thư mục `TVL-OMR_V1.20`.
 - Chạy `CHAY_APP_WINDOWS.bat`.
 - Mở `http://localhost:8000`.
 - Camera trên máy tính có thể dùng qua localhost. Muốn điện thoại truy cập và cài PWA, cần triển khai thư mục trên HTTPS.
@@ -44,7 +58,7 @@ Trên một số phiên bản MIUI/HyperOS, tên mục có thể là **Add to Ho
 
 - Giữ nguyên `localStorage` key `omr_teacher_app_v1` và IndexedDB `omr_teacher_images_v1`; dữ liệu phiên, đáp án, kết quả và ảnh cũ không bị đổi cấu trúc.
 - Các đáp án vẫn được dựng trong DOM để mã xử lý hiện tại hoạt động, nhưng được ẩn bởi `<details>` khi mới vào trang.
-- Service Worker cache được thay phiên bản `tvl-omr-shell-v1.18`; cập nhật mới tự dọn cache shell của phiên bản TVL-OMR cũ.
+- Service Worker cache được thay phiên bản `tvl-omr-shell-v1.20`; cập nhật mới tự dọn cache shell của phiên bản TVL-OMR cũ.
 - Các thư viện XLSX/JSZip từ CDN được cache runtime sau lần tải online đầu tiên; tính năng cần thư viện vẫn cần có kết nối lần đầu để tải thư viện.
 
 ### 6. Kiểm tra kỹ thuật
@@ -56,3 +70,13 @@ Trên một số phiên bản MIUI/HyperOS, tên mục có thể là **Add to Ho
 - Kiểm tra đường dẫn manifest, icon và service worker qua máy chủ HTTP cục bộ.
 
 Lưu ý: cài đặt PWA thực tế phụ thuộc HTTPS và chính sách của Chrome/MIUI trên thiết bị. Chưa kiểm thử trực tiếp trên điện thoại Xiaomi của người dùng.
+
+
+## V1.19 – Danh sách SBD và xuất điểm theo danh sách
+
+- Đổi tên khu vực “Đối chiếu danh sách SBD” thành “Danh sách SBD”; vẫn là tính năng không bắt buộc.
+- Bổ sung tải mẫu Excel gồm 6 cột: Số thứ tự, SBD, Họ tên, Lớp, Điểm, Ghi chú. Chỉ SBD là bắt buộc; các cột còn lại có thể để trống.
+- Nạp Excel lưu đầy đủ họ tên, lớp, điểm tham chiếu và ghi chú theo từng phiên; vẫn đọc được danh sách cũ chỉ có SBD.
+- Bước Kết quả có nút “Xuất theo SBD”, xuất theo thứ tự của danh sách đã nạp, ghép điểm của phiếu trong phạm vi kết quả đang chọn. Học sinh chưa có phiếu/điểm vẫn được giữ dòng và ghi chú.
+- File Excel kết quả thông thường được bổ sung cột “Cảnh báo SBD”, đánh dấu “SBD không có trong danh sách” khi phiên có danh sách đối chiếu và SBD trên phiếu không thuộc danh sách.
+- Không thay đổi bộ nhận dạng BGD-TVL/BGD-HTK, điều kiện camera hoặc thuật toán tính điểm.
