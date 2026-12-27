@@ -12,17 +12,17 @@
   <link rel="icon" type="image/svg+xml" href="assets/tvl-omr-icon.svg">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm Phiếu THPT · TVL-OMR V1.23</title>
-  <link rel="stylesheet" href="styles.css?v=1.23">
+  <title>Chấm Phiếu THPT · TVL-OMR V1.24</title>
+  <link rel="stylesheet" href="styles.css?v=1.24">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.23"></script>
+  <script defer src="app.js?v=1.24"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="TVL-OMR">
       <span class="brand-mark"><img src="assets/tvl-omr-icon.svg" alt="" width="38" height="38"></span>
-      <span><b>Chấm Phiếu THPT <i class="version-badge">V1.23</i></b><small>CHUẨN CẤU TRÚC 2025 · 3 PHẦN</small></span>
+      <span><b>Chấm Phiếu THPT <i class="version-badge">V1.24</i></b><small>CHUẨN CẤU TRÚC 2025 · 3 PHẦN</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -44,17 +44,17 @@
     <nav class="step-nav" aria-label="Quy trình chấm bài gồm 3 bước">
       <button class="step active" data-step="1">
         <span class="step-number">01</span>
-        <span class="step-copy"><b>Thiết lập</b><small>Phiên · đáp án</small></span>
+        <span class="step-copy"><b>Thiết lập</b></span>
       </button>
       <span class="step-line" aria-hidden="true"></span>
       <button class="step" data-step="2">
         <span class="step-number">02</span>
-        <span class="step-copy"><b>Chấm bài</b><small>Camera</small></span>
+        <span class="step-copy"><b>Chấm bài</b></span>
       </button>
       <span class="step-line" aria-hidden="true"></span>
       <button class="step" data-step="3">
         <span class="step-number">03</span>
-        <span class="step-copy"><b>Kết quả</b><small>Bảng điểm · xuất file</small></span>
+        <span class="step-copy"><b>Kết quả</b></span>
       </button>
     </nav>
 
@@ -68,7 +68,10 @@
         <div class="session-manager-head">
           <div class="session-current-wrap">
             <label class="session-current-field">Phiên đang mở<select id="sessionSelect" class="control" aria-label="Chọn phiên làm việc"></select></label>
-            <button id="toggleSessionDetailsBtn" class="button button-quiet session-details-toggle" type="button" aria-expanded="false" aria-controls="activeSessionDetails activeSessionConfigDetails">Xem chi tiết</button>
+            <div class="session-current-actions">
+              <button id="toggleSessionDetailsBtn" class="button button-quiet session-details-toggle" type="button" aria-expanded="false" aria-controls="activeSessionDetails activeSessionConfigDetails">Xem chi tiết</button>
+              <button id="deleteSessionBtn" class="button button-danger-quiet session-delete-btn" type="button" title="Xóa phiên đang chọn" aria-label="Xóa phiên đang chọn">Xóa phiên</button>
+            </div>
           </div>
           <div class="session-new-title">Tạo phiên làm việc mới</div>
           <label>Tên phiên<input id="newSessionName" class="control" maxlength="70" placeholder="VD: Kiểm tra học kỳ I - 12A"></label>

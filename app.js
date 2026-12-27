@@ -340,6 +340,72 @@ function switchSession(sessionId) {
   toast(`Đã chuyển sang ${getActiveSession()?.name || 'phiên làm việc'}.`);
 }
 
+async function deleteSelectedSession() {
+  const session = getActiveSession();
+  if (!session) return;
+  const sessionRecords = records.filter(record => record.sessionId === session.id);
+  const recordCount = sessionRecords.length;
+  const details = recordCount
+    ? ` Cùng với phiên này, ${recordCount} phiếu đã chấm và ảnh lưu tương ứng cũng sẽ bị xóa.`
+    : '';
+  if (!confirm(`Bạn có chắc muốn xóa phiên “${session.name}”?${details} Các phiên khác sẽ được giữ nguyên. Thao tác này không thể hoàn tác.`)) return;
+
+  // Save the currently edited session before removing it, then remove only
+  // records and image blobs that belong to this session.
+  persistActiveSession();
+  const removedIds = sessionRecords.map(record => record.id);
+  sessions = sessions.filter(item => item.id !== session.id);
+  records = records.filter(record => record.sessionId !== session.id);
+
+  if (activeSessionId === session.id) {
+    if (sessions.length) {
+      activeSessionId = sessions[0].id;
+      applySession(getActiveSession());
+    } else {
+      const id = makeSessionId();
+      const freshConfig = defaultConfig();
+      const freshSession = normalizeSessionObject({
+        id,
+        name: 'Phiên làm việc 1',
+        subject: freshConfig.subject,
+        config: freshConfig,
+        formType: 'BGD-TVL',
+        answerKeys: { '0001': emptyKey() },
+        activeCode: '0001'
+      });
+      sessions = [freshSession];
+      activeSessionId = id;
+      applySession(freshSession);
+    }
+  }
+
+  // Clear any preview that might still point to an image from the deleted session.
+  const oldPreview = $('lastScanCard')?.querySelector('img');
+  if (oldPreview?.dataset.objectUrl) URL.revokeObjectURL(oldPreview.dataset.objectUrl);
+  lastScanRecordId = null;
+  if ($('lastScanCard')) {
+    $('lastScanCard').className = 'last-scan empty-state';
+    $('lastScanCard').innerHTML = '<div class="empty-icon">▧</div><b>Chưa có phiếu</b><span>Ảnh và kết quả sẽ xuất hiện tại đây.</span>';
+  }
+
+  renderSessionSelect();
+  renderConfig();
+  updateKeyCodeSelect();
+  renderKeyEditor();
+  renderRosterSummary();
+  recalculateAll();
+  saveState();
+
+  if (removedIds.length) {
+    const deletions = await Promise.allSettled(removedIds.map(id => deleteImage(id)));
+    const failed = deletions.filter(result => result.status === 'rejected').length;
+    if (failed) console.warn(`Không xóa được ${failed} ảnh trong IndexedDB của phiên đã xóa.`);
+  }
+  updateResultsUI();
+  await restoreLastScan();
+  toast(`Đã xóa phiên “${session.name}”${recordCount ? ` cùng ${recordCount} phiếu đã chấm` : ''}.`);
+}
+
 function createNewSession() {
   persistActiveSession();
   const subject = $('newSessionSubjectSelect').value;
@@ -386,7 +452,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.15');
+    worker = new Worker('./scanner.worker.js?v=1.24');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -2146,6 +2212,7 @@ function wireEvents() {
   document.querySelectorAll('.step[data-step]').forEach(el => el.addEventListener('click', () => goToStep(el.dataset.step)));
   document.querySelectorAll('[data-goto]').forEach(el => el.addEventListener('click', () => goToStep(el.dataset.goto)));
   $('sessionSelect').addEventListener('change', () => switchSession($('sessionSelect').value));
+  $('deleteSessionBtn').addEventListener('click', deleteSelectedSession);
   $('toggleSessionDetailsBtn').addEventListener('click', () => {
     const details = $('activeSessionDetails');
     const configDetails = $('activeSessionConfigDetails');

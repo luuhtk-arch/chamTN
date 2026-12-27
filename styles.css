@@ -934,7 +934,7 @@ body.camera-live .camera-result-banner{z-index:10;}
   .step-nav .step:focus-visible{outline:3px solid #b8dfca;outline-offset:2px;}
 }
 
-/* V1.23 — clean, sample-inspired mobile-first interface. */
+/* V1.24 — clean, sample-inspired mobile-first interface. */
 :root{
   --ink:#253247;
   --muted:#7b8798;
@@ -1264,4 +1264,110 @@ button,input,select{font-family:inherit;}
   body.camera-live .scan-side{margin-top:11px!important;}
   body.camera-live #step2>.bottom-actions{display:grid!important;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr)!important;gap:8px!important;position:static!important;margin-top:12px!important;}
   body.camera-live #step2>.bottom-actions .button{width:100%!important;min-height:44px!important;white-space:normal!important;line-height:1.2!important;}
+}
+
+
+/* TVL-OMR V1.24 – clearer three-step navigation and controlled camera mode. */
+.step-nav .step-copy{gap:0!important;}
+.step-nav .step small{display:none!important;}
+.step-nav .step b{font-size:16px!important;font-weight:900!important;line-height:1.2!important;letter-spacing:-.015em!important;}
+.session-current-actions{display:flex;align-items:center;gap:7px;flex:0 0 auto;}
+.session-delete-btn{min-height:42px;padding:8px 11px;border:1px solid #f1caca!important;border-radius:10px;background:#fff2f2!important;color:#b42318!important;font-size:12px;font-weight:800;white-space:nowrap;}
+.session-delete-btn:hover{background:#fee8e7!important;}
+
+@media(max-width:700px){
+  body:not(.camera-live) .step-nav{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:7px!important;padding:7px!important;}
+  body:not(.camera-live) .step-nav .step{min-height:54px!important;padding:8px 4px!important;border-radius:10px!important;}
+  body:not(.camera-live) .step-nav .step-number{display:none!important;}
+  body:not(.camera-live) .step-nav .step-copy{display:flex!important;align-items:center!important;justify-content:center!important;}
+  body:not(.camera-live) .step-nav .step b{font-size:15px!important;font-weight:900!important;}
+  body:not(.camera-live) .step-nav .step-line{display:none!important;}
+  body:not(.camera-live) .session-current-wrap{display:flex!important;align-items:flex-end!important;gap:7px!important;}
+  body:not(.camera-live) .session-current-wrap .session-current-field{flex:1 1 auto!important;min-width:0!important;}
+  body:not(.camera-live) .session-current-actions{gap:5px!important;}
+  body:not(.camera-live) .session-current-actions .button{min-height:40px!important;padding:7px 8px!important;font-size:11px!important;}
+  body:not(.camera-live) .session-delete-btn{padding-left:9px!important;padding-right:9px!important;}
+  body:not(.camera-live) .step-nav .step.active{background:#e9f1ff!important;border-color:#b9d0ff!important;box-shadow:0 2px 7px rgba(37,99,235,.10)!important;}
+  body:not(.camera-live) .step-nav .step.done{background:#edf8f2!important;border-color:#cfe9d9!important;}
+
+  /* Lock the document while scanning: only the large camera view and its
+     capture/close controls remain interactive until “Đóng camera” is pressed. */
+  html:has(body.camera-live){height:100%!important;overflow:hidden!important;overscroll-behavior:none!important;}
+  body.camera-live{
+    position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;
+    min-height:100dvh!important;margin:0!important;padding:0!important;
+    overflow:hidden!important;overscroll-behavior:none!important;
+    background:#050807!important;touch-action:none!important;
+  }
+  body.camera-live .topbar,
+  body.camera-live .shell>.intro-row,
+  body.camera-live .shell>.step-nav,
+  body.camera-live #step2>.section-heading,
+  body.camera-live .scan-side,
+  body.camera-live .batch-panel,
+  body.camera-live #step2>.bottom-actions{display:none!important;}
+  body.camera-live .shell{position:static!important;width:100vw!important;height:100dvh!important;max-width:none!important;margin:0!important;padding:0!important;overflow:hidden!important;}
+  body.camera-live #step1,body.camera-live #step3{display:none!important;}
+  body.camera-live #step2{display:block!important;position:static!important;width:100%!important;height:100%!important;margin:0!important;padding:0!important;overflow:hidden!important;}
+  body.camera-live .camera-grid{display:block!important;width:100%!important;height:100%!important;margin:0!important;padding:0!important;overflow:hidden!important;}
+  body.camera-live .camera-panel{
+    position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;max-width:none!important;
+    min-height:0!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;
+    background:#050807!important;box-shadow:none!important;overflow:hidden!important;z-index:9999!important;
+  }
+  body.camera-live .camera-head{
+    position:absolute!important;z-index:5!important;top:env(safe-area-inset-top,0px)!important;left:0!important;right:0!important;
+    min-height:52px!important;margin:0!important;padding:10px 14px!important;
+    display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;
+    color:#fff!important;background:linear-gradient(180deg,rgba(0,0,0,.78),rgba(0,0,0,.1))!important;
+  }
+  body.camera-live .camera-head b{font-size:14px!important;color:#fff!important;}
+  body.camera-live .camera-head small{font-size:10px!important;color:rgba(255,255,255,.76)!important;}
+  body.camera-live .camera-head-actions{display:flex!important;align-items:center!important;gap:8px!important;width:auto!important;}
+  body.camera-live .switch-label{display:flex!important;color:#fff!important;font-size:11px!important;white-space:nowrap!important;}
+  body.camera-live #startCameraBtn{display:none!important;}
+  body.camera-live .scan-session-context{
+    position:absolute!important;z-index:5!important;top:calc(54px + env(safe-area-inset-top,0px))!important;left:10px!important;right:10px!important;
+    display:grid!important;grid-template-columns:minmax(0,1fr) 1px minmax(0,.7fr)!important;gap:8px!important;
+    margin:0!important;padding:7px 10px!important;border:1px solid rgba(255,255,255,.18)!important;border-radius:10px!important;
+    background:rgba(0,0,0,.48)!important;backdrop-filter:blur(7px)!important;
+  }
+  body.camera-live .scan-session-label{font-size:8px!important;color:rgba(255,255,255,.68)!important;}
+  body.camera-live .scan-session-item b{font-size:11px!important;color:#fff!important;}
+  body.camera-live .scan-session-subject b{color:#d5f4a5!important;}
+  body.camera-live .scan-session-divider{height:23px!important;background:rgba(255,255,255,.25)!important;}
+  body.camera-live .scan-context-row{
+    position:absolute!important;z-index:5!important;top:calc(105px + env(safe-area-inset-top,0px))!important;left:10px!important;right:10px!important;
+    display:grid!important;grid-template-columns:1fr 1fr!important;gap:8px!important;margin:0!important;padding:0!important;
+    border:0!important;background:transparent!important;
+  }
+  body.camera-live .scan-context-row label{font-size:10px!important;color:rgba(255,255,255,.92)!important;}
+  body.camera-live .scan-context-row input{height:34px!important;margin-top:3px!important;padding:0 9px!important;font-size:12px!important;color:#fff!important;background:rgba(0,0,0,.42)!important;border:1px solid rgba(255,255,255,.36)!important;border-radius:8px!important;}
+  body.camera-live .scan-context-row small{display:none!important;}
+  body.camera-live .camera-stage{
+    position:absolute!important;z-index:1!important;left:0!important;right:0!important;
+    top:calc(153px + env(safe-area-inset-top,0px))!important;
+    bottom:calc(84px + env(safe-area-inset-bottom,0px))!important;
+    width:100vw!important;height:auto!important;min-height:0!important;max-width:none!important;max-height:none!important;
+    aspect-ratio:auto!important;margin:0!important;border:0!important;border-radius:0!important;background:#000!important;
+  }
+  body.camera-live .camera-stage video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;object-fit:contain!important;object-position:center!important;}
+  body.camera-live .camera-guide{max-width:94%!important;}
+  body.camera-live .camera-controls{
+    position:absolute!important;z-index:6!important;left:0!important;right:0!important;bottom:0!important;
+    display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:8px!important;
+    margin:0!important;padding:9px 12px calc(10px + env(safe-area-inset-bottom,0px))!important;
+    background:linear-gradient(0deg,rgba(0,0,0,.94),rgba(0,0,0,.72),rgba(0,0,0,0))!important;
+  }
+  body.camera-live .camera-controls>*{min-width:0!important;min-height:44px!important;flex:initial!important;}
+  body.camera-live .camera-controls .button-capture{grid-column:1/-1!important;grid-row:1!important;min-height:52px!important;border-radius:13px!important;background:#059669!important;font-size:15px!important;font-weight:900!important;}
+  body.camera-live .camera-controls .file-button{grid-column:1!important;grid-row:2!important;display:flex!important;}
+  body.camera-live .camera-controls #stopCameraBtn{grid-column:2!important;grid-row:2!important;display:flex!important;justify-content:center!important;align-items:center!important;min-height:44px!important;color:#fff!important;background:rgba(255,255,255,.14)!important;border:1px solid rgba(255,255,255,.3)!important;font-size:12px!important;font-weight:850!important;}
+  body.camera-live .camera-tip{display:none!important;}
+}
+
+@media(max-height:620px) and (max-width:700px){
+  body.camera-live .camera-stage{top:calc(126px + env(safe-area-inset-top,0px))!important;bottom:calc(80px + env(safe-area-inset-bottom,0px))!important;}
+  body.camera-live .scan-context-row{top:calc(95px + env(safe-area-inset-top,0px))!important;}
+  body.camera-live .scan-session-context{top:calc(49px + env(safe-area-inset-top,0px))!important;}
 }

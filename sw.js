@@ -1,7 +1,7 @@
-/* TVL-OMR V1.23 PWA service worker: app-shell cache with safe offline fallback. */
+/* TVL-OMR V1.24 PWA service worker: app-shell cache with safe offline fallback. */
 'use strict';
-const CACHE_NAME = 'tvl-omr-shell-v1.23';
-const RUNTIME_CACHE = 'tvl-omr-runtime-v1.23';
+const CACHE_NAME = 'tvl-omr-shell-v1.24';
+const RUNTIME_CACHE = 'tvl-omr-runtime-v1.24';
 const SHELL_FILES = [
   './', './index.html', './styles.css', './app.js', './scanner.worker.js',
   './manifest.webmanifest', './assets/tvl-omr-icon.svg',
