@@ -656,8 +656,11 @@ function goToStep(step) {
   document.querySelectorAll('.step-panel').forEach(el => el.classList.toggle('active', el.id === `step${n}`));
   document.querySelectorAll('.step[data-step]').forEach(el => {
     const s = Number(el.dataset.step);
-    el.classList.toggle('active', s === Number(n));
+    const isCurrent = s === Number(n);
+    el.classList.toggle('active', isCurrent);
     el.classList.toggle('done', s < Number(n));
+    if (isCurrent) el.setAttribute('aria-current', 'step');
+    else el.removeAttribute('aria-current');
   });
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (n === '3') updateResultsUI();
@@ -2210,6 +2213,22 @@ async function restoreLastScan() {
 
 function wireEvents() {
   document.querySelectorAll('.step[data-step]').forEach(el => el.addEventListener('click', () => goToStep(el.dataset.step)));
+  $('toggleScanDiagnosticsBtn').addEventListener('click', () => {
+    const details = $('scanDiagnosticsDetails');
+    const opening = !!details.hidden;
+    details.hidden = !opening;
+    const button = $('toggleScanDiagnosticsBtn');
+    button.setAttribute('aria-expanded', String(opening));
+    button.textContent = opening ? '－ Ẩn trạng thái quét & chất lượng ảnh' : '＋ Hiện trạng thái quét & chất lượng ảnh';
+  });
+  $('toggleResultSummaryBtn').addEventListener('click', () => {
+    const details = $('resultSummaryDetails');
+    const opening = !!details.hidden;
+    details.hidden = !opening;
+    const button = $('toggleResultSummaryBtn');
+    button.setAttribute('aria-expanded', String(opening));
+    button.textContent = opening ? '－ Ẩn thống kê' : '＋ Hiện thống kê';
+  });
   document.querySelectorAll('[data-goto]').forEach(el => el.addEventListener('click', () => goToStep(el.dataset.goto)));
   $('sessionSelect').addEventListener('change', () => switchSession($('sessionSelect').value));
   $('deleteSessionBtn').addEventListener('click', deleteSelectedSession);

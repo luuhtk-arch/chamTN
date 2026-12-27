@@ -1371,3 +1371,60 @@ button,input,select{font-family:inherit;}
   body.camera-live .scan-context-row{top:calc(95px + env(safe-area-inset-top,0px))!important;}
   body.camera-live .scan-session-context{top:calc(49px + env(safe-area-inset-top,0px))!important;}
 }
+
+
+/* TVL-OMR V1.25 – sticky three-step navigation and optional information panels. */
+[hidden]{display:none!important;}
+.step-nav{
+  position:sticky!important;top:70px!important;z-index:25!important;
+  display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  gap:8px!important;padding:9px!important;margin:0 0 22px!important;
+  border:1px solid #dfe7e2!important;border-radius:13px!important;
+  background:rgba(255,255,255,.97)!important;
+  box-shadow:0 5px 18px rgba(20,52,43,.09)!important;
+  backdrop-filter:blur(12px);
+}
+.step-nav .step{
+  display:flex!important;align-items:center!important;justify-content:center!important;
+  min-width:0!important;min-height:48px!important;padding:10px 8px!important;
+  border:1px solid #e4eae6!important;border-radius:10px!important;
+  background:#f7f9f8!important;text-align:center!important;
+}
+.step-nav .step>span,.step-nav .step-line{display:none!important;}
+.step-nav .step-copy{display:flex!important;align-items:center!important;justify-content:center!important;}
+.step-nav .step b{font-size:15px!important;line-height:1.2!important;font-weight:850!important;color:#53645c!important;}
+.step-nav .step.active{
+  background:#2563eb!important;border-color:#2563eb!important;
+  box-shadow:0 3px 10px rgba(37,99,235,.2)!important;
+}
+.step-nav .step.active b{color:#fff!important;}
+.step-nav .step.done{background:#f7f9f8!important;border-color:#e4eae6!important;}
+.step-nav .step.done b{color:#53645c!important;}
+body.camera-live .shell>.step-nav{display:none!important;}
+
+.scan-info-controls,.summary-toggle-row{display:flex;align-items:center;justify-content:flex-start;margin:0 0 10px;}
+.info-toggle-btn{
+  display:inline-flex;align-items:center;justify-content:flex-start;gap:7px;
+  min-height:40px;padding:9px 12px;border:1px solid #dce7e1;border-radius:9px;
+  background:#f6faf7;color:#245744;font:inherit;font-size:12px;font-weight:800;
+  text-align:left;cursor:pointer;transition:background .15s,border-color .15s;
+}
+.info-toggle-btn:hover{background:#edf7f1;border-color:#c4ddce;}
+.info-toggle-btn:focus-visible{outline:3px solid rgba(37,99,235,.2);outline-offset:2px;}
+.scan-diagnostics-details{padding:1px 0 4px;}
+.scan-side>.panel-kicker,.scan-side>.last-scan{grid-column:1/-1;}
+.result-summary-grid{margin-top:8px;}
+.summary-toggle-row{margin:0 0 8px;}
+
+@media(max-width:700px){
+  body:not(.camera-live) .step-nav{top:54px!important;z-index:25!important;gap:6px!important;padding:6px!important;margin:0 0 12px!important;border-radius:11px!important;}
+  body:not(.camera-live) .step-nav .step{min-height:48px!important;padding:8px 4px!important;border-radius:9px!important;}
+  body:not(.camera-live) .step-nav .step b{font-size:14px!important;font-weight:900!important;}
+  body:not(.camera-live) .scan-info-controls{grid-column:1/-1;margin-bottom:3px;}
+  body:not(.camera-live) .scan-info-controls .info-toggle-btn{width:100%;min-height:42px;font-size:12px;}
+  body:not(.camera-live) .scan-diagnostics-details{grid-column:1/-1;width:100%;}
+  body:not(.camera-live) .scan-side>.panel-kicker,
+  body:not(.camera-live) .scan-side>.last-scan{grid-column:1/-1;}
+  body:not(.camera-live) .summary-toggle-row .info-toggle-btn{width:100%;min-height:42px;}
+  body:not(.camera-live) .result-summary-grid{margin:7px 0 10px;}
+}
