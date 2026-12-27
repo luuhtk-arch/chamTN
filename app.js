@@ -239,6 +239,42 @@ function renderSessionSelect() {
   if (scanTemplateName) { scanTemplateName.textContent = FORM_TYPES[activeFormType] || FORM_TYPES['BGD-TVL']; scanTemplateName.title = scanTemplateName.textContent; }
 }
 
+function getGuideCornerContainment(candidate) {
+  const boxes = candidate?.cornerBoxes;
+  const stage = $('cameraStage');
+  const video = $('cameraVideo');
+  const guides = [...document.querySelectorAll('.guide-corner')];
+  const empty = { count: 0, matches: [false, false, false, false] };
+  if (!Array.isArray(boxes) || boxes.length !== 4 || !stage || !video
+      || !video.videoWidth || !video.videoHeight || guides.length !== 4) return empty;
+
+  // The guide rectangles are positioned over the live preview. Map each
+  // detected large corner-square bounding box through the same contain-fit
+  // transform used to display the native camera frame.
+  const stageRect = stage.getBoundingClientRect();
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const scale = Math.min(sw / video.videoWidth, sh / video.videoHeight);
+  const contentW = video.videoWidth * scale;
+  const contentH = video.videoHeight * scale;
+  const contentLeft = (sw - contentW) / 2;
+  const contentTop = (sh - contentH) / 2;
+  const tolerance = 1.5; // allow small sub-pixel rounding at rectangle edges
+
+  const matches = boxes.map((box, index) => {
+    if (![box?.x, box?.y, box?.w, box?.h].every(Number.isFinite)) return false;
+    const left = stageRect.left + contentLeft + box.x * contentW;
+    const top = stageRect.top + contentTop + box.y * contentH;
+    const right = left + box.w * contentW;
+    const bottom = top + box.h * contentH;
+    const guide = guides[index].getBoundingClientRect();
+    // Require the detected black square's complete bounding box to be inside
+    // its corresponding guide rectangle, not merely its center point.
+    return left >= guide.left - tolerance && top >= guide.top - tolerance
+      && right <= guide.right + tolerance && bottom <= guide.bottom + tolerance;
+  });
+  return { count: matches.filter(Boolean).length, matches };
+}
+
 function resetHTKStability() {
   cameraStabilitySamples = [];
   cameraStableReady = false;
@@ -269,8 +305,10 @@ function updateHTKStabilityGate(result) {
     && Array.isArray(candidate?.corners) && candidate.corners.length === 4
     && (Number(result.matchedCornerCount) || 0) === 4
     && (Number(result.fiducialCount) || 0) >= (Number(result.minimumFiducials) || 5);
+  const guideFit = geometryValid ? getGuideCornerContainment(candidate) : { count: 0, matches: [false, false, false, false] };
+  const guidePositionValid = guideFit.count >= 3;
 
-  if (!geometryValid) {
+  if (!geometryValid || !guidePositionValid) {
     cameraStabilitySamples.push({ valid: false, time: now, reason: result.reason || '' });
     if (cameraStabilitySamples.length > CAMERA_STABILITY_WINDOW) cameraStabilitySamples.shift();
     cameraStableReady = false;
@@ -280,7 +318,10 @@ function updateHTKStabilityGate(result) {
       resetHTKStability();
       autoLocked = false;
     }
-    return { ready: false, reason: result.reason || 'Đang tìm đủ 4 góc phiếu' };
+    const reason = !geometryValid
+      ? (result.reason || 'Đang tìm đủ 4 góc phiếu')
+      : `Mới có ${guideFit.count}/4 ô vuông góc nằm trong vùng căn chỉnh · cần ít nhất 3/4`;
+    return { ready: false, reason, guideFit };
   }
 
   const sample = {
@@ -312,9 +353,9 @@ function updateHTKStabilityGate(result) {
     && span >= CAMERA_STABILITY_MIN_AGE_MS;
 
   if (cameraStableReady) {
-    return { ready: true, reason: `Phiếu ổn định · đủ 4/4 góc · ${validSamples.length}/3 lần kiểm tra đạt · sẵn sàng chụp` };
+    return { ready: true, reason: `Phiếu ổn định · đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · ${validSamples.length}/3 lần kiểm tra đạt · sẵn sàng chụp`, guideFit };
   }
-  return { ready: false, reason: `Đã nhận đủ 4/4 góc · đang giữ ổn định (${validSamples.length}/3 lần kiểm tra)` };
+  return { ready: false, reason: `Đã nhận đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · đang giữ ổn định (${validSamples.length}/3 lần kiểm tra)`, guideFit };
 }
 
 function setActiveSessionFormType(formType) {
@@ -1523,10 +1564,11 @@ function updateQualityUI(result) {
   const el = $('qualityStatus');
   el.classList.toggle('good', !!result.ok);
   el.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(result.reason || (result.ok ? 'Phiếu sẵn sàng' : 'Đang tìm phiếu'))}</span>`;
-  const cornerMatches = Array.isArray(result.cornerMatches) ? result.cornerMatches : [false, false, false, false];
+  const guideFit = getGuideCornerContainment(result.selectedCandidate || latestCameraCandidate);
+  const cornerMatches = guideFit.matches;
   document.querySelectorAll('.guide-corner').forEach((node, index) => {
     node.classList.toggle('matched', !!cornerMatches[index]);
-    node.setAttribute('aria-label', `${['Trên trái', 'Trên phải', 'Dưới phải', 'Dưới trái'][index]} ${cornerMatches[index] ? 'đã khớp' : 'chưa khớp'}`);
+    node.setAttribute('aria-label', `${['Trên trái', 'Trên phải', 'Dưới phải', 'Dưới trái'][index]} ${cornerMatches[index] ? 'đã nằm trong vùng căn chỉnh' : 'chưa nằm trong vùng căn chỉnh'}`);
   });
   $('guideCenter')?.classList.toggle('is-ready', !!result.ok);
   const captureCooldownActive = Date.now() < Math.max(cameraPostScanReadyAt, autoCaptureBlockedUntil);
@@ -1534,8 +1576,8 @@ function updateQualityUI(result) {
   const expectedMarkers = Number(result.expectedFiducials) || (result.formType === 'BGD-HTK' ? 10 : 8);
   $('markerQuality').textContent = result.fiducialCount ? `${result.fiducialCount}/${expectedMarkers} mốc ngoài · ${result.formLabel || FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : result.markerCount ? `${result.markerCount} ứng viên · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : `Chưa thấy mốc · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}`;
   $('sharpnessQuality').textContent = result.sharpness ? `${result.sharpness} · ảnh xem trước` : 'Chưa có';
-  const matched = Number(result.matchedCornerCount ?? cornerMatches.filter(Boolean).length);
-  $('alignQuality').textContent = result.ok ? `Đủ ${matched}/4 góc · sẵn sàng` : `Khớp ${matched}/4 góc`;
+  const matched = Number(result.matchedCornerCount ?? (result.selectedCandidate ? 4 : 0));
+  $('alignQuality').textContent = `${matched}/4 góc · ${guideFit.count}/4 ô trong vùng`;
   // Camera input remains in the native orientation supplied by the device.
 }
 
@@ -1812,15 +1854,19 @@ async function captureAndScan(fromAuto = false) {
   const finalQuality = await askWorker('captureQuality', qualityBitmap, {
     formType: getActiveFormType(), selectedCenter
   });
-  if (!finalQuality.ok) {
+  const finalGuideFit = getGuideCornerContainment(finalQuality.selectedCandidate);
+  if (!finalQuality.ok || finalGuideFit.count < 3) {
+    const finalReason = !finalQuality.ok
+      ? (finalQuality.reason || 'Ảnh chụp chưa đạt chất lượng')
+      : `Chỉ có ${finalGuideFit.count}/4 ô vuông góc nằm trong vùng căn chỉnh · cần ít nhất 3/4. Hãy đặt phiếu đúng khung.`;
     autoLocked = false;
     autoCaptureBlockedUntil = Date.now() + 1200;
     resetHTKStability();
     $('captureBtn').disabled = true;
     $('qualityStatus').classList.remove('good');
-    $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${escapeHtml(finalQuality.reason || 'Ảnh chụp chưa đạt chất lượng')}</span>`;
+    $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${escapeHtml(finalReason)}</span>`;
     $('sharpnessQuality').textContent = `${finalQuality.sharpness || 0} · ảnh chụp cuối`;
-    toast(finalQuality.reason || 'Ảnh chụp chưa đạt chất lượng. Hãy giữ máy chắc và thử lại.', 4200);
+    toast(finalReason, 4200);
     return;
   }
 

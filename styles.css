@@ -1571,3 +1571,36 @@ body.camera-live .shell>.step-nav{display:none!important;}
   pointer-events:none;
 }
 .sheet-candidate-cross.selected{stroke:#39ff5e!important;stroke-width:3.2!important;}
+
+
+/* Chấm TN V.1.1.007: slimmer camera candidate outline and corner marks. */
+.sheet-candidate-polygon{
+  fill:rgba(57,255,20,.015)!important;
+  stroke:#39e85a!important;
+  stroke-width:1.5px!important;
+  stroke-linejoin:round;
+  filter:drop-shadow(0 0 .8px rgba(25,190,55,.42));
+  vector-effect:non-scaling-stroke;
+}
+.sheet-candidate-polygon.selected{
+  fill:rgba(57,255,20,.015)!important;
+  stroke:#39ff5e!important;
+  stroke-width:1.5px!important;
+  filter:drop-shadow(0 0 1px rgba(25,210,65,.55));
+}
+.sheet-candidate-cross-shadow{
+  stroke:rgba(0,0,0,.42)!important;
+  stroke-width:2.5px!important;
+  stroke-linecap:round;
+  vector-effect:non-scaling-stroke;
+  pointer-events:none;
+}
+.sheet-candidate-cross{
+  stroke:#39e85a!important;
+  stroke-width:1.5px!important;
+  stroke-linecap:round;
+  vector-effect:non-scaling-stroke;
+  filter:drop-shadow(0 0 .8px rgba(25,190,55,.5));
+  pointer-events:none;
+}
+.sheet-candidate-cross.selected{stroke:#39ff5e!important;stroke-width:1.5px!important;}

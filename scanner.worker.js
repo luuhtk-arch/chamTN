@@ -543,9 +543,18 @@ function findSheetCandidates(imageData, profile = getTemplateProfile(), supplied
         + 5 * clamp(density, 0, 1) + 10 * residualScore);
       const center = { x: corners.reduce((sum, point) => sum + point.x, 0) / 4,
         y: corners.reduce((sum, point) => sum + point.y, 0) / 4 };
+      // Preserve each detected outer square's bounding box alongside its
+      // center, so the UI can require the complete square to sit inside its
+      // corresponding on-screen alignment rectangle.
+      const cornerBoxes = quad.map(point => ({
+        x: (point.x - point.w / 2) / w,
+        y: (point.y - point.h / 2) / h,
+        w: point.w / w,
+        h: point.h / h
+      }));
       const stabilityPoints = pairs.map(pair => ({ index: pair.index, x: pair.x / w, y: pair.y / h }));
       if (score < 65) continue;
-      candidates.push({ corners, center, score, ratio: Number(ratio.toFixed(3)),
+      candidates.push({ corners, cornerBoxes, center, score, ratio: Number(ratio.toFixed(3)),
         fiducialCount: pairs.length, supportCount, maxSupportResidual, stabilityPoints, pairs });
     }
 
@@ -1111,9 +1120,10 @@ function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = 
   return {
     ok: geometryOk, geometryOk, ambiguous: choice.ambiguous, selectedLost: !!choice.selectedLost,
     candidates: contenders.map((candidate, index) => ({ index, corners: candidate.corners,
-      center: candidate.center, score: candidate.score, fiducialCount: candidate.fiducialCount })),
-    selectedCandidate: selected ? { corners: selected.corners, center: selected.center,
-      score: selected.score, fiducialCount: selected.fiducialCount } : null,
+      cornerBoxes: candidate.cornerBoxes, center: candidate.center,
+      score: candidate.score, fiducialCount: candidate.fiducialCount })),
+    selectedCandidate: selected ? { corners: selected.corners, cornerBoxes: selected.cornerBoxes,
+      center: selected.center, score: selected.score, fiducialCount: selected.fiducialCount } : null,
     formType: profile.key, formLabel: profile.label, markerCount: components.length,
     fiducialCount: selected?.fiducialCount || (candidates[0]?.fiducialCount || 0),
     expectedFiducials: profile.outerMarkers.length, minimumFiducials: minFiducials,

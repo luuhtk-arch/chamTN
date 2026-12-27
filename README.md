@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.006
+# Chấm TN V.1.1.007
 
 ## Nhận diện nhiều phiếu chồng lên nhau
 
@@ -24,13 +24,13 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 ## Nhận diện ứng dụng
 
 - Tên ứng dụng: **Chấm TN**.
-- Mã phiên bản: **V.1.1.006**.
+- Mã phiên bản: **V.1.1.007**.
 - Logo dấu tích do người dùng cung cấp tiếp tục được dùng cho biểu tượng ứng dụng, favicon và PWA.
-- Service Worker dùng cache release `v1.1.006`.
+- Service Worker dùng cache release `v1.1.007`.
 
 ## Chạy ứng dụng
 
-1. Giải nén thư mục `Cham-TN_V.1.1.006`.
+1. Giải nén thư mục `Cham-TN_V.1.1.007`.
 2. Trên Windows, chạy `CHAY_APP_WINDOWS.bat`.
 3. Mở `http://localhost:8000`.
 4. Để dùng camera và cài PWA trên điện thoại, triển khai ứng dụng trên HTTPS.
@@ -84,3 +84,12 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Đã bỏ theo dõi tọa độ phiếu vừa chấm và điều kiện chờ phiếu cũ biến mất trong 3 lần kiểm tra. Không còn cơ chế chặn lần chụp tiếp theo dựa trên nhận dạng phiếu cũ.
 - Bỏ tạo dấu vân tay ảnh và chữ ký nội dung để cảnh báo/chặn phiếu trùng; không còn đánh dấu kết quả là “Trùng phiếu”. Trạng thái rà soát vẫn kiểm tra mã đề không hợp lệ/không có khóa.
 - Không thay đổi scanner.worker.js, tọa độ đọc đáp án, cách đọc SBD/mã đề, thuật toán chấm và cấu trúc dữ liệu phiên.
+
+
+## V.1.1.007 – Điều kiện căn 3/4 dấu vuông góc
+
+- Lưu bounding box của từng dấu vuông lớn tại bốn góc của phiếu trong từng ứng viên nhận diện.
+- Yêu cầu ít nhất 3/4 dấu vuông lớn nằm trọn trong hình chữ nhật căn chỉnh tương ứng trên camera trước khi xác nhận ổn định và cho phép chụp. Điều kiện này không thay thế yêu cầu nhận diện đủ cả bốn góc và đủ các mốc phụ của bộ nhận dạng.
+- Kiểm tra lại điều kiện 3/4 trên ảnh chụp độ phân giải gốc trước khi chuyển ảnh vào quy trình chấm.
+- Giảm đường viền khung nhận diện xuống 1,5 px, nền phủ xanh xuống 1,5% và dấu X xuống 1,5 px.
+- Không thay đổi thuật toán đọc SBD, mã đề, đáp án hoặc công thức tính điểm.
