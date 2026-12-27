@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#123b34">
+  <meta name="theme-color" content="#2563eb">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,17 +12,17 @@
   <link rel="icon" type="image/svg+xml" href="assets/tvl-omr-icon.svg">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>TVL-OMR · V1.22</title>
-  <link rel="stylesheet" href="styles.css?v=1.22">
+  <title>Chấm Phiếu THPT · TVL-OMR V1.23</title>
+  <link rel="stylesheet" href="styles.css?v=1.23">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.22"></script>
+  <script defer src="app.js?v=1.23"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="TVL-OMR">
       <span class="brand-mark"><img src="assets/tvl-omr-icon.svg" alt="" width="38" height="38"></span>
-      <span><b>TVL-OMR <i class="version-badge">V1.22</i></b><small>TRỢ LÝ CHẤM TRẮC NGHIỆM</small></span>
+      <span><b>Chấm Phiếu THPT <i class="version-badge">V1.23</i></b><small>CHUẨN CẤU TRÚC 2025 · 3 PHẦN</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -44,17 +44,17 @@
     <nav class="step-nav" aria-label="Quy trình chấm bài gồm 3 bước">
       <button class="step active" data-step="1">
         <span class="step-number">01</span>
-        <span class="step-copy"><b>Thiết lập phiên chấm &amp; nạp đáp án</b><small>Phiên · môn thi · ngân hàng đáp án</small></span>
+        <span class="step-copy"><b>Thiết lập</b><small>Phiên · đáp án</small></span>
       </button>
       <span class="step-line" aria-hidden="true"></span>
       <button class="step" data-step="2">
         <span class="step-number">02</span>
-        <span class="step-copy"><b>Chấm bài bằng Camera</b><small>Quét phiếu · rà soát</small></span>
+        <span class="step-copy"><b>Chấm bài</b><small>Camera</small></span>
       </button>
       <span class="step-line" aria-hidden="true"></span>
       <button class="step" data-step="3">
         <span class="step-number">03</span>
-        <span class="step-copy"><b>Xuất kết quả</b><small>Bảng điểm · Excel · ảnh</small></span>
+        <span class="step-copy"><b>Kết quả</b><small>Bảng điểm · xuất file</small></span>
       </button>
     </nav>
 
@@ -63,7 +63,8 @@
         <div><div class="eyebrow">BƯỚC 1 / THIẾT LẬP</div><h2>Thiết lập phiên chấm &amp; nạp đáp án</h2><p>Tạo hoặc chọn phiên, cấu hình môn thi, quản lý danh sách SBD và nhập đáp án cho từng mã đề.</p></div>
         <span class="muted-tag">Lưu tự động trên trình duyệt</span>
       </div>
-      <section class="panel session-manager" aria-label="Quản lý phiên làm việc">
+      <section class="panel session-manager" aria-label="Thông tin bài kiểm tra">
+        <div class="panel-title">Thông tin bài kiểm tra</div>
         <div class="session-manager-head">
           <div class="session-current-wrap">
             <label class="session-current-field">Phiên đang mở<select id="sessionSelect" class="control" aria-label="Chọn phiên làm việc"></select></label>
@@ -126,6 +127,9 @@
               <small id="rosterSummary" class="roster-summary">Chưa nạp danh sách SBD</small>
             </div>
           </details>
+        </aside>
+
+        <div class="panel key-panel">
           <div class="subject-code-block">
             <div class="panel-kicker">MÃ ĐỀ ĐANG SOẠN</div>
             <div class="code-select-row">
@@ -134,10 +138,7 @@
             </div>
             <button id="removeCodeBtn" class="text-button danger-text" type="button">Xóa mã đề đang chọn</button>
           </div>
-        </aside>
-
-        <div class="panel key-panel">
-          <details id="answerDetails" class="answer-details">
+          <details id="answerDetails" class="answer-details" open>
             <summary class="answer-details-summary">
               <span class="answer-summary-copy">
                 <span class="panel-kicker">NGÂN HÀNG ĐÁP ÁN</span>

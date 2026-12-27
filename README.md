@@ -1,40 +1,43 @@
-# TVL-OMR V1.22
+# TVL-OMR V1.23
 
-## Nội dung nâng cấp
+## Đại tu giao diện theo mẫu “Chấm Phiếu THPT”
 
-### Thiết kế lại giao diện theo quy trình 3 bước, ưu tiên điện thoại
+V1.23 tập trung làm mới giao diện, lấy bố cục điện thoại trong tài liệu mẫu làm chuẩn: thanh tiêu đề xanh, thanh tiến trình ba bước, các thẻ thông tin ngắn gọn, khung camera lớn, nút chụp/chấm nổi bật và vùng kết quả dễ đọc.
 
-- Điều hướng chính có đúng ba bước: **Thiết lập phiên chấm & nạp đáp án**, **Chấm bài bằng Camera**, và **Xuất kết quả**.
-- Mỗi bước có tiêu đề và mô tả rõ ràng; thanh quy trình hiển thị đầy đủ tên bước và trạng thái hiện tại.
-- Tối ưu mobile-first: nội dung xếp theo một cột trên điện thoại, vùng chạm đủ lớn, các thẻ và bảng thích ứng màn hình nhỏ, điều hướng bước dễ thao tác.
-- Giữ nguyên các ID giao diện mà mã xử lý sử dụng. Không thay đổi `app.js`, `scanner.worker.js`, thuật toán nhận dạng, điều kiện camera, cách tính điểm hoặc cấu trúc lưu dữ liệu.
+### Quy trình sử dụng
 
-### Chức năng được kế thừa
+1. **Thiết lập phiên chấm & nạp đáp án** – chọn phiên đang mở hoặc tạo phiên mới, quản lý danh sách SBD, chọn mã đề và nhập đáp án. Ngân hàng đáp án được mở sẵn để thao tác trực tiếp.
+2. **Chấm bài bằng Camera** – chọn phòng/lớp, mở camera, căn phiếu vào khung và chụp/chấm; vẫn có thể chọn ảnh hoặc chấm theo lô. Khi camera hoạt động trên điện thoại, thanh tiêu đề và tiến trình ba bước vẫn hiển thị giống mẫu.
+3. **Xuất kết quả** – xem thống kê, tìm/lọc bài chấm, xuất Excel theo kết quả hoặc danh sách SBD, xuất ảnh và chấm lại từ ảnh gốc.
 
-Giữ nguyên các tính năng của V1.21: quản lý phiên, hai mẫu phiếu BGD-TVL/BGD-HTK, thu gọn chi tiết phiên, ngân hàng đáp án, danh sách SBD, chấm camera/ảnh theo lô, rà soát và xuất Excel/bộ ảnh.
+### Các thay đổi giao diện
 
-## Hướng dẫn chạy
+- Thiết kế mobile-first: thẻ nội dung xếp dọc, nút thao tác lớn, trường nhập dễ chạm và bảng có thể cuộn ngang.
+- Thu gọn thanh điều hướng thành ba mốc **Thiết lập – Chấm bài – Kết quả**; tiêu đề đầy đủ của từng bước vẫn được thể hiện trong nội dung.
+- Gom chọn mã đề và thao tác nạp đáp án vào cùng một khu vực.
+- Làm nổi bật khung camera, nút **Chụp và chấm**, lựa chọn ảnh và trạng thái phiếu.
+- Làm nổi bật các chỉ số kết quả và nút xuất Excel; các chức năng phụ vẫn được giữ lại.
+- Giữ nút **Xem chi tiết** cạnh mục **Phiên đang mở**; loại phiếu và cấu hình số câu vẫn chỉ hiển thị khi người dùng yêu cầu xem chi tiết.
+- Trên máy tính, giao diện được căn giữa và giữ bố cục gọn.
 
-1. Giải nén toàn bộ thư mục `TVL-OMR_V1.22`.
+### Bảo toàn xử lý và dữ liệu
+
+- Không thay đổi `app.js` hoặc `scanner.worker.js` so với V1.22.
+- Không thay đổi bộ nhận dạng hình học BGD-TVL/BGD-HTK, điều kiện camera, quy trình xử lý ảnh hay thuật toán tính điểm.
+- Giữ nguyên các ID giao diện mà JavaScript sử dụng.
+- Giữ nguyên `localStorage` key `omr_teacher_app_v1` và IndexedDB `omr_teacher_images_v1`; cấu trúc dữ liệu phiên, đáp án, kết quả và ảnh không đổi.
+- Service Worker dùng cache shell `tvl-omr-shell-v1.23` và runtime `tvl-omr-runtime-v1.23`.
+
+## Chạy ứng dụng
+
+1. Giải nén toàn bộ thư mục `TVL-OMR_V1.23`.
 2. Trên Windows, chạy `CHAY_APP_WINDOWS.bat`.
 3. Mở `http://localhost:8000` trong trình duyệt.
-4. Để cài PWA và sử dụng camera trên điện thoại, triển khai ứng dụng trên HTTPS rồi mở bằng Chrome hoặc trình duyệt tương thích.
-
-## Dữ liệu và tương thích
-
-- Giữ nguyên `localStorage` key `omr_teacher_app_v1` và IndexedDB `omr_teacher_images_v1`; dữ liệu phiên, đáp án, kết quả và ảnh không đổi cấu trúc.
-- Service Worker dùng cache shell `tvl-omr-shell-v1.22` và runtime `tvl-omr-runtime-v1.22` để trình duyệt nhận diện giao diện mới.
-- Các thư viện XLSX/JSZip từ CDN được cache runtime sau lần tải online đầu tiên.
+4. Để sử dụng camera và cài PWA trên điện thoại, triển khai ứng dụng trên HTTPS rồi mở bằng Chrome hoặc trình duyệt tương thích.
 
 ## Kiểm tra kỹ thuật
 
 - Kiểm tra cú pháp JavaScript của `app.js`, `scanner.worker.js` và `sw.js`.
-- Kiểm tra HTML, ID giao diện duy nhất, JSON manifest và sự tồn tại các tệp PWA.
-- Đối chiếu checksum để xác nhận `app.js` và `scanner.worker.js` không bị thay đổi so với V1.21.
-- Chưa kiểm thử thực tế trên mọi mẫu điện thoại/trình duyệt; camera và cài PWA cần kiểm tra trên thiết bị triển khai HTTPS.
-
-## Ghi chú phiên bản
-
-- **V1.22:** Thiết kế lại giao diện mobile-first theo quy trình 3 bước.
-- **V1.21:** Ẩn toàn bộ khối chi tiết cấu hình phiên cho đến khi người dùng nhấn **Xem chi tiết**.
-- **V1.20:** Bổ sung nút xem/ẩn thông tin chi tiết phiên.
+- Kiểm tra HTML, ID giao diện duy nhất, JSON manifest và các tệp PWA.
+- Đối chiếu để xác nhận `app.js` và `scanner.worker.js` giữ nguyên từng byte so với V1.22.
+- Chưa kiểm thử trực tiếp trên mọi mẫu điện thoại/trình duyệt; cần kiểm tra camera và thao tác chạm trên thiết bị triển khai thực tế.
