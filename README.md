@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.010
+# Chấm TN V.1.1.011
 
 ## Nhận diện nhiều phiếu chồng lên nhau
 
@@ -24,13 +24,13 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 ## Nhận diện ứng dụng
 
 - Tên ứng dụng: **Chấm TN**.
-- Mã phiên bản: **V.1.1.010**.
+- Mã phiên bản: **V.1.1.011**.
 - Logo dấu tích do người dùng cung cấp tiếp tục được dùng cho biểu tượng ứng dụng, favicon và PWA.
-- Service Worker dùng cache release `v1.1.008`.
+- Service Worker dùng cache release `v1.1.011`.
 
 ## Chạy ứng dụng
 
-1. Giải nén thư mục `Cham-TN_V.1.1.010`.
+1. Giải nén thư mục `Cham-TN_V.1.1.011`.
 2. Trên Windows, chạy `CHAY_APP_WINDOWS.bat`.
 3. Mở `http://localhost:8000`.
 4. Để dùng camera và cài PWA trên điện thoại, triển khai ứng dụng trên HTTPS.
@@ -119,3 +119,11 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Bổ sung kiểm tra null an toàn khi cập nhật nhãn mã đề để thay đổi giao diện sau này không làm ứng dụng dừng khởi tạo.
 - Đồng bộ phiên bản tiêu đề, manifest, Service Worker và cache PWA lên V.1.1.010.
 - Không thay đổi `scanner.worker.js`, thuật toán nhận dạng hoặc tính điểm.
+
+
+## V.1.1.011 – Mở rộng các khung giao diện trên điện thoại
+
+- Mở rộng các thẻ Thiết lập, Mã đề đang soạn, Camera, Phiếu vừa chấm, Bảng kết quả và khu vực xuất để chiếm toàn bộ chiều ngang khả dụng trên màn hình điện thoại.
+- Giữ khoảng đệm bên trong để nội dung và nút bấm không sát mép.
+- Ảnh phiếu vừa chấm và cửa sổ xem ảnh sử dụng toàn bộ chiều rộng khả dụng, vẫn giữ chế độ hiển thị ảnh không méo.
+- Chỉ thay đổi CSS và mã phiên bản PWA; không thay đổi app.js, scanner.worker.js hoặc thuật toán xử lý.

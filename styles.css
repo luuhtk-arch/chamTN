@@ -1668,3 +1668,81 @@ body.camera-live .shell>.step-nav{display:none!important;}
 }
 
 /* V.1.1.010: no visual changes; repaired startup dependency in index.html/app.js. */
+
+/* Chấm TN V.1.1.011 — mobile edge-to-edge cards for key setup and scan preview. */
+@media (max-width:700px){
+  body:not(.camera-live) .shell,
+  body:not(.camera-live) .step-panel,
+  body:not(.camera-live) .setup-grid,
+  body:not(.camera-live) .camera-grid{
+    min-width:0!important;
+  }
+
+  /* Main panels use the full available phone width instead of staying inset
+     inside the shell gutters. Inner content keeps comfortable padding. */
+  body:not(.camera-live) #step1 > .session-manager,
+  body:not(.camera-live) #step1 .subject-panel,
+  body:not(.camera-live) #step1 .key-panel,
+  body:not(.camera-live) #step2 .camera-panel,
+  body:not(.camera-live) #step2 .scan-side,
+  body:not(.camera-live) #step2 > .batch-panel,
+  body:not(.camera-live) #step3 .results-panel,
+  body:not(.camera-live) #step3 > .export-panel{
+    width:calc(100% + 22px)!important;
+    max-width:none!important;
+    min-width:0!important;
+    margin-left:-11px!important;
+    margin-right:-11px!important;
+    box-sizing:border-box!important;
+  }
+
+  /* The highlighted exam-code card should reach the full inner panel width. */
+  body:not(.camera-live) .key-panel > .subject-code-block{
+    width:calc(100% + 22px)!important;
+    max-width:none!important;
+    margin-left:-11px!important;
+    margin-right:-11px!important;
+    padding-left:14px!important;
+    padding-right:14px!important;
+    box-sizing:border-box!important;
+  }
+
+  /* Recent-sheet card and its preview image always stretch across the scan panel. */
+  body:not(.camera-live) .scan-side > .last-scan{
+    display:flex!important;
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    box-sizing:border-box!important;
+    align-self:stretch!important;
+  }
+  body:not(.camera-live) .last-scan img{
+    display:block!important;
+    width:100%!important;
+    max-width:none!important;
+    min-width:0!important;
+    object-fit:contain!important;
+  }
+
+  /* The full-screen image viewer should use nearly all phone width. */
+  body:not(.camera-live) .result-image-modal{padding:4px!important;}
+  body:not(.camera-live) .result-image-card{
+    width:calc(100vw - 8px)!important;
+    max-width:none!important;
+    min-width:0!important;
+    box-sizing:border-box!important;
+  }
+  body:not(.camera-live) .result-image-body{width:100%!important;min-width:0!important;}
+  body:not(.camera-live) .result-image-body img{max-width:100%!important;}
+}
+
+@media (max-width:700px){
+  /* Make the “Phiếu vừa chấm” frame itself edge-to-edge inside its scan card. */
+  body:not(.camera-live) .scan-side > .last-scan{
+    width:calc(100% + 24px)!important;
+    max-width:none!important;
+    margin-left:-12px!important;
+    margin-right:-12px!important;
+    padding:11px 12px!important;
+  }
+}
