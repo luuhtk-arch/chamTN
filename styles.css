@@ -1621,3 +1621,50 @@ body.camera-live .shell>.step-nav{display:none!important;}
   .answer-entry-actions>.button,.answer-entry-actions>.file-button{min-height:46px;font-size:13px;}
   .manual-answer-panel .key-toolbar{align-items:flex-start;flex-direction:column;}
 }
+
+
+/* Chấm TN V.1.1.009 — restore supplied logo and ensure header contrast. */
+.topbar .brand{
+  color:#fff!important;
+  text-decoration:none;
+}
+.topbar .brand-mark{
+  width:42px!important;height:42px!important;
+  flex:0 0 42px!important;
+  display:grid!important;place-items:center!important;
+  padding:0!important;
+  overflow:hidden!important;
+  border-radius:10px!important;
+  background:#173a75!important;
+  border:1px solid rgba(255,255,255,.28)!important;
+  box-shadow:0 1px 4px rgba(0,0,0,.12);
+}
+.topbar .brand-mark img{
+  display:block!important;
+  width:100%!important;height:100%!important;
+  max-width:none!important;
+  object-fit:cover!important;
+  object-position:center!important;
+  border-radius:8px!important;
+  filter:none!important;
+}
+.topbar .brand b{
+  color:#fff!important;
+  font-size:15px!important;
+  font-weight:850!important;
+  letter-spacing:0!important;
+  text-shadow:0 1px 1px rgba(0,0,0,.10);
+}
+.topbar .brand small{
+  display:block!important;
+  color:rgba(255,255,255,.86)!important;
+  font-size:9px!important;
+  letter-spacing:.10em!important;
+}
+.topbar .brand .version-badge{
+  color:#173a75!important;
+  background:#fff!important;
+  border:1px solid rgba(255,255,255,.7)!important;
+}
+
+/* V.1.1.010: no visual changes; repaired startup dependency in index.html/app.js. */

@@ -749,7 +749,8 @@ function renderConfig() {
   $('scoringNote').textContent = config.subject === 'Tin học'
     ? 'Tin học: Phần II chỉ tính 2 câu chung và 2 câu theo một định hướng.'
     : `Điểm tối đa/câu: Phần I ${config.p1Point ?? 0.25}; Phần II ${config.p2Point ?? 1}; Phần III ${config.p3Point ?? 0.25}.`;
-  $('activeCodeLabel').textContent = activeCode;
+  const activeCodeLabel = $('activeCodeLabel');
+  if (activeCodeLabel) activeCodeLabel.textContent = activeCode;
   renderSessionSelect();
 }
 
@@ -759,7 +760,8 @@ function updateKeyCodeSelect() {
   const codes = Object.keys(answerKeys).sort();
   $('keyCodeSelect').innerHTML = codes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
   $('keyCodeSelect').value = activeCode;
-  $('activeCodeLabel').textContent = activeCode;
+  const activeCodeLabel = $('activeCodeLabel');
+  if (activeCodeLabel) activeCodeLabel.textContent = activeCode;
   $('removeCodeBtn').disabled = codes.length <= 1;
 }
 

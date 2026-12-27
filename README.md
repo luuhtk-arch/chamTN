@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.008
+# Chấm TN V.1.1.010
 
 ## Nhận diện nhiều phiếu chồng lên nhau
 
@@ -24,13 +24,13 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 ## Nhận diện ứng dụng
 
 - Tên ứng dụng: **Chấm TN**.
-- Mã phiên bản: **V.1.1.008**.
+- Mã phiên bản: **V.1.1.010**.
 - Logo dấu tích do người dùng cung cấp tiếp tục được dùng cho biểu tượng ứng dụng, favicon và PWA.
 - Service Worker dùng cache release `v1.1.008`.
 
 ## Chạy ứng dụng
 
-1. Giải nén thư mục `Cham-TN_V.1.1.008`.
+1. Giải nén thư mục `Cham-TN_V.1.1.010`.
 2. Trên Windows, chạy `CHAY_APP_WINDOWS.bat`.
 3. Mở `http://localhost:8000`.
 4. Để dùng camera và cài PWA trên điện thoại, triển khai ứng dụng trên HTTPS.
@@ -86,7 +86,7 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Không thay đổi scanner.worker.js, tọa độ đọc đáp án, cách đọc SBD/mã đề, thuật toán chấm và cấu trúc dữ liệu phiên.
 
 
-## V.1.1.008 – Điều kiện căn 3/4 dấu vuông góc
+## V.1.1.009 – Điều kiện căn 3/4 dấu vuông góc
 
 - Lưu bounding box của từng dấu vuông lớn tại bốn góc của phiếu trong từng ứng viên nhận diện.
 - Yêu cầu ít nhất 3/4 dấu vuông lớn nằm trọn trong hình chữ nhật căn chỉnh tương ứng trên camera trước khi xác nhận ổn định và cho phép chụp. Điều kiện này không thay thế yêu cầu nhận diện đủ cả bốn góc và đủ các mốc phụ của bộ nhận dạng.
@@ -95,7 +95,7 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Không thay đổi thuật toán đọc SBD, mã đề, đáp án hoặc công thức tính điểm.
 
 
-## V.1.1.008 – Kiểm tra hình chữ nhật và thu gọn nhập đáp án
+## V.1.1.009 – Kiểm tra hình chữ nhật và thu gọn nhập đáp án
 
 - Bổ sung tiêu chí hình học: bốn góc định vị phải tạo thành một tứ giác lồi lớn, gần hình chữ nhật trong giới hạn phối cảnh; kiểm tra góc trong, độ song song tương đối của cạnh đối diện, tỷ lệ hai cặp cạnh và diện tích vùng phiếu.
 - Áp dụng cùng kiểm tra trên ảnh xem trước và ảnh chụp cuối trước khi chuyển sang bộ xử lý chấm hiện tại.
@@ -103,3 +103,19 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Giao diện nhập đáp án thủ công chỉ mở khi người dùng nhấn Nhập thủ công; chức năng tải mẫu Excel vẫn nằm trong giao diện thủ công.
 - Nhập Excel giữ nguyên hàm importAnswerExcel và cấu trúc dữ liệu đáp án hiện có.
 - Không thay đổi scanner.worker.js ở các phần đọc SBD, mã đề, câu trả lời và tính điểm; chỉ bổ sung điều kiện hình học trước khi chấm.
+
+
+## V.1.1.009 – Sửa logo và độ tương phản tiêu đề
+
+- Thay logo SVG nhúng ảnh bằng tài nguyên PNG `assets/icon-192.png` ổn định hơn trong header.
+- Bỏ bộ lọc đảo màu trên logo để không làm biểu tượng bị biến thành mảng trắng.
+- Đổi chữ “Chấm TN” và dòng mô tả sang màu trắng có độ tương phản cao trên nền xanh dương.
+- Giữ phiên bản trong tiêu đề, bộ nhớ đệm PWA và manifest đồng bộ ở V.1.1.009.
+
+
+## V.1.1.010 – Khắc phục lỗi khởi tạo làm các nút không phản hồi
+
+- Khôi phục phần tử `activeCodeLabel` trong khu vực mã đề. Hàm `renderConfig()` và `updateKeyCodeSelect()` cập nhật phần tử này ngay khi khởi tạo; khi phần tử bị thiếu, JavaScript dừng trước `wireEvents()`, khiến toàn bộ nút không được gắn sự kiện.
+- Bổ sung kiểm tra null an toàn khi cập nhật nhãn mã đề để thay đổi giao diện sau này không làm ứng dụng dừng khởi tạo.
+- Đồng bộ phiên bản tiêu đề, manifest, Service Worker và cache PWA lên V.1.1.010.
+- Không thay đổi `scanner.worker.js`, thuật toán nhận dạng hoặc tính điểm.
