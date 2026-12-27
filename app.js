@@ -59,14 +59,22 @@ let lastScanRecordId = null;
 let cameraResultTimer = null;
 // Shared stability gate for both supported forms: 4 of the latest 5 samples
 // over at least 600 ms, tolerating one transient missed detection.
-const CAMERA_STABILITY_WINDOW = 5;
-const CAMERA_STABILITY_MIN_VALID = 4;
-const CAMERA_STABILITY_MIN_AGE_MS = 600;
+const CAMERA_STABILITY_WINDOW = 7;
+const CAMERA_STABILITY_MIN_VALID = 6;
+const CAMERA_STABILITY_MIN_AGE_MS = 1100;
 const CAMERA_STABILITY_MOTION_PX = 4.2;
 const CAMERA_QUALITY_INTERVAL_MS = 220;
+const CAMERA_POST_SCAN_COOLDOWN_MS = 2000;
+const CAMERA_SHEET_ABSENCE_SAMPLES = 3;
 let cameraStabilitySamples = [];
 let cameraStableReady = false;
 let autoCaptureBlockedUntil = 0;
+// After a successful scan, lock capture until the exact sheet is removed from
+// the live frame for several consecutive samples. This prevents duplicate scans.
+let awaitingSheetRemoval = false;
+let lastScannedSheetReference = null;
+let sheetAbsenceSamples = 0;
+let cameraPostScanReadyAt = 0;
 let htkRemovalWarnAt = 0;
 let cameraCandidates = [];
 let selectedCameraCandidateCenter = null;
@@ -312,6 +320,73 @@ function updateHTKStabilityGate(result) {
   return { ready: false, reason: `Đã nhận đủ 4/4 góc · đang giữ ổn định (${validSamples.length}/5 lần kiểm tra)` };
 }
 
+function getCandidateCenter(candidate) {
+  if (Number.isFinite(candidate?.center?.x) && Number.isFinite(candidate?.center?.y)) {
+    return { x: candidate.center.x, y: candidate.center.y };
+  }
+  const corners = candidate?.corners;
+  if (!Array.isArray(corners) || corners.length !== 4) return null;
+  return {
+    x: corners.reduce((sum, point) => sum + point.x, 0) / 4,
+    y: corners.reduce((sum, point) => sum + point.y, 0) / 4
+  };
+}
+
+function isSameScannedSheet(candidate, reference) {
+  if (!reference?.corners || reference.corners.length !== 4
+      || !Array.isArray(candidate?.corners) || candidate.corners.length !== 4) return false;
+  const center = getCandidateCenter(candidate);
+  if (!center || !reference.center) return false;
+  const centerDistance = Math.hypot(center.x - reference.center.x, center.y - reference.center.y);
+  if (centerDistance > 0.055) return false;
+  // Compare corresponding normalized corners; this tolerates small detector
+  // jitter while distinguishing a different sheet occupying another region.
+  let cornerDistance = 0;
+  for (let i = 0; i < 4; i++) {
+    cornerDistance += Math.hypot(
+      candidate.corners[i].x - reference.corners[i].x,
+      candidate.corners[i].y - reference.corners[i].y
+    );
+  }
+  cornerDistance /= 4;
+  return cornerDistance <= 0.065 || centerDistance <= 0.022;
+}
+
+function updateSheetRemovalGate(result) {
+  if (!awaitingSheetRemoval || !lastScannedSheetReference) return { blocked: false };
+  const liveCandidates = [
+    ...(Array.isArray(result?.candidates) ? result.candidates : []),
+    ...(result?.selectedCandidate ? [result.selectedCandidate] : [])
+  ].filter(candidate => Array.isArray(candidate?.corners) && candidate.corners.length === 4);
+  const previousSheetStillVisible = liveCandidates.some(candidate =>
+    isSameScannedSheet(candidate, lastScannedSheetReference));
+
+  if (previousSheetStillVisible) sheetAbsenceSamples = 0;
+  else sheetAbsenceSamples++;
+
+  const cooldownFinished = Date.now() >= cameraPostScanReadyAt;
+  if (!previousSheetStillVisible
+      && sheetAbsenceSamples >= CAMERA_SHEET_ABSENCE_SAMPLES
+      && cooldownFinished) {
+    awaitingSheetRemoval = false;
+    lastScannedSheetReference = null;
+    sheetAbsenceSamples = 0;
+    autoLocked = false;
+    stableSince = 0;
+    badQualityFrames = 0;
+    resetHTKStability();
+    return { blocked: false, rearmed: true };
+  }
+
+  if (previousSheetStillVisible) {
+    return { blocked: true, reason: 'Đã chấm xong · vui lòng lấy phiếu cũ ra khỏi khung camera để tránh chấm trùng.' };
+  }
+  return {
+    blocked: true,
+    reason: `Đã lấy phiếu cũ ra · đang xác nhận khung hình trống (${Math.min(sheetAbsenceSamples, CAMERA_SHEET_ABSENCE_SAMPLES)}/${CAMERA_SHEET_ABSENCE_SAMPLES})${cooldownFinished ? '' : ' · vui lòng chờ một chút'}.`
+  };
+}
+
 function setActiveSessionFormType(formType) {
   const session = getActiveSession();
   if (!session) return;
@@ -467,7 +542,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.004');
+    worker = new Worker('./scanner.worker.js?v=1.1.005');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -1420,7 +1495,7 @@ function showCameraResultBanner(record) {
       if (banner) banner.hidden = true;
       document.body.classList.remove('camera-result-visible');
     }, 240);
-  }, 3600);
+  }, 5000);
 }
 
 async function processPhoto(bitmap, originalBlob, filename, options = {}) {
@@ -1568,7 +1643,7 @@ function updateQualityUI(result) {
     node.setAttribute('aria-label', `${['Trên trái', 'Trên phải', 'Dưới phải', 'Dưới trái'][index]} ${cornerMatches[index] ? 'đã khớp' : 'chưa khớp'}`);
   });
   $('guideCenter')?.classList.toggle('is-ready', !!result.ok);
-  $('captureBtn').disabled = !cameraStream || !result.ok || scanBusy;
+  $('captureBtn').disabled = !cameraStream || !result.ok || scanBusy || awaitingSheetRemoval;
   const expectedMarkers = Number(result.expectedFiducials) || (result.formType === 'BGD-HTK' ? 10 : 8);
   $('markerQuality').textContent = result.fiducialCount ? `${result.fiducialCount}/${expectedMarkers} mốc ngoài · ${result.formLabel || FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : result.markerCount ? `${result.markerCount} ứng viên · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : `Chưa thấy mốc · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}`;
   $('sharpnessQuality').textContent = result.sharpness ? `${result.sharpness} · ảnh xem trước` : 'Chưa có';
@@ -1728,6 +1803,7 @@ async function startCamera() {
     $('captureBtn').disabled = true;
     try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); } catch (_) {}
     autoLocked = false; stableSince = 0; badQualityFrames = 0;
+    awaitingSheetRemoval = false; lastScannedSheetReference = null; sheetAbsenceSamples = 0; cameraPostScanReadyAt = 0;
     resetHTKStability();
     clearTimeout(qualityTimer);
     pollCameraQuality();
@@ -1747,20 +1823,29 @@ async function pollCameraQuality() {
     const formType = getActiveFormType();
     const result = await askWorker('quality', bitmap, { formType,
       ...(selectedCameraCandidateCenter ? { selectedCenter: selectedCameraCandidateCenter } : {}) });
-    const gate = updateHTKStabilityGate(result);
-    const displayResult = { ...result, ok: gate.ready, reason: gate.reason || result.reason };
-    updateQualityUI(displayResult);
 
-    if (gate.ready) {
-      badQualityFrames = 0;
-      if ($('autoMode').checked && !autoLocked && !scanBusy && Date.now() >= autoCaptureBlockedUntil) {
-        autoLocked = true;
-        await captureAndScan(true);
-      }
+    const removalGate = updateSheetRemovalGate(result);
+    if (removalGate.blocked) {
+      updateQualityUI({ ...result, ok: false, reason: removalGate.reason });
+      $('captureBtn').disabled = true;
     } else {
-      stableSince = 0;
-      badQualityFrames++;
-      if (badQualityFrames >= 2 && autoLocked) autoLocked = false;
+      const gate = updateHTKStabilityGate(result);
+      const displayResult = { ...result, ok: gate.ready, reason: gate.reason || result.reason };
+      updateQualityUI(displayResult);
+
+      if (gate.ready) {
+        badQualityFrames = 0;
+        if ($('autoMode').checked && !autoLocked && !scanBusy && Date.now() >= autoCaptureBlockedUntil) {
+          autoLocked = true;
+          await captureAndScan(true);
+        }
+      } else {
+        stableSince = 0;
+        badQualityFrames++;
+        // Do not release an auto-capture lock merely because of a transient
+        // missed frame. Successful scans use the explicit sheet-removal gate.
+        if (badQualityFrames >= 2 && autoLocked && !awaitingSheetRemoval) autoLocked = false;
+      }
     }
   } catch (err) {
     console.warn('Quality loop:', err);
@@ -1778,6 +1863,7 @@ function stopCamera() {
   $('sheetCandidateOverlay')?.classList.remove('visible');
   if ($('sheetCandidateOverlay')) $('sheetCandidateOverlay').innerHTML = '';
   resetHTKStability();
+  awaitingSheetRemoval = false; lastScannedSheetReference = null; sheetAbsenceSamples = 0; cameraPostScanReadyAt = 0;
   hideCameraResultBanner();
   document.body.classList.remove('camera-live');
   const video = $('cameraVideo');
@@ -1795,8 +1881,9 @@ function stopCamera() {
 
 async function captureAndScan(fromAuto = false) {
   if (!cameraStream || scanBusy) return;
+  if (awaitingSheetRemoval) { toast('Đã chấm xong phiếu trước. Vui lòng lấy phiếu cũ ra khỏi khung camera trước khi chấm phiếu tiếp theo.', 4200); return; }
   if (!cameraStableReady) {
-    toast('Phiếu chưa ổn định đủ 4/5 lần kiểm tra. Hãy giữ máy và phiếu yên thêm một chút.');
+    toast('Phiếu chưa ổn định đủ 6/7 lần kiểm tra trong ít nhất 1,1 giây. Hãy giữ máy và phiếu yên thêm một chút.');
     return;
   }
   const video = $('cameraVideo');
@@ -1841,10 +1928,26 @@ async function captureAndScan(fromAuto = false) {
   renderSheetCandidateOverlay();
   $('captureBtn').disabled = true;
   if (fromAuto) $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Ảnh chụp đạt chất lượng · đang chấm…</span>';
-  await processPhoto(bitmap, blob, `camera_${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, { orientation: 0, selectedCandidate: candidateForScan });
+  const scanCenter = {
+    x: selectedCenter.x, y: selectedCenter.y,
+    corners: candidateForScan.corners.map(point => ({ x: point.x, y: point.y }))
+  };
+  const scannedRecord = await processPhoto(bitmap, blob, `camera_${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, { orientation: 0, selectedCandidate: candidateForScan });
   autoLocked = true;
   stableSince = 0;
   resetHTKStability();
+  if (scannedRecord) {
+    awaitingSheetRemoval = true;
+    lastScannedSheetReference = { center: { x: scanCenter.x, y: scanCenter.y }, corners: scanCenter.corners };
+    sheetAbsenceSamples = 0;
+    cameraPostScanReadyAt = Date.now() + CAMERA_POST_SCAN_COOLDOWN_MS;
+    $('captureBtn').disabled = true;
+    $('qualityStatus').classList.add('good');
+    $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đã chấm xong · lấy phiếu cũ ra khỏi khung camera để tiếp tục</span>';
+  } else {
+    autoLocked = false;
+    autoCaptureBlockedUntil = Date.now() + 1400;
+  }
 }
 
 async function processImageFiles(fileList, replaceAll = false) {

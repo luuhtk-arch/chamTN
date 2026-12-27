@@ -1538,3 +1538,36 @@ body.camera-live .shell>.step-nav{display:none!important;}
 }
 .sheet-candidate-cross.selected{stroke:#b7ff00;stroke-width:5.5;}
 .sheet-candidate-label{paint-order:stroke;stroke:rgba(0,0,0,.9);stroke-width:5px;}
+
+
+/* Chấm TN V.1.1.005: thin, transparent sheet guide to preserve paper visibility. */
+.sheet-candidate-polygon{
+  fill:rgba(57,255,20,.018)!important;
+  stroke:#39e85a!important;
+  stroke-width:2.1!important;
+  stroke-linejoin:round;
+  filter:drop-shadow(0 0 1.5px rgba(25,190,55,.55));
+  vector-effect:non-scaling-stroke;
+}
+.sheet-candidate-polygon.selected{
+  fill:rgba(57,255,20,.028)!important;
+  stroke:#39ff5e!important;
+  stroke-width:2.7!important;
+  filter:drop-shadow(0 0 2px rgba(25,210,65,.75));
+}
+.sheet-candidate-cross-shadow{
+  stroke:rgba(0,0,0,.58)!important;
+  stroke-width:5!important;
+  stroke-linecap:round;
+  vector-effect:non-scaling-stroke;
+  pointer-events:none;
+}
+.sheet-candidate-cross{
+  stroke:#39e85a!important;
+  stroke-width:2.8!important;
+  stroke-linecap:round;
+  vector-effect:non-scaling-stroke;
+  filter:drop-shadow(0 0 1.5px rgba(25,190,55,.65));
+  pointer-events:none;
+}
+.sheet-candidate-cross.selected{stroke:#39ff5e!important;stroke-width:3.2!important;}

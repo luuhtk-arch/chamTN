@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.004
+# Chấm TN V.1.1.005
 
 ## Nhận diện nhiều phiếu chồng lên nhau
 
@@ -24,13 +24,13 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 ## Nhận diện ứng dụng
 
 - Tên ứng dụng: **Chấm TN**.
-- Mã phiên bản: **V.1.1.004**.
+- Mã phiên bản: **V.1.1.005**.
 - Logo dấu tích do người dùng cung cấp tiếp tục được dùng cho biểu tượng ứng dụng, favicon và PWA.
-- Service Worker dùng cache release `v1.1.004`.
+- Service Worker dùng cache release `v1.1.005`.
 
 ## Chạy ứng dụng
 
-1. Giải nén thư mục `Cham-TN_V.1.1.004`.
+1. Giải nén thư mục `Cham-TN_V.1.1.005`.
 2. Trên Windows, chạy `CHAY_APP_WINDOWS.bat`.
 3. Mở `http://localhost:8000`.
 4. Để dùng camera và cài PWA trên điện thoại, triển khai ứng dụng trên HTTPS.
@@ -55,7 +55,7 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Overlay chỉ mang tính trực quan; điều kiện đủ 4 góc và các cổng xác nhận hiện có vẫn quyết định có cho phép chấm hay không.
 
 
-## V.1.1.004 – Tối ưu nhận diện camera
+## V.1.1.005 – Tối ưu nhận diện camera
 
 - Tiền xử lý nhận diện camera dùng ngưỡng tối thích nghi theo độ sáng cục bộ; bộ ngưỡng cố định trong detector gốc dùng cho xử lý căn chỉnh/chấm không bị thay đổi.
 - Chia phát hiện thành phần thành bước phát hiện nhanh và bước xác nhận hình học/mốc phụ; tái sử dụng ảnh xám và danh sách thành phần trong một lượt kiểm tra chất lượng camera để tránh tính toán trùng lặp.
@@ -65,3 +65,12 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Độ nét ảnh xem trước chỉ hiển thị để tham khảo, không còn chặn quá trình nhận diện hình học.
 - Ngay trước khi chấm, ảnh chụp từ nguồn camera gốc được kiểm tra lại đủ 4 góc, mốc phụ và độ nét (ngưỡng chuẩn hóa 16). Ảnh không đạt sẽ không được chuyển sang bộ chấm.
 - Giữ nguyên các hàm đọc SBD, mã đề, câu trả lời, công thức tính điểm và cấu trúc dữ liệu phiên.
+
+
+## V.1.1.005 – Chụp chắc chắn hơn, chống chấm trùng và làm nhẹ khung camera
+
+- Tăng điều kiện ổn định trước khi tự động chụp lên 6/7 lần kiểm tra, duy trì ít nhất 1,1 giây; cho phép một khung hình nhiễu nhẹ.
+- Sau khi chấm thành công, khóa chụp tối thiểu 2 giây và tiếp tục khóa cho đến khi phiếu vừa chấm không còn xuất hiện trong 3 lần kiểm tra liên tiếp.
+- Khi đang chờ lấy phiếu cũ ra, nút chụp bị khóa; trạng thái camera nhắc người dùng lấy phiếu cũ khỏi khung để tránh chấm trùng.
+- Giữ nguyên việc kiểm tra đủ 4 góc và xác nhận chất lượng ảnh chụp cuối. Không thay đổi scanner.worker.js, thuật toán đọc SBD/mã đề/đáp án và tính điểm.
+- Làm mảnh đường viền nhận diện, giảm độ phủ nền và giảm độ dày dấu X để quan sát nội dung phiếu rõ hơn.

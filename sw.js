@@ -1,7 +1,7 @@
-/* Chấm TN V.1.1.004 PWA service worker. */
+/* Chấm TN V.1.1.005 PWA service worker. */
 'use strict';
-const CACHE_NAME = 'cham-tn-shell-v1.1.004';
-const RUNTIME_CACHE = 'cham-tn-runtime-v1.1.004';
+const CACHE_NAME = 'cham-tn-shell-v1.1.005';
+const RUNTIME_CACHE = 'cham-tn-runtime-v1.1.005';
 const SHELL_FILES = [
   './', './index.html', './styles.css', './app.js', './scanner.worker.js',
   './manifest.webmanifest', './assets/cham-tn-logo.svg',
