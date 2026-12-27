@@ -1,32 +1,55 @@
-# Chấm TN V.1.1.001
+# Chấm TN V.1.1.003
 
-## Cập nhật giao diện và nhận diện ứng dụng
+## Nhận diện nhiều phiếu chồng lên nhau
 
-- Đổi tên ứng dụng thành **Chấm TN**.
-- Mã phiên bản hiển thị: **V.1.1.001**.
-- Thay logo tiêu đề, biểu tượng trình duyệt, biểu tượng PWA và Apple Touch Icon bằng hình dấu tích do người dùng cung cấp.
-- Thanh quy trình gồm ba nút có số **1, 2, 3** và tên bước **Thiết lập – Chấm bài – Kết quả**.
-- Bước hiện tại có nền xanh dương, chữ trắng; các bước đã hoàn thành có nền xanh lá, chữ trắng; các bước chưa đến có nền xám.
-- Thanh ba bước vẫn cố định khi cuộn trang, và ẩn trong chế độ camera toàn màn hình.
+Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn vùng phiếu trước khi chuyển ảnh sang bộ căn chỉnh, đọc đáp án và tính điểm hiện tại.
 
-## Bảo toàn xử lý và dữ liệu
+- Phát hiện nhiều dấu vuông đen trong ảnh, sau đó tạo các nhóm bốn góc ứng viên; không ghép bốn dấu bất kỳ chỉ dựa trên khoảng cách.
+- Mỗi ứng viên phải có đủ **4/4 góc**, tứ giác lồi và tỷ lệ hình học phù hợp với mẫu BGD-TVL hoặc BGD-HTK.
+- Ngoài bốn góc, ứng viên phải khớp ít nhất hai mốc định vị phụ. Vị trí các mốc phụ được dự đoán bằng phép chiếu phối cảnh; các tổ hợp có sai số lớn bị loại để tránh trộn góc của hai phiếu.
+- Xếp hạng ứng viên theo độ đồng nhất kích thước dấu, hình học tứ giác, mức độ khớp mốc phụ, độ đặc của dấu và sai số chiếu phối cảnh.
+- Nếu chỉ có một ứng viên tốt nhất rõ ràng, ứng dụng tự chọn. Nếu hai hoặc nhiều ứng viên có điểm khớp gần nhau, camera hiển thị các khung **Phiếu 1, Phiếu 2…** để người dùng chạm chọn.
+- Sau khi chọn, các ứng viên gần điểm nhất vẫn được giữ trên màn hình để người dùng có thể đổi lựa chọn mà không cần khởi động lại camera.
+- Khi chụp, ứng dụng phát hiện lại trên ảnh chụp cuối cùng và xác nhận lựa chọn vẫn khớp. Nếu phiếu đã dịch chuyển, mất góc hoặc không còn khớp, ứng dụng từ chối chấm và yêu cầu căn lại.
+- Không nội suy hoặc suy đoán góc bị che. Phiếu thiếu bất kỳ góc nào trong bốn góc sẽ không được chấm.
+- Khi nạp ảnh tĩnh có nhiều ứng viên gần điểm nhau, ứng dụng báo ảnh mơ hồ và không tự chọn nhầm; hãy chụp/chọn riêng từng phiếu qua camera.
 
-- Không thay đổi `scanner.worker.js`.
-- Không thay đổi thuật toán nhận dạng phiếu BGD-TVL/BGD-HTK, xử lý ảnh hoặc tính điểm.
-- Không thay đổi khóa `localStorage`, IndexedDB, cấu trúc phiên, đáp án, kết quả và ảnh.
-- Chỉ cập nhật tên hiển thị, phiên bản, tài nguyên logo, CSS điều hướng và thông báo cài ứng dụng.
-- Service Worker chuyển sang cache release `v1.1.001` và dọn cache shell cũ để thiết bị tải giao diện/biểu tượng mới.
+## Bảo toàn thuật toán chấm
+
+- Lớp mới chỉ phụ trách phát hiện nhiều vùng phiếu, chọn bốn góc và chọn đúng tập mốc hình học cho một phiếu.
+- Giữ nguyên cách đọc SBD, mã đề, các ô trả lời Phần I/II/III, đánh giá tô trắc nghiệm, tính điểm và tạo ảnh kết quả.
+- Giữ nguyên cấu trúc dữ liệu localStorage, IndexedDB, phiên làm việc, đáp án, kết quả và ảnh.
+- Không thay đổi tọa độ đọc đáp án hoặc công thức tính điểm của BGD-TVL/BGD-HTK.
+
+## Nhận diện ứng dụng
+
+- Tên ứng dụng: **Chấm TN**.
+- Mã phiên bản: **V.1.1.003**.
+- Logo dấu tích do người dùng cung cấp tiếp tục được dùng cho biểu tượng ứng dụng, favicon và PWA.
+- Service Worker dùng cache release `v1.1.003`.
 
 ## Chạy ứng dụng
 
-1. Giải nén thư mục `Cham-TN_V.1.1.001`.
+1. Giải nén thư mục `Cham-TN_V.1.1.003`.
 2. Trên Windows, chạy `CHAY_APP_WINDOWS.bat`.
 3. Mở `http://localhost:8000`.
 4. Để dùng camera và cài PWA trên điện thoại, triển khai ứng dụng trên HTTPS.
 
-## Kiểm tra
+## Kiểm tra đã thực hiện
 
 - Kiểm tra cú pháp JavaScript của `app.js`, `scanner.worker.js`, `sw.js`.
-- Kiểm tra JSON manifest, đường dẫn icon và ID giao diện.
-- Đối chiếu hash cho thấy `scanner.worker.js` được giữ nguyên so với bản V1.25.
-- Camera cần được kiểm thử trên thiết bị thật sau khi triển khai HTTPS.
+- Kiểm tra JSON manifest, các đường dẫn icon và ID giao diện không trùng.
+- Kiểm thử mô phỏng một, hai và ba phiếu: một phiếu rõ được tự chọn; nhiều phiếu có điểm khớp gần nhau được báo mơ hồ và có thể chọn thủ công.
+- Kiểm thử ảnh thiếu góc và tổ hợp góc trộn từ hai phiếu: không tạo ứng viên đủ điều kiện để chấm.
+- Đối chiếu mẫu PDF BGD-TVL và BGD-HTK trong thư viện với đúng bộ mẫu: nhận diện được một ứng viên phù hợp.
+- Kiểm tra ảnh mô phỏng hai phiếu BGD-TVL chồng lệch: chỉ giữ ứng viên có đủ bốn góc và các mốc phụ khớp.
+- Chưa kiểm thử camera trực tiếp trên điện thoại thực tế. Cần thử thêm với ảnh camera, ánh sáng và mức độ chồng lấp thực tế để tinh chỉnh ngưỡng nếu cần.
+
+
+## V.1.1.003 – Khung nhận diện phiếu trên camera
+
+- Hiển thị đường viền xanh lá nối đủ 4 góc của từng phiếu ứng viên được nhận diện.
+- Bổ sung dấu X xanh lá tại chính xác 4 góc để người chụp quan sát căn chỉnh.
+- Phiếu được chọn (tự động hoặc chạm chọn) có đường viền và dấu X nổi bật hơn các ứng viên còn lại.
+- Tọa độ overlay lấy trực tiếp từ ứng viên của bộ nhận diện hiện tại và quy đổi theo vùng video `object-fit: contain`; không thay đổi ảnh đầu vào hay thuật toán chấm.
+- Overlay chỉ mang tính trực quan; điều kiện đủ 4 góc và các cổng xác nhận hiện có vẫn quyết định có cho phép chấm hay không.

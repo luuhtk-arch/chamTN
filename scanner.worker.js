@@ -340,6 +340,206 @@ function matchCameraCorners(pairs, w, h, profile = getTemplateProfile()) {
   });
 }
 
+
+// Multi-sheet pre-selector. It only detects and ranks paper regions; answer
+// reading/scoring below remains the existing pipeline.
+function orderQuad(points) {
+  const pick = (fn) => points.reduce((best, p) => fn(p) < fn(best) ? p : best);
+  const tl = pick(p => p.x + p.y);
+  const br = pick(p => -(p.x + p.y));
+  const tr = pick(p => -(p.x - p.y));
+  const bl = pick(p => p.x - p.y);
+  const ordered = [tl, tr, br, bl];
+  if (new Set(ordered).size !== 4) return null;
+  const cross = [];
+  for (let i = 0; i < 4; i++) {
+    const a = ordered[i], b = ordered[(i + 1) % 4], c = ordered[(i + 2) % 4];
+    cross.push((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x));
+  }
+  if (cross.some(v => v <= 1)) return null;
+  return ordered;
+}
+
+function distance2(a, b) { return (a.x - b.x) ** 2 + (a.y - b.y) ** 2; }
+function projectWithHomography(H, u, v) {
+  const den = H[6] * u + H[7] * v + 1;
+  if (Math.abs(den) < 1e-9) return null;
+  return { x: (H[0] * u + H[1] * v + H[2]) / den,
+    y: (H[3] * u + H[4] * v + H[5]) / den };
+}
+
+function buildPairsFromCorners(cornersNormalized, markerComponents, w, h, profile = getTemplateProfile()) {
+  if (!Array.isArray(cornersNormalized) || cornersNormalized.length !== 4) return [];
+  const targets = profile.outerMarkers;
+  const minX = Math.min(...targets.map(m => m[0])), maxX = Math.max(...targets.map(m => m[0]));
+  const minY = Math.min(...targets.map(m => m[1])), maxY = Math.max(...targets.map(m => m[1]));
+  const templateCorners = targets.filter(m => m[2] != null).sort((a, b) => a[2] - b[2]);
+  if (templateCorners.length !== 4) return [];
+  const src = templateCorners.map(([x, y]) => [(x - minX) / Math.max(1, maxX - minX), (y - minY) / Math.max(1, maxY - minY)]);
+  const actualCorners = cornersNormalized.map(p => ({ x: p.x * w, y: p.y * h }));
+  const dst = actualCorners.map(p => [p.x / w, p.y / h]);
+  let H;
+  try { H = homographyFromMany(src, dst); } catch (_) { return []; }
+
+  const used = new Set();
+  const pairs = [];
+  const widthPx = (Math.hypot(actualCorners[1].x - actualCorners[0].x, actualCorners[1].y - actualCorners[0].y)
+    + Math.hypot(actualCorners[2].x - actualCorners[3].x, actualCorners[2].y - actualCorners[3].y)) / 2;
+  const tolerance = Math.max(8, widthPx * 0.045);
+  const cornerByIndex = new Map(templateCorners.map((m, i) => [m[2], actualCorners[i]]));
+
+  for (let index = 0; index < targets.length; index++) {
+    const [tx, ty, corner] = targets[index];
+    const u = (tx - minX) / Math.max(1, maxX - minX);
+    const v = (ty - minY) / Math.max(1, maxY - minY);
+    let point = null, distance = 0;
+    if (corner != null) {
+      point = cornerByIndex.get(corner);
+      // Reserve the corresponding detected connected component when present.
+      let nearestIndex = -1, nearestD2 = Infinity;
+      markerComponents.forEach((m, i) => {
+        const d2 = distance2(m, point);
+        if (d2 < nearestD2) { nearestD2 = d2; nearestIndex = i; }
+      });
+      if (nearestIndex >= 0 && nearestD2 <= Math.max(8, tolerance * 0.55) ** 2) used.add(nearestIndex);
+    } else {
+      const projected = projectWithHomography(H, u, v);
+      if (!projected) continue;
+      const expected = { x: projected.x * w, y: projected.y * h };
+      let nearestIndex = -1, nearestD2 = tolerance * tolerance;
+      markerComponents.forEach((m, i) => {
+        if (used.has(i)) return;
+        const d2 = distance2(m, expected);
+        if (d2 < nearestD2) { nearestD2 = d2; nearestIndex = i; }
+      });
+      if (nearestIndex < 0) continue;
+      used.add(nearestIndex);
+      point = markerComponents[nearestIndex];
+      distance = Math.sqrt(nearestD2);
+    }
+    if (!point) continue;
+    pairs.push({ index, corner: corner == null ? null : corner, templateX: tx, templateY: ty,
+      u, v, x: point.x, y: point.y, distance });
+  }
+  return pairs.sort((a, b) => a.index - b.index);
+}
+
+function findSheetCandidates(imageData, profile = getTemplateProfile()) {
+  const gray = grayscale(imageData), w = imageData.width, h = imageData.height;
+  const detection = profile.detection || {};
+  const threshold = Number.isFinite(detection.threshold) ? detection.threshold : 105;
+  // Preselection must see corner marks on sheets that occupy only part of the
+  // phone frame. Keep this more permissive than the legacy scanner threshold;
+  // the legacy fiducial detector and all answer-scoring code remain unchanged.
+  const preselectMinRatio = Number.isFinite(detection.preselectMinSideRatio)
+    ? detection.preselectMinSideRatio : (profile.key === 'BGD-TVL' ? 0.009 : (detection.minSideRatio || 0.003));
+  const preselectMinFloor = Number.isFinite(detection.preselectMinSideFloor)
+    ? detection.preselectMinSideFloor : (profile.key === 'BGD-TVL' ? 5 : (detection.minSideFloor || 4));
+  const minSide = Math.max(preselectMinFloor, Math.round(w * preselectMinRatio));
+  const components = connectedSquareComponents(gray, w, h, threshold, minSide,
+    Math.max(60, Math.round(w * 0.065)), detection.minSquareRatio || 0.58,
+    detection.maxSquareRatio || 1.58, detection.minDensity || 0.68);
+  // Keep a bounded set for predictable cost on live camera frames. The largest
+  // square-like components are the printed outer fiducials in the two profiles.
+  const pool = components.slice().sort((a, b) => b.w - a.w).slice(0, 24);
+  if (pool.length < 4) return [];
+
+  const targets = profile.outerMarkers;
+  const nonCornerCount = targets.filter(m => m[2] == null).length;
+  const expectedRatio = profile.form.w / profile.form.h;
+  const candidates = [];
+  for (let a = 0; a < pool.length - 3; a++) for (let b = a + 1; b < pool.length - 2; b++)
+    for (let c = b + 1; c < pool.length - 1; c++) for (let d = c + 1; d < pool.length; d++) {
+      const raw = [pool[a], pool[b], pool[c], pool[d]];
+      const sizes = raw.map(m => (m.w + m.h) / 2);
+      const minSize = Math.min(...sizes), maxSize = Math.max(...sizes);
+      if (minSize / Math.max(1, maxSize) < 0.43) continue;
+      const quad = orderQuad(raw);
+      if (!quad) continue;
+      const [tl, tr, br, bl] = quad;
+      const top = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+      const bottom = Math.hypot(br.x - bl.x, br.y - bl.y);
+      const left = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+      const right = Math.hypot(br.x - tr.x, br.y - tr.y);
+      const widthPx = (top + bottom) / 2, heightPx = (left + right) / 2;
+      const ratio = widthPx / Math.max(1, heightPx);
+      if (ratio < Math.max(0.42, expectedRatio * 0.62) || ratio > Math.min(0.92, expectedRatio * 1.25)) continue;
+      if (top / Math.max(1, bottom) < 0.42 || top / Math.max(1, bottom) > 2.35) continue;
+      if (left / Math.max(1, right) < 0.42 || left / Math.max(1, right) > 2.35) continue;
+      const area = Math.abs(quad.reduce((sum, p, i) => {
+        const q = quad[(i + 1) % 4]; return sum + p.x * q.y - q.x * p.y;
+      }, 0)) / 2;
+      if (area < w * h * 0.035) continue;
+
+      const corners = quad.map(p => ({ x: p.x / w, y: p.y / h }));
+      const pairs = buildPairsFromCorners(corners, pool, w, h, profile);
+      const cornerPairs = pairs.filter(p => p.corner != null);
+      const supportCount = pairs.length - cornerPairs.length;
+      // A candidate must have all four independent corners and at least one
+      // additional profile fiducial. A missing corner is never extrapolated.
+      if (cornerPairs.length !== 4 || pairs.length < Math.max(6, profile.cameraMinFiducials || 5) || supportCount < 2) continue;
+      const supportResiduals = pairs.filter(pair => pair.corner == null).map(pair => pair.distance || 0);
+      const maxSupportResidual = supportResiduals.length ? Math.max(...supportResiduals) : Infinity;
+      // Mixed corners from two different pages can form a plausible-looking
+      // quadrilateral. Its projected middle fiducials will not lie on the same
+      // homography. Reject that mixed-page geometry instead of ranking it.
+      const supportResidualLimit = Math.max(4, widthPx * 0.017);
+      if (maxSupportResidual > supportResidualLimit) continue;
+      const supportRatio = supportCount / Math.max(1, nonCornerCount);
+      const sizeConsistency = minSize / Math.max(1, maxSize);
+      const ratioScore = clamp(1 - Math.abs(ratio - expectedRatio) / 0.42, 0, 1);
+      const horizontalBalance = clamp(1 - Math.abs(Math.log(top / Math.max(1, bottom))) / 1.15, 0, 1);
+      const verticalBalance = clamp(1 - Math.abs(Math.log(left / Math.max(1, right))) / 1.15, 0, 1);
+      const density = raw.reduce((sum, m) => sum + (m.density || 0), 0) / raw.length;
+      const geometryScore = ratioScore * 0.55 + horizontalBalance * 0.225 + verticalBalance * 0.225;
+      const residualScore = clamp(1 - maxSupportResidual / supportResidualLimit, 0, 1);
+      const score = Math.round(20 * sizeConsistency + 25 * geometryScore + 40 * supportRatio
+        + 5 * clamp(density, 0, 1) + 10 * residualScore);
+      const center = { x: corners.reduce((sum, p) => sum + p.x, 0) / 4,
+        y: corners.reduce((sum, p) => sum + p.y, 0) / 4 };
+      const stabilityPoints = pairs.map(p => ({ index: p.index, x: p.x, y: p.y }));
+      if (score < 65) continue;
+      candidates.push({ corners, center, score, ratio: Number(ratio.toFixed(3)),
+        fiducialCount: pairs.length, supportCount, maxSupportResidual, stabilityPoints, pairs });
+    }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const unique = [];
+  for (const candidate of candidates) {
+    const duplicate = unique.some(existing => {
+      const centerDistance = Math.hypot(candidate.center.x - existing.center.x, candidate.center.y - existing.center.y);
+      const cornerDistance = candidate.corners.reduce((sum, p, i) => sum + Math.hypot(p.x - existing.corners[i].x, p.y - existing.corners[i].y), 0) / 4;
+      // Distinct sheets may be close together or almost aligned. Collapse
+      // only practically identical quadrilaterals, not merely nearby centers.
+      return centerDistance < 0.012 && cornerDistance < 0.015;
+    });
+    if (!duplicate) unique.push(candidate);
+    if (unique.length >= 8) break;
+  }
+  return unique;
+}
+
+function chooseSheetCandidate(candidates, selectedCenter = null) {
+  if (!candidates.length) return { selected: null, ambiguous: false };
+  if (selectedCenter && Number.isFinite(selectedCenter.x) && Number.isFinite(selectedCenter.y)) {
+    const nearest = candidates.map(candidate => {
+      const centerDistance = Math.hypot(candidate.center.x - selectedCenter.x, candidate.center.y - selectedCenter.y);
+      const cornerDistance = Array.isArray(selectedCenter.corners) && selectedCenter.corners.length === 4
+        ? candidate.corners.reduce((sum, point, index) => sum + Math.hypot(point.x - selectedCenter.corners[index].x, point.y - selectedCenter.corners[index].y), 0) / 4
+        : 0;
+      return { candidate, centerDistance, cornerDistance, d: centerDistance + cornerDistance * 0.65 };
+    }).sort((a, b) => a.d - b.d)[0];
+    const sameSheet = nearest && nearest.centerDistance <= 0.12
+      && (!Array.isArray(selectedCenter.corners) || nearest.cornerDistance <= 0.085);
+    return sameSheet
+      ? { selected: nearest.candidate, ambiguous: false, manuallySelected: true }
+      : { selected: null, ambiguous: false, selectedLost: true };
+  }
+  const first = candidates[0], second = candidates[1];
+  const ambiguous = !!second && second.score >= Math.max(58, first.score - 12);
+  return { selected: ambiguous ? null : first, ambiguous };
+}
+
 function warpToTemplate(input, pairs, profile = getTemplateProfile()) {
   const outW = profile.form.outW, outH = profile.form.outH;
   const SX = outW / profile.form.w, SY = outH / profile.form.h;
@@ -839,50 +1039,55 @@ function analyzeBlur(gray, w, h) {
   return sum2 / Math.max(1, n) - mean * mean;
 }
 
-function qualityForBitmap(bitmap, formType = 'BGD-TVL') {
+function qualityForBitmap(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
   const profile = getTemplateProfile(formType);
-  // Keep the camera frame's native pixel order and dimensions. The guide and
-  // marker tests work in the source coordinate system; no forced rotation.
   const best = chooseOrientation(bitmap, 720, [0], profile);
   const blur = analyzeBlur(best.gray, best.w, best.h);
-  const pairs = getOuterFiducialPairs(best.markers, profile);
-  const cornerMatches = matchCameraCorners(pairs, best.w, best.h, profile);
-  const matchedCornerCount = cornerMatches.filter(Boolean).length;
-  const topRightMatched = cornerMatches[1] === true;
-  // Both templates require any 3 of the 4 outer corners. BGD-HTK no longer
-  // requires the top-right corner specifically.
-  const enoughCornersMatched = matchedCornerCount >= 3;
+  const candidates = findSheetCandidates(best.image, profile);
+  const choice = chooseSheetCandidate(candidates, selectedCenter);
+  const selected = choice.selected;
   const markerCount = best.markers.length;
-  const expectedMarkers = profile.outerMarkers.length;
-  const xs = pairs.map(p => p.x), ys = pairs.map(p => p.y);
-  const ratio = xs.length >= 2 && ys.length >= 2
-    ? (Math.max(...xs) - Math.min(...xs)) / Math.max(1, Math.max(...ys) - Math.min(...ys)) : 0;
+  const matchedCornerCount = selected ? 4 : 0;
   const minFiducials = profile.cameraMinFiducials || 5;
-  const enoughFiducials = pairs.length >= minFiducials;
-  const ok = enoughFiducials && enoughCornersMatched && best.score > 5
-    && blur > 16 && ratio > 0.48 && ratio < 0.88;
+  const enoughFiducials = !!selected && selected.fiducialCount >= minFiducials;
+  const enoughCornersMatched = !!selected;
+  const ratio = selected?.ratio || 0;
+  const geometryOk = selected && selected.score >= 58 && ratio > 0.42 && ratio < 0.98;
+  const ok = !!selected && !choice.ambiguous && !choice.selectedLost && enoughFiducials
+    && enoughCornersMatched && geometryOk && blur > 16;
+  const leadingScore = candidates[0]?.score || 0;
+  // Keep the near-best alternatives on screen even after the user selects one,
+  // so a mistaken tap can be corrected without restarting the camera.
+  const contenders = candidates.filter(candidate => candidate.score >= leadingScore - 12).slice(0, 8);
   let reason;
-  if (!enoughFiducials) {
-    reason = profile.key === 'BGD-HTK'
-      ? `Chưa nhận đủ mốc vuông lớn của BGD-HTK · ${pairs.length}/${expectedMarkers} mốc (cần ít nhất ${minFiducials})`
-      : `Chưa thấy đủ các ô vuông đen lớn/nhỏ để canh phiếu · ${pairs.length}/${expectedMarkers} mốc ngoài`;
-  } else if (!enoughCornersMatched) {
-    reason = `Đã nhận ${pairs.length}/${expectedMarkers} mốc · hãy canh ít nhất 3/4 góc (hiện ${matchedCornerCount}/4)`;
+  if (choice.ambiguous) {
+    reason = `Phát hiện ${contenders.length} phiếu có độ tin cậy gần nhau · chạm vào khung phiếu muốn chấm`;
+  } else if (choice.selectedLost) {
+    reason = 'Không còn thấy phiếu đã chọn · hãy chạm chọn lại một khung phiếu';
+  } else if (!selected) {
+    reason = 'Chưa nhận diện được phiếu có đủ 4 góc · hãy đặt trọn phiếu vào khung';
+  } else if (!enoughFiducials) {
+    reason = `Đã thấy đủ 4 góc nhưng chỉ nhận ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · cần ít nhất ${minFiducials} mốc`;
+  } else if (selected.score < 58 || !geometryOk) {
+    reason = 'Hình học phiếu chưa khớp mẫu · căn thẳng và đặt trọn phiếu vào khung';
   } else if (blur <= 16) {
-    reason = 'Đã nhận mốc và khớp góc nhưng ảnh chưa đủ nét, giữ máy chắc hơn';
-  } else if (best.score <= 5 || ratio <= 0.48 || ratio >= 0.88) {
-    reason = 'Tư thế phiếu chưa khớp mẫu đã chọn; giữ nguyên hướng nguồn và căn trọn phiếu vào khung';
+    reason = 'Đã nhận đủ 4 góc nhưng ảnh chưa đủ nét, giữ máy chắc hơn';
   } else {
-    reason = `Đã khớp ${matchedCornerCount}/4 góc · ${pairs.length}/${expectedMarkers} mốc · ${profile.label} · sẵn sàng`;
+    reason = `Đã xác nhận đủ 4/4 góc · ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · ${profile.label} · sẵn sàng`;
   }
   return {
-    ok, formType: profile.key, formLabel: profile.label,
-    markerCount, fiducialCount: pairs.length, expectedFiducials: expectedMarkers,
-    minimumFiducials: minFiducials, sharpness: Math.round(blur), orientation: 0,
-    cornerMatches, matchedCornerCount, enoughCornersMatched, topRightMatched,
-    stabilityPoints: profile.key === 'BGD-HTK'
-      ? pairs.map(p => ({ index: p.index, x: p.x, y: p.y })).sort((a, b) => a.index - b.index)
-      : null,
+    ok, ambiguous: choice.ambiguous, selectedLost: !!choice.selectedLost,
+    candidates: contenders.map((candidate, index) => ({ index,
+      corners: candidate.corners, center: candidate.center, score: candidate.score, fiducialCount: candidate.fiducialCount })),
+    selectedCandidate: selected ? { corners: selected.corners, center: selected.center,
+      score: selected.score, fiducialCount: selected.fiducialCount } : null,
+    formType: profile.key, formLabel: profile.label, markerCount,
+    fiducialCount: selected?.fiducialCount || (candidates[0]?.fiducialCount || 0),
+    expectedFiducials: profile.outerMarkers.length, minimumFiducials: minFiducials,
+    sharpness: Math.round(blur), orientation: 0,
+    cornerMatches: selected ? [true, true, true, true] : [false, false, false, false],
+    matchedCornerCount, enoughCornersMatched, topRightMatched: !!selected,
+    stabilityPoints: selected?.stabilityPoints || null,
     ratio: Number(ratio.toFixed(3)), reason
   };
 }
@@ -903,7 +1108,7 @@ function normalizeActiveCounts(input = {}) {
   };
 }
 
-async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL') {
+async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL', selectedCandidate = null) {
   const profile = getTemplateProfile(formType);
   const activeCounts = normalizeActiveCounts(requestedCounts || {});
   // A camera capture explicitly passes 0 and is never rotated. Uploaded image
@@ -916,14 +1121,42 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
       : [0, 90, 180, 270];
   const best = chooseOrientation(bitmap, 1400, angles, profile);
   const warnings = [];
-  const fiducials = getOuterFiducialPairs(best.markers, profile);
   const minimumFiducials = profile.cameraMinFiducials || 5;
-  if (fiducials.length < minimumFiducials || best.score < 1) {
-    addWarning(warnings, `Chỉ nhận diện được ${fiducials.length}/${profile.outerMarkers.length} mốc định vị ngoài; cần chụp lại hoặc rà soát thủ công.`);
+  const candidateSet = findSheetCandidates(best.image, profile);
+  let choice;
+  if (selectedCandidate?.corners?.length === 4) {
+    const normalizedCorners = selectedCandidate.corners.map(p => ({ x: Number(p.x), y: Number(p.y) }));
+    const selectedCenter = {
+      x: normalizedCorners.reduce((sum, p) => sum + p.x, 0) / 4,
+      y: normalizedCorners.reduce((sum, p) => sum + p.y, 0) / 4,
+      corners: normalizedCorners
+    };
+    choice = chooseSheetCandidate(candidateSet, selectedCenter);
+  } else {
+    choice = chooseSheetCandidate(candidateSet, null);
+  }
+  if (choice.ambiguous) {
+    addWarning(warnings, `Ảnh có ${candidateSet.length} phiếu ứng viên với độ tin cậy gần nhau. Hãy chọn một phiếu trên màn hình camera hoặc chụp riêng từng phiếu.`);
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
+  }
+  if (choice.selectedLost) {
+    addWarning(warnings, 'Phiếu đã chọn không còn khớp với ảnh chụp cuối cùng. Vui lòng căn lại phiếu và chụp lại.');
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
+  }
+  if (!choice.selected) {
+    addWarning(warnings, 'Không tìm được một phiếu có đủ 4 góc và các mốc định vị cần thiết. Không chấm để tránh ghép nhầm góc từ nhiều phiếu.');
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
+  }
+  const fiducials = choice.selected.pairs;
+  if (fiducials.length < minimumFiducials) {
+    addWarning(warnings, `Chỉ nhận diện được ${fiducials.length}/${profile.outerMarkers.length} mốc định vị ngoài; cần ít nhất ${minimumFiducials}.`);
     return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
   }
   const cornerHits = new Set(fiducials.filter(p => p.corner != null).map(p => p.corner));
-  if (cornerHits.size < 4) addWarning(warnings, `Thiếu ${4 - cornerHits.size} mốc góc ngoài; đã dùng ${fiducials.length} mốc định vị còn lại để hiệu chỉnh.`);
+  if (cornerHits.size !== 4) {
+    addWarning(warnings, `Phiếu chưa thấy đủ 4/4 góc (hiện ${cornerHits.size}/4). Không chấm để tránh ghép nhầm góc từ nhiều phiếu.`);
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
+  }
   let warped;
   try { warped = warpToTemplate(best.image, fiducials, profile); }
   catch (err) {
@@ -1102,15 +1335,15 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
 }
 
 self.onmessage = async (event) => {
-  const { id, type, bitmap, orientation, activeCounts, answerKeys, formType } = event.data || {};
+  const { id, type, bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, selectedCenter } = event.data || {};
   try {
     if (!bitmap) throw new Error('Thiếu dữ liệu ảnh');
     if (type === 'quality') {
-      const result = qualityForBitmap(bitmap, formType);
+      const result = qualityForBitmap(bitmap, formType, selectedCenter);
       bitmap.close?.();
       self.postMessage({ id, type, result });
     } else if (type === 'scan') {
-      const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType);
+      const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate);
       bitmap.close?.();
       self.postMessage({ id, type, result });
     } else {
@@ -1124,4 +1357,4 @@ self.onmessage = async (event) => {
 };
 
 // Pure helpers are exposed for deterministic automated tests only.
-self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile };
+self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate };

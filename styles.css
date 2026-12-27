@@ -1504,3 +1504,37 @@ body.camera-live .shell>.step-nav{display:none!important;}
   body:not(.camera-live) .step-nav .step.active b,body:not(.camera-live) .step-nav .step.done b,
   body:not(.camera-live) .step-nav .step.active .step-number,body:not(.camera-live) .step-nav .step.done .step-number{color:#fff!important;}
 }
+
+
+/* Multi-sheet candidate selection overlay */
+.sheet-candidate-overlay{position:absolute;inset:0;width:100%;height:100%;z-index:5;display:none;overflow:visible;pointer-events:none}
+.sheet-candidate-overlay.visible{display:block}
+.sheet-candidate-polygon{fill:rgba(37,99,235,.10);stroke:#f6c453;stroke-width:3;vector-effect:non-scaling-stroke;pointer-events:all;cursor:pointer;filter:drop-shadow(0 1px 2px rgba(0,0,0,.65))}
+.sheet-candidate-polygon:focus{outline:none;stroke:#fff;stroke-width:5}
+.sheet-candidate-polygon.selected{fill:rgba(22,163,74,.16);stroke:#22c55e;stroke-width:4}
+.sheet-candidate-label{font:700 13px system-ui,sans-serif;fill:#fff;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:rgba(0,0,0,.78);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
+.sheet-candidate-label.selected{fill:#86efac}
+
+
+/* V.1.1.003: vivid four-corner sheet outline and corner X markers. */
+.sheet-candidate-polygon{
+  fill:rgba(57,255,20,.055)!important;
+  stroke:#39ff14!important;stroke-width:3.5!important;
+  stroke-linejoin:round;filter:drop-shadow(0 0 3px rgba(25,255,20,.9)) drop-shadow(0 1px 2px rgba(0,0,0,.9));
+  vector-effect:non-scaling-stroke;
+}
+.sheet-candidate-polygon.selected{
+  fill:rgba(57,255,20,.13)!important;stroke:#8cff00!important;stroke-width:5!important;
+  filter:drop-shadow(0 0 5px rgba(57,255,20,1)) drop-shadow(0 1px 2px rgba(0,0,0,.95));
+}
+.sheet-candidate-cross-shadow{
+  stroke:rgba(0,0,0,.92);stroke-width:8;stroke-linecap:round;
+  vector-effect:non-scaling-stroke;pointer-events:none;
+}
+.sheet-candidate-cross{
+  stroke:#39ff14;stroke-width:4.5;stroke-linecap:round;
+  vector-effect:non-scaling-stroke;pointer-events:none;
+  filter:drop-shadow(0 0 3px rgba(57,255,20,.95));
+}
+.sheet-candidate-cross.selected{stroke:#b7ff00;stroke-width:5.5;}
+.sheet-candidate-label{paint-order:stroke;stroke:rgba(0,0,0,.9);stroke-width:5px;}

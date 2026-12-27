@@ -64,6 +64,9 @@ let htkPreviousStabilityPoints = null;
 let htkCandidateSince = 0;
 let htkStableReady = false;
 let htkRemovalWarnAt = 0;
+let cameraCandidates = [];
+let selectedCameraCandidateCenter = null;
+let latestCameraCandidate = null;
 
 function makeSessionId() {
   return `SES-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
@@ -244,7 +247,7 @@ function updateHTKStabilityGate(result) {
   if (!result.ok) {
     const candidateAge = htkCandidateSince ? now - htkCandidateSince : Infinity;
     const candidateActuallyLost = (Number(result.fiducialCount) || 0) < (Number(result.minimumFiducials) || 5)
-      || (Number(result.matchedCornerCount) || 0) < 3;
+      || (Number(result.matchedCornerCount) || 0) < 4;
     const removedBeforeConfirmation = !autoLocked && !htkStableReady
       && candidateAge >= 250 && candidateActuallyLost;
     const reason = removedBeforeConfirmation
@@ -313,6 +316,7 @@ function setActiveSessionFormType(formType) {
   // geometry. This also handles changing the form while the camera is open.
   stableSince = 0;
   autoLocked = false;
+  selectedCameraCandidateCenter = null; latestCameraCandidate = null; cameraCandidates = [];
   resetHTKStability();
   if (cameraStream) layoutCameraGuide();
   if ($('cameraSubline')) $('cameraSubline').textContent = cameraStream
@@ -335,6 +339,7 @@ function switchSession(sessionId) {
   saveState();
   stableSince = 0;
   autoLocked = false;
+  selectedCameraCandidateCenter = null; latestCameraCandidate = null; cameraCandidates = [];
   resetHTKStability();
   if (cameraStream) layoutCameraGuide();
   toast(`Đã chuyển sang ${getActiveSession()?.name || 'phiên làm việc'}.`);
@@ -452,7 +457,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.24');
+    worker = new Worker('./scanner.worker.js?v=1.1.003');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -1425,7 +1430,7 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
     const scanConfig = sessionForScan?.config || config;
     const scanKeys = sessionForScan?.answerKeys || answerKeys;
     const scanSubject = previousRecord?.subject || sessionForScan?.subject || scanConfig.subject || config.subject;
-    const scan = await askWorker('scan', bitmap, { ...(Number.isInteger(options.orientation) ? { orientation: options.orientation } : {}), activeCounts: { p1: scanConfig.p1, p2: scanConfig.p2, p3: scanConfig.p3 }, answerKeys: clone(scanKeys), formType });
+    const scan = await askWorker('scan', bitmap, { ...(Number.isInteger(options.orientation) ? { orientation: options.orientation } : {}), ...(options.selectedCandidate?.corners?.length === 4 ? { selectedCandidate: options.selectedCandidate } : {}), activeCounts: { p1: scanConfig.p1, p2: scanConfig.p2, p3: scanConfig.p3 }, answerKeys: clone(scanKeys), formType });
     const context = options.preserveContext && previousRecord
       ? { room: previousRecord.room, className: previousRecord.className, formType,
           sessionId: sessionIdForScan, subject: scanSubject }
@@ -1539,6 +1544,11 @@ function updateScanCounters() {
 }
 
 function updateQualityUI(result) {
+  cameraCandidates = Array.isArray(result.candidates) ? result.candidates : [];
+  latestCameraCandidate = result.selectedCandidate || null;
+  renderSheetCandidateOverlay();
+  const guideCenter = $('guideCenter');
+  if (guideCenter) guideCenter.style.display = result.ambiguous ? 'none' : '';
   const el = $('qualityStatus');
   el.classList.toggle('good', !!result.ok);
   el.innerHTML = `<span class="status-dot"></span><span>${escapeHtml(result.reason || (result.ok ? 'Phiếu sẵn sàng' : 'Đang tìm phiếu'))}</span>`;
@@ -1555,6 +1565,86 @@ function updateQualityUI(result) {
   const matched = Number(result.matchedCornerCount ?? cornerMatches.filter(Boolean).length);
   $('alignQuality').textContent = result.ok ? `Đủ ${matched}/4 góc · sẵn sàng` : `Khớp ${matched}/4 góc`;
   // Camera input remains in the native orientation supplied by the device.
+}
+
+function renderSheetCandidateOverlay() {
+  const stage = $('cameraStage'), svg = $('sheetCandidateOverlay'), video = $('cameraVideo');
+  if (!stage || !svg || !video || !video.videoWidth || !video.videoHeight) return;
+  const sw = stage.clientWidth, sh = stage.clientHeight;
+  const scale = Math.min(sw / video.videoWidth, sh / video.videoHeight);
+  const contentW = video.videoWidth * scale, contentH = video.videoHeight * scale;
+  const left = (sw - contentW) / 2, top = (sh - contentH) / 2;
+  svg.setAttribute('viewBox', `0 0 ${sw} ${sh}`);
+  svg.setAttribute('width', String(sw)); svg.setAttribute('height', String(sh));
+  svg.innerHTML = '';
+  const ns = 'http://www.w3.org/2000/svg';
+  // Highlight the currently accepted candidate (automatic or user-selected).
+  // Candidate points are normalized to the native camera frame, so map them
+  // through the same object-fit:contain geometry used by the live video.
+  const activeCenter = selectedCameraCandidateCenter || latestCameraCandidate?.center || null;
+  const selectedMatch = activeCenter ? cameraCandidates.map((candidate, index) => ({ index,
+    d: Math.hypot(candidate.center.x - activeCenter.x, candidate.center.y - activeCenter.y) }))
+    .sort((a, b) => a.d - b.d)[0] : null;
+  const isSelected = (_candidate, index) => !!selectedMatch && selectedMatch.index === index && selectedMatch.d < 0.20;
+  const addLine = (x1, y1, x2, y2, className) => {
+    const line = document.createElementNS(ns, 'line');
+    line.setAttribute('x1', String(x1)); line.setAttribute('y1', String(y1));
+    line.setAttribute('x2', String(x2)); line.setAttribute('y2', String(y2));
+    line.setAttribute('class', className);
+    line.setAttribute('aria-hidden', 'true');
+    svg.appendChild(line);
+  };
+  cameraCandidates.forEach((candidate, index) => {
+    const points = candidate.corners.map(p => ({ x: left + p.x * contentW, y: top + p.y * contentH }));
+    const pts = points.map(p => `${p.x},${p.y}`).join(' ');
+    const selected = isSelected(candidate, index);
+    const polygon = document.createElementNS(ns, 'polygon');
+    polygon.setAttribute('points', pts);
+    polygon.setAttribute('class', `sheet-candidate-polygon${selected ? ' selected' : ''}`);
+    polygon.setAttribute('tabindex', '0');
+    polygon.setAttribute('role', 'button');
+    polygon.setAttribute('aria-label', `Chọn phiếu ${index + 1}, điểm khớp ${candidate.score}`);
+    polygon.dataset.candidateIndex = String(index);
+    polygon.addEventListener('click', () => selectCameraCandidate(index));
+    polygon.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectCameraCandidate(index); }
+    });
+    svg.appendChild(polygon);
+
+    // Add a high-contrast X exactly at each detected sheet corner. A dark
+    // under-stroke keeps the neon-green marker visible over both paper and
+    // dark surroundings. The markers are visual only and never alter scan data.
+    const crossHalf = selected ? 9 : 8;
+    points.forEach(point => {
+      const x = point.x, y = point.y, h = crossHalf;
+      addLine(x - h, y - h, x + h, y + h, 'sheet-candidate-cross-shadow');
+      addLine(x - h, y + h, x + h, y - h, 'sheet-candidate-cross-shadow');
+      addLine(x - h, y - h, x + h, y + h, `sheet-candidate-cross${selected ? ' selected' : ''}`);
+      addLine(x - h, y + h, x + h, y - h, `sheet-candidate-cross${selected ? ' selected' : ''}`);
+    });
+
+    const cx = left + candidate.center.x * contentW;
+    const cy = top + candidate.center.y * contentH;
+    const label = document.createElementNS(ns, 'text');
+    label.setAttribute('x', String(cx)); label.setAttribute('y', String(cy));
+    label.setAttribute('class', `sheet-candidate-label${selected ? ' selected' : ''}`);
+    label.textContent = `Phiếu ${index + 1}`;
+    svg.appendChild(label);
+  });
+  svg.classList.toggle('visible', cameraCandidates.length > 0 && !!cameraStream);
+}
+
+function selectCameraCandidate(index) {
+  const candidate = cameraCandidates[index];
+  if (!candidate) return;
+  selectedCameraCandidateCenter = { x: candidate.center.x, y: candidate.center.y, corners: candidate.corners.map(p => ({ x: p.x, y: p.y })) };
+  latestCameraCandidate = null;
+  autoLocked = false;
+  stableSince = 0;
+  badQualityFrames = 0;
+  resetHTKStability();
+  renderSheetCandidateOverlay();
+  toast(`Đã chọn Phiếu ${index + 1}. Giữ phiếu yên để camera xác nhận đủ 4 góc.`);
 }
 
 function layoutCameraGuide() {
@@ -1595,6 +1685,7 @@ function layoutCameraGuide() {
   guide.style.top = `${contentTop + (contentH - guideH) / 2}px`;
 
   $('cameraSubline').textContent = `${FORM_TYPES[formType] || 'Phiếu đang chọn'} · nguồn camera nguyên bản ${video.videoWidth}×${video.videoHeight} · không xoay`;
+  renderSheetCandidateOverlay();
 }
 
 async function startCamera() {
@@ -1616,6 +1707,9 @@ async function startCamera() {
     if (!cameraVideo.videoWidth || !cameraVideo.videoHeight) {
       await new Promise(resolve => cameraVideo.addEventListener('loadedmetadata', resolve, { once: true }));
     }
+    selectedCameraCandidateCenter = null;
+    latestCameraCandidate = null;
+    cameraCandidates = [];
     document.body.classList.add('camera-live');
     layoutCameraGuide();
     $('cameraSubline').textContent = `Đang nhận dạng theo ${FORM_TYPES[getActiveFormType()]} · nguồn camera nguyên bản ${cameraVideo.videoWidth}×${cameraVideo.videoHeight} · không xoay`;
@@ -1641,10 +1735,10 @@ async function pollCameraQuality() {
   try {
     const bitmap = await createImageBitmap($('cameraVideo'));
     const qualityFormType = getActiveFormType();
-    const result = await askWorker('quality', bitmap, { formType: qualityFormType });
+    const result = await askWorker('quality', bitmap, { formType: qualityFormType, ...(selectedCameraCandidateCenter ? { selectedCenter: selectedCameraCandidateCenter } : {}) });
 
     if (qualityFormType === 'BGD-HTK') {
-      // HTK-specific gate: the worker requires any >=3 of 4 corners. One
+      // HTK-specific gate: all four sheet corners must be visible. One
       // consecutive-frame comparison rejects visible movement; no 2-second
       // timer and no 3-check counter are used.
       const gate = updateHTKStabilityGate(result);
@@ -1697,6 +1791,9 @@ function stopCamera() {
   clearTimeout(qualityTimer);
   if (cameraStream) cameraStream.getTracks().forEach(t => t.stop());
   cameraStream = null;
+  cameraCandidates = []; selectedCameraCandidateCenter = null; latestCameraCandidate = null;
+  $('sheetCandidateOverlay')?.classList.remove('visible');
+  if ($('sheetCandidateOverlay')) $('sheetCandidateOverlay').innerHTML = '';
   resetHTKStability();
   hideCameraResultBanner();
   document.body.classList.remove('camera-live');
@@ -1730,9 +1827,16 @@ async function captureAndScan(fromAuto = false) {
   const bitmap = await createImageBitmap(canvas);
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.94));
   if (!blob) { bitmap.close?.(); toast('Không tạo được ảnh từ camera.'); return; }
+  const candidateForScan = latestCameraCandidate?.corners?.length === 4
+    ? { corners: latestCameraCandidate.corners.map(p => ({ x: p.x, y: p.y })) } : null;
+  if (!candidateForScan) { bitmap.close?.(); toast('Chưa xác nhận được đủ 4 góc của phiếu. Chọn phiếu hoặc căn chỉnh lại.'); return; }
+  selectedCameraCandidateCenter = null;
+  latestCameraCandidate = null;
+  cameraCandidates = [];
+  renderSheetCandidateOverlay();
   $('captureBtn').disabled = true;
   if (fromAuto) $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đã nhận phiếu · đang chấm…</span>';
-  await processPhoto(bitmap, blob, `camera_${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, { orientation: 0 });
+  await processPhoto(bitmap, blob, `camera_${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, { orientation: 0, selectedCandidate: candidateForScan });
   autoLocked = true;
   stableSince = 0;
   resetHTKStability();
@@ -2263,7 +2367,7 @@ function wireEvents() {
   $('autoMode').addEventListener('change', () => {
     stableSince = 0;
     if ($('autoMode').checked) {
-      toast('Đã bật tự động chấm. Khi khớp ít nhất 3/4 góc và ảnh rõ, app sẽ tự chụp.');
+      toast('Đã bật tự động chấm. Khi xác nhận đủ 4/4 góc và ảnh rõ, app sẽ tự chụp.');
     } else {
       toast('Đã tắt tự động chấm. Hãy nhấn “Chụp và chấm” khi phiếu đã vào khung.');
     }
