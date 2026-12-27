@@ -1746,3 +1746,8 @@ body.camera-live .shell>.step-nav{display:none!important;}
     padding:11px 12px!important;
   }
 }
+
+
+/* V.1.1.012: compact section headers after removing explanatory copy. */
+.section-heading-compact { min-height: 0; margin-block: 0 8px; padding-block: 0; }
+.batch-panel-label, .export-panel-label { min-width: 0; }

@@ -12,8 +12,8 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.011</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.011">
+  <title>Chấm TN · V.1.1.012</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.012">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script defer src="app.js?v=1.1.010"></script>
@@ -22,7 +22,7 @@
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/icon-192.png" alt="Logo Chấm TN" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.011</i></b><small>CHẤM PHIẾU TRẮC NGHIỆM</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.012</i></b><small>CHẤM PHIẾU TRẮC NGHIỆM</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -48,8 +48,7 @@
     </nav>
 
     <section id="step1" class="step-panel active">
-      <div class="section-heading">
-        <div><div class="eyebrow">BƯỚC 1 / THIẾT LẬP</div><h2>Thiết lập phiên chấm &amp; nạp đáp án</h2><p>Tạo hoặc chọn phiên, cấu hình môn thi, quản lý danh sách SBD và nhập đáp án cho từng mã đề.</p></div>
+      <div class="section-heading section-heading-compact">
         <span class="muted-tag">Lưu tự động trên trình duyệt</span>
       </div>
       <section class="panel session-manager" aria-label="Thông tin bài kiểm tra">
@@ -159,8 +158,7 @@
     </section>
 
     <section id="step2" class="step-panel">
-      <div class="section-heading step-section-heading">
-        <div><div class="eyebrow">BƯỚC 2 / CAMERA</div><h2>Chấm bài bằng Camera</h2><p>Mở camera để quét từng phiếu hoặc chọn ảnh có sẵn để chấm theo lô.</p></div>
+      <div class="section-heading step-section-heading section-heading-compact">
         <span class="live-tag">Xử lý trực tiếp trên thiết bị</span>
       </div>
       <div class="camera-grid">
@@ -223,13 +221,12 @@
           <div id="lastScanCard" class="last-scan empty-state"><div class="empty-icon">▧</div><b>Chưa có phiếu</b><span>Ảnh và kết quả sẽ xuất hiện tại đây.</span></div>
         </aside>
       </div>
-      <div class="panel batch-panel"><div><div class="panel-kicker">CHẤM THEO LÔ</div><b>Đã có ảnh chụp sẵn?</b><p>Chọn nhiều ảnh JPG/PNG để chấm liên tiếp, hoặc dùng lại bộ ảnh gốc đã lưu trong phiên này.</p></div><div class="batch-actions"><label class="button button-quiet file-button">Chọn nhiều ảnh<input id="batchFiles" type="file" accept="image/*" multiple hidden></label><button id="rescanSavedBtn" class="button button-quiet" type="button">Chấm lại ảnh đã lưu</button></div></div>
+      <div class="panel batch-panel"><div class="batch-panel-label"><div class="panel-kicker">CHẤM THEO LÔ</div></div><div class="batch-actions"><label class="button button-quiet file-button">Chọn nhiều ảnh<input id="batchFiles" type="file" accept="image/*" multiple hidden></label><button id="rescanSavedBtn" class="button button-quiet" type="button">Chấm lại ảnh đã lưu</button></div></div>
       <div class="bottom-actions"><button class="button button-quiet" data-goto="1" type="button">← Quay lại thiết lập</button><button class="button button-primary button-next" data-goto="3" type="button">Xem bảng kết quả <span>→</span></button></div>
     </section>
 
     <section id="step3" class="step-panel">
-      <div class="section-heading">
-        <div><div class="eyebrow">BƯỚC 3 / KẾT QUẢ</div><h2>Xuất kết quả</h2><p>Kiểm tra bảng điểm, lọc theo phiên/phòng/lớp và xuất Excel hoặc bộ ảnh để lưu trữ, đối soát.</p></div>
+      <div class="section-heading section-heading-compact">
         <span class="result-count" id="resultCountTag">0 phiếu</span>
       </div>
       <div class="summary-toggle-row">
@@ -246,7 +243,7 @@
         <div class="table-wrap"><table class="results-table"><thead><tr><th scope="col">SBD</th><th scope="col">Điểm</th><th scope="col">Trạng thái</th><th scope="col">Ảnh</th></tr></thead><tbody id="resultsBody"><tr><td colspan="4" class="table-empty">Chưa có dữ liệu. Hãy chấm ảnh ở Bước 2.</td></tr></tbody></table></div>
         <div class="table-foot"><span id="tableFootText">Kết quả được lưu trên trình duyệt hiện tại.</span><button id="clearResultsBtn" class="text-button danger-text" type="button">Xóa kết quả phiên này</button></div>
       </div>
-      <div class="panel export-panel"><div><div class="panel-kicker">LƯU TRỮ & ĐỐI SOÁT</div><b>Ảnh gốc, ảnh căn chỉnh và chấm lại</b><p>File Excel có cột ghi chú nghi ngờ. File ZIP tách riêng ảnh gốc và ảnh đã vẽ vòng đánh dấu.</p></div><div class="export-actions"><button id="exportOriginalsBtn" class="button button-quiet" type="button">Ảnh gốc</button><button id="exportOverlaysBtn" class="button button-quiet" type="button">Ảnh đã chấm</button><label class="button button-quiet file-button">Chấm lại từ ảnh gốc<input id="rescoreFiles" type="file" accept="image/*" multiple hidden></label></div></div>
+      <div class="panel export-panel"><div class="export-panel-label"><div class="panel-kicker">LƯU TRỮ & ĐỐI SOÁT</div></div><div class="export-actions"><button id="exportOriginalsBtn" class="button button-quiet" type="button">Ảnh gốc</button><button id="exportOverlaysBtn" class="button button-quiet" type="button">Ảnh đã chấm</button><label class="button button-quiet file-button">Chấm lại từ ảnh gốc<input id="rescoreFiles" type="file" accept="image/*" multiple hidden></label></div></div>
       <div class="bottom-actions"><button class="button button-quiet" data-goto="2" type="button">← Quay lại chấm bài</button><span class="subtle-copy">Nhấn vào một dòng để chỉnh sửa thông tin hoặc đáp án.</span></div>
     </section>
   </main>

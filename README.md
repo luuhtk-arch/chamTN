@@ -1,4 +1,15 @@
-# Chấm TN V.1.1.011
+# Chấm TN V.1.1.012
+
+## Tinh gọn giao diện
+
+- Gỡ dòng BƯỚC 1 / THIẾT LẬP, tiêu đề và mô tả giới thiệu của bước Thiết lập; giữ nhãn lưu tự động và toàn bộ trường nhập/nút thao tác.
+- Gỡ dòng BƯỚC 2 / CAMERA, tiêu đề và mô tả giới thiệu của bước Camera; giữ trạng thái thiết bị, vùng camera và các nút.
+- Gỡ câu hỏi và mô tả trong khu vực Chấm theo lô; giữ nhãn khu vực, nút chọn nhiều ảnh và chấm lại ảnh đã lưu.
+- Gỡ dòng BƯỚC 3 / KẾT QUẢ, tiêu đề và mô tả giới thiệu của bước Kết quả; giữ số lượng phiếu, thống kê, bảng điểm và nút xuất.
+- Gỡ tiêu đề và mô tả giới thiệu trong khu vực Lưu trữ & Đối soát; giữ nguyên các nút xuất ảnh và chấm lại từ ảnh gốc.
+- Không thay đổi app.js, scanner.worker.js hoặc logic xử lý.
+- Cập nhật cache PWA để tải giao diện mới.
+
 
 ## Nhận diện nhiều phiếu chồng lên nhau
 
