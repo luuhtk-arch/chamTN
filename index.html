@@ -12,17 +12,17 @@
   <link rel="icon" type="image/svg+xml" href="assets/tvl-omr-icon.svg">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>TVL-OMR · V1.21</title>
-  <link rel="stylesheet" href="styles.css?v=1.20">
+  <title>TVL-OMR · V1.22</title>
+  <link rel="stylesheet" href="styles.css?v=1.22">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.20"></script>
+  <script defer src="app.js?v=1.22"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="TVL-OMR">
       <span class="brand-mark"><img src="assets/tvl-omr-icon.svg" alt="" width="38" height="38"></span>
-      <span><b>TVL-OMR <i class="version-badge">V1.21</i></b><small>TRỢ LÝ CHẤM TRẮC NGHIỆM</small></span>
+      <span><b>TVL-OMR <i class="version-badge">V1.22</i></b><small>TRỢ LÝ CHẤM TRẮC NGHIỆM</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -41,17 +41,26 @@
       <div class="intro-note"><span class="note-icon">✦</span><span><b>Phiếu TLTN 2025</b><small>SBD 8 số · Mã đề 4 số · 3 phần</small></span></div>
     </section>
 
-    <nav class="step-nav" aria-label="Các bước">
-      <button class="step active" data-step="1"><span>01</span><b>Thiết lập</b><small>Môn & đáp án</small></button>
-      <span class="step-line"></span>
-      <button class="step" data-step="2"><span>02</span><b>Chấm bài</b><small>Camera & ảnh phiếu</small></button>
-      <span class="step-line"></span>
-      <button class="step" data-step="3"><span>03</span><b>Kết quả</b><small>Bảng điểm & xuất file</small></button>
+    <nav class="step-nav" aria-label="Quy trình chấm bài gồm 3 bước">
+      <button class="step active" data-step="1">
+        <span class="step-number">01</span>
+        <span class="step-copy"><b>Thiết lập phiên chấm &amp; nạp đáp án</b><small>Phiên · môn thi · ngân hàng đáp án</small></span>
+      </button>
+      <span class="step-line" aria-hidden="true"></span>
+      <button class="step" data-step="2">
+        <span class="step-number">02</span>
+        <span class="step-copy"><b>Chấm bài bằng Camera</b><small>Quét phiếu · rà soát</small></span>
+      </button>
+      <span class="step-line" aria-hidden="true"></span>
+      <button class="step" data-step="3">
+        <span class="step-number">03</span>
+        <span class="step-copy"><b>Xuất kết quả</b><small>Bảng điểm · Excel · ảnh</small></span>
+      </button>
     </nav>
 
     <section id="step1" class="step-panel active">
       <div class="section-heading">
-        <div><div class="eyebrow">BƯỚC 1 / THIẾT LẬP</div><h2>Phiên làm việc và đáp án</h2><p>Mỗi phiên lưu riêng môn thi, đáp án và danh sách thí sinh.</p></div>
+        <div><div class="eyebrow">BƯỚC 1 / THIẾT LẬP</div><h2>Thiết lập phiên chấm &amp; nạp đáp án</h2><p>Tạo hoặc chọn phiên, cấu hình môn thi, quản lý danh sách SBD và nhập đáp án cho từng mã đề.</p></div>
         <span class="muted-tag">Lưu tự động trên trình duyệt</span>
       </div>
       <section class="panel session-manager" aria-label="Quản lý phiên làm việc">
@@ -160,6 +169,10 @@
     </section>
 
     <section id="step2" class="step-panel">
+      <div class="section-heading step-section-heading">
+        <div><div class="eyebrow">BƯỚC 2 / CAMERA</div><h2>Chấm bài bằng Camera</h2><p>Mở camera để quét từng phiếu hoặc chọn ảnh có sẵn để chấm theo lô.</p></div>
+        <span class="live-tag">Xử lý trực tiếp trên thiết bị</span>
+      </div>
       <div class="camera-grid">
         <div class="panel camera-panel">
           <div class="camera-head"><div><b>Camera chấm bài</b><small id="cameraSubline">Chưa kết nối camera</small></div><div class="camera-head-actions"><label class="switch-label"><input id="autoMode" type="checkbox" checked><span class="switch"></span><b>Tự động chấm</b></label><button id="startCameraBtn" class="button button-primary" type="button">Mở camera</button></div></div>
@@ -220,7 +233,7 @@
 
     <section id="step3" class="step-panel">
       <div class="section-heading">
-        <div><div class="eyebrow">BƯỚC 3 / KẾT QUẢ</div><h2>Bảng điểm và cảnh báo</h2><p>Chỉ cảnh báo khi sai mã đề hoặc trùng phiếu.</p></div>
+        <div><div class="eyebrow">BƯỚC 3 / KẾT QUẢ</div><h2>Xuất kết quả</h2><p>Kiểm tra bảng điểm, lọc theo phiên/phòng/lớp và xuất Excel hoặc bộ ảnh để lưu trữ, đối soát.</p></div>
         <span class="result-count" id="resultCountTag">0 phiếu</span>
       </div>
       <div class="result-summary-grid">
