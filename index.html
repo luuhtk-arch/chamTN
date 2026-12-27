@@ -3,26 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#2563eb">
+  <meta name="theme-color" content="#173a75">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="TVL-OMR">
+  <meta name="apple-mobile-web-app-title" content="Chấm TN">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="assets/tvl-omr-icon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm Phiếu THPT · TVL-OMR V1.25</title>
-  <link rel="stylesheet" href="styles.css?v=1.25">
+  <title>Chấm TN · V.1.1.001</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.001">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.25"></script>
+  <script defer src="app.js?v=1.1.001"></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#" aria-label="TVL-OMR">
-      <span class="brand-mark"><img src="assets/tvl-omr-icon.svg" alt="" width="38" height="38"></span>
-      <span><b>Chấm Phiếu THPT <i class="version-badge">V1.25</i></b><small>CHUẨN CẤU TRÚC 2025 · 3 PHẦN</small></span>
+    <a class="brand" href="#" aria-label="Chấm TN">
+      <span class="brand-mark"><img src="assets/cham-tn-logo.svg" alt="" width="42" height="42"></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.001</i></b><small>CHẤM PHIẾU TRẮC NGHIỆM</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -42,9 +42,9 @@
     </section>
 
     <nav class="step-nav" aria-label="Quy trình chấm bài gồm 3 bước">
-      <button class="step active" data-step="1" type="button" aria-current="step"><b>Thiết lập</b></button>
-      <button class="step" data-step="2" type="button"><b>Chấm bài</b></button>
-      <button class="step" data-step="3" type="button"><b>Kết quả</b></button>
+      <button class="step active" data-step="1" type="button" aria-current="step"><span class="step-number" aria-hidden="true">1</span><b>Thiết lập</b></button>
+      <button class="step" data-step="2" type="button"><span class="step-number" aria-hidden="true">2</span><b>Chấm bài</b></button>
+      <button class="step" data-step="3" type="button"><span class="step-number" aria-hidden="true">3</span><b>Kết quả</b></button>
     </nav>
 
     <section id="step1" class="step-panel active">

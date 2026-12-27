@@ -1,12 +1,12 @@
-/* TVL-OMR V1.25 PWA service worker: app-shell cache with safe offline fallback. */
+/* Chấm TN V.1.1.001 PWA service worker. */
 'use strict';
-const CACHE_NAME = 'tvl-omr-shell-v1.25';
-const RUNTIME_CACHE = 'tvl-omr-runtime-v1.25';
+const CACHE_NAME = 'cham-tn-shell-v1.1.001';
+const RUNTIME_CACHE = 'cham-tn-runtime-v1.1.001';
 const SHELL_FILES = [
   './', './index.html', './styles.css', './app.js', './scanner.worker.js',
-  './manifest.webmanifest', './assets/tvl-omr-icon.svg',
-  './assets/icon-192.png', './assets/icon-512.png',
-  './assets/icon-maskable-512.png', './assets/apple-touch-icon.png'
+  './manifest.webmanifest', './assets/cham-tn-logo.svg',
+  './assets/icon-192.png', './assets/icon-512.png', './assets/icon-maskable-512.png',
+  './assets/apple-touch-icon.png', './assets/favicon-32.png'
 ];
 
 self.addEventListener('install', event => {
@@ -18,8 +18,7 @@ self.addEventListener('install', event => {
         const response = await fetch(url, { cache: 'reload' });
         if (response.ok) await cache.put(url, response);
       } catch (error) {
-        // An individual asset failure must not prevent the app from installing.
-        console.warn('TVL-OMR cache skipped:', path, error);
+        console.warn('Chấm TN cache skipped:', path, error);
       }
     }));
     await self.skipWaiting();
@@ -29,7 +28,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key.startsWith('tvl-omr-') && ![CACHE_NAME, RUNTIME_CACHE].includes(key)).map(key => caches.delete(key)));
+    await Promise.all(keys.filter(key => (key.startsWith('tvl-omr-') || key.startsWith('cham-tn-')) && ![CACHE_NAME, RUNTIME_CACHE].includes(key)).map(key => caches.delete(key)));
     await self.clients.claim();
   })());
 });
@@ -38,9 +37,6 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-
-  // Cache CDN libraries after first successful load so a previously opened app
-  // can still start when the device temporarily has no connection.
   if (url.origin !== self.location.origin) {
     if (request.destination !== 'script' && request.destination !== 'style') return;
     event.respondWith((async () => {
@@ -57,7 +53,6 @@ self.addEventListener('fetch', event => {
     })());
     return;
   }
-
   const isNavigation = request.mode === 'navigate';
   event.respondWith((async () => {
     const shell = await caches.open(CACHE_NAME);

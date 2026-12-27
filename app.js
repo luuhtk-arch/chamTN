@@ -2344,7 +2344,7 @@ function setupPWAInstall() {
     deferredInstallPrompt.prompt();
     try {
       const choice = await deferredInstallPrompt.userChoice;
-      if (choice?.outcome === 'accepted') toast('Đã bắt đầu cài TVL-OMR lên màn hình chính.');
+      if (choice?.outcome === 'accepted') toast('Đã bắt đầu cài Chấm TN lên màn hình chính.');
     } catch (err) {
       console.warn('Install prompt:', err);
     }
@@ -2354,7 +2354,7 @@ function setupPWAInstall() {
   window.addEventListener('appinstalled', () => {
     installButton.hidden = true;
     deferredInstallPrompt = null;
-    toast('TVL-OMR đã được cài đặt.');
+    toast('Chấm TN đã được cài đặt.');
   });
   if (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true) {
     installButton.hidden = true;

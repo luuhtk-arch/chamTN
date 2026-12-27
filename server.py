@@ -1,4 +1,4 @@
-"""TVL-OMR local static server. Camera/PWA require localhost or HTTPS."""
+"""Chấm TN local static server. Camera/PWA require localhost or HTTPS."""
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 import mimetypes
