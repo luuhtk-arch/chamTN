@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.005
+# Chấm TN V.1.1.006
 
 ## Nhận diện nhiều phiếu chồng lên nhau
 
@@ -24,13 +24,13 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 ## Nhận diện ứng dụng
 
 - Tên ứng dụng: **Chấm TN**.
-- Mã phiên bản: **V.1.1.005**.
+- Mã phiên bản: **V.1.1.006**.
 - Logo dấu tích do người dùng cung cấp tiếp tục được dùng cho biểu tượng ứng dụng, favicon và PWA.
-- Service Worker dùng cache release `v1.1.005`.
+- Service Worker dùng cache release `v1.1.006`.
 
 ## Chạy ứng dụng
 
-1. Giải nén thư mục `Cham-TN_V.1.1.005`.
+1. Giải nén thư mục `Cham-TN_V.1.1.006`.
 2. Trên Windows, chạy `CHAY_APP_WINDOWS.bat`.
 3. Mở `http://localhost:8000`.
 4. Để dùng camera và cài PWA trên điện thoại, triển khai ứng dụng trên HTTPS.
@@ -74,3 +74,13 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Khi đang chờ lấy phiếu cũ ra, nút chụp bị khóa; trạng thái camera nhắc người dùng lấy phiếu cũ khỏi khung để tránh chấm trùng.
 - Giữ nguyên việc kiểm tra đủ 4 góc và xác nhận chất lượng ảnh chụp cuối. Không thay đổi scanner.worker.js, thuật toán đọc SBD/mã đề/đáp án và tính điểm.
 - Làm mảnh đường viền nhận diện, giảm độ phủ nền và giảm độ dày dấu X để quan sát nội dung phiếu rõ hơn.
+
+
+## V.1.1.006 – Điều chỉnh nhịp xác nhận và thời gian khóa sau chấm
+
+- Cửa sổ xác nhận camera còn 3 lần kiểm tra; tối thiểu 2 lần hợp lệ. Chu kỳ lấy mẫu 400 ms để cửa sổ 3 mẫu trải trên ít nhất 800 ms.
+- Điều kiện chuyển động và xác nhận đủ 4 góc/mốc phụ vẫn được giữ; chỉ thay số lần và thời gian xác nhận.
+- Sau khi chấm thành công, khóa thao tác chụp trong 5 giây. Hết thời gian tự mở lại nếu phiếu vẫn đạt điều kiện nhận diện.
+- Đã bỏ theo dõi tọa độ phiếu vừa chấm và điều kiện chờ phiếu cũ biến mất trong 3 lần kiểm tra. Không còn cơ chế chặn lần chụp tiếp theo dựa trên nhận dạng phiếu cũ.
+- Bỏ tạo dấu vân tay ảnh và chữ ký nội dung để cảnh báo/chặn phiếu trùng; không còn đánh dấu kết quả là “Trùng phiếu”. Trạng thái rà soát vẫn kiểm tra mã đề không hợp lệ/không có khóa.
+- Không thay đổi scanner.worker.js, tọa độ đọc đáp án, cách đọc SBD/mã đề, thuật toán chấm và cấu trúc dữ liệu phiên.

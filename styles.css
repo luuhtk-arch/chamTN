@@ -1540,7 +1540,7 @@ body.camera-live .shell>.step-nav{display:none!important;}
 .sheet-candidate-label{paint-order:stroke;stroke:rgba(0,0,0,.9);stroke-width:5px;}
 
 
-/* Chấm TN V.1.1.005: thin, transparent sheet guide to preserve paper visibility. */
+/* Chấm TN V.1.1.006: thin, transparent sheet guide to preserve paper visibility. */
 .sheet-candidate-polygon{
   fill:rgba(57,255,20,.018)!important;
   stroke:#39e85a!important;
