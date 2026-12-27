@@ -57,12 +57,16 @@ let toastTimer = null;
 let resultImageObjectUrl = null;
 let lastScanRecordId = null;
 let cameraResultTimer = null;
-// BGD-HTK uses a single consecutive-frame motion comparison. No 2-second
-// hold timer and no 3-check counter. BGD-TVL keeps its original capture path.
-const HTK_MOTION_THRESHOLD_PX = 2.4;
-let htkPreviousStabilityPoints = null;
-let htkCandidateSince = 0;
-let htkStableReady = false;
+// Shared stability gate for both supported forms: 4 of the latest 5 samples
+// over at least 600 ms, tolerating one transient missed detection.
+const CAMERA_STABILITY_WINDOW = 5;
+const CAMERA_STABILITY_MIN_VALID = 4;
+const CAMERA_STABILITY_MIN_AGE_MS = 600;
+const CAMERA_STABILITY_MOTION_PX = 4.2;
+const CAMERA_QUALITY_INTERVAL_MS = 220;
+let cameraStabilitySamples = [];
+let cameraStableReady = false;
+let autoCaptureBlockedUntil = 0;
 let htkRemovalWarnAt = 0;
 let cameraCandidates = [];
 let selectedCameraCandidateCenter = null;
@@ -232,74 +236,80 @@ function renderSessionSelect() {
 }
 
 function resetHTKStability() {
-  htkPreviousStabilityPoints = null;
-  htkCandidateSince = 0;
-  htkStableReady = false;
+  cameraStabilitySamples = [];
+  cameraStableReady = false;
+}
+
+function getCandidateMotionPx(previous, current, frameWidth = 720, frameHeight = 720) {
+  if (!previous || !current) return Infinity;
+  const deltas = [];
+  const prevPoints = new Map((previous.stabilityPoints || []).map(point => [point.index, point]));
+  for (const point of current.stabilityPoints || []) {
+    const old = prevPoints.get(point.index);
+    if (old) deltas.push(Math.hypot((point.x - old.x) * frameWidth, (point.y - old.y) * frameHeight));
+  }
+  if (deltas.length < 4 && previous.corners?.length === 4 && current.corners?.length === 4) {
+    for (let i = 0; i < 4; i++) deltas.push(Math.hypot(
+      (current.corners[i].x - previous.corners[i].x) * frameWidth,
+      (current.corners[i].y - previous.corners[i].y) * frameHeight));
+  }
+  if (!deltas.length) return Infinity;
+  deltas.sort((a, b) => a - b);
+  return deltas[Math.floor(deltas.length / 2)];
 }
 
 function updateHTKStabilityGate(result) {
   const now = Date.now();
-  if (result.formType !== 'BGD-HTK') {
-    resetHTKStability();
-    return { ready: !!result.ok, reason: result.reason || '' };
-  }
+  const candidate = result.selectedCandidate;
+  const geometryValid = !!result.geometryOk && !result.ambiguous && !result.selectedLost
+    && Array.isArray(candidate?.corners) && candidate.corners.length === 4
+    && (Number(result.matchedCornerCount) || 0) === 4
+    && (Number(result.fiducialCount) || 0) >= (Number(result.minimumFiducials) || 5);
 
-  if (!result.ok) {
-    const candidateAge = htkCandidateSince ? now - htkCandidateSince : Infinity;
-    const candidateActuallyLost = (Number(result.fiducialCount) || 0) < (Number(result.minimumFiducials) || 5)
-      || (Number(result.matchedCornerCount) || 0) < 4;
-    const removedBeforeConfirmation = !autoLocked && !htkStableReady
-      && candidateAge >= 250 && candidateActuallyLost;
-    const reason = removedBeforeConfirmation
-      ? 'Phiếu BGD-HTK bị rút khỏi khung trước khi camera xác nhận đủ mốc. Hãy đưa phiếu vào lại và căn đủ góc.'
-      : (result.reason || 'Đang tìm phiếu BGD-HTK');
-    if (removedBeforeConfirmation && now - htkRemovalWarnAt > 4500) {
-      htkRemovalWarnAt = now;
-      toast('Phiếu BGD-HTK đã rời khung trước khi nhận dạng hoàn tất. Hãy đặt phiếu lại vào khung camera.', 4200);
+  if (!geometryValid) {
+    cameraStabilitySamples.push({ valid: false, time: now, reason: result.reason || '' });
+    if (cameraStabilitySamples.length > CAMERA_STABILITY_WINDOW) cameraStabilitySamples.shift();
+    cameraStableReady = false;
+    let consecutiveMisses = 0;
+    for (let i = cameraStabilitySamples.length - 1; i >= 0 && !cameraStabilitySamples[i].valid; i--) consecutiveMisses++;
+    if (consecutiveMisses >= 2) {
+      resetHTKStability();
+      autoLocked = false;
     }
-    resetHTKStability();
-    return { ready: false, reason };
+    return { ready: false, reason: result.reason || 'Đang tìm đủ 4 góc phiếu' };
   }
 
-  if (!htkCandidateSince) htkCandidateSince = now;
-  const points = Array.isArray(result.stabilityPoints) ? result.stabilityPoints : [];
-  const current = new Map(points.map(p => [p.index, { x: p.x, y: p.y }]));
-  if (current.size < 5) {
-    htkPreviousStabilityPoints = current;
-    htkStableReady = false;
-    return { ready: false, reason: 'Đã nhận phiếu BGD-HTK · đang đối chiếu mốc qua hai khung hình.' };
+  const sample = {
+    valid: true, time: now,
+    corners: candidate.corners.map(point => ({ x: point.x, y: point.y })),
+    stabilityPoints: Array.isArray(result.stabilityPoints) ? result.stabilityPoints.map(point => ({ ...point })) : [],
+    center: candidate.center ? { ...candidate.center } : null
+  };
+  const previousValid = [...cameraStabilitySamples].reverse().find(item => item.valid);
+  if (previousValid) {
+    const motion = getCandidateMotionPx(previousValid, sample,
+      Number(result.frameWidth) || 720, Number(result.frameHeight) || 720);
+    if (motion > CAMERA_STABILITY_MOTION_PX) {
+      cameraStabilitySamples = [];
+      cameraStableReady = false;
+      cameraStabilitySamples.push(sample);
+      return { ready: false, reason: `Phiếu đang dịch chuyển (${motion.toFixed(1)} px) · giữ điện thoại và phiếu chắc hơn.` };
+    }
   }
 
-  // One previous/current frame pair is enough to reject visible movement.
-  // This deliberately replaces the former 3-frame + ~2-second hold gate.
-  if (!htkPreviousStabilityPoints || htkPreviousStabilityPoints.size < 5) {
-    htkPreviousStabilityPoints = current;
-    htkStableReady = false;
-    return { ready: false, reason: 'Đã nhận đủ mốc BGD-HTK · đang kiểm tra chuyển động.' };
-  }
+  cameraStabilitySamples.push(sample);
+  if (cameraStabilitySamples.length > CAMERA_STABILITY_WINDOW) cameraStabilitySamples.shift();
+  const validSamples = cameraStabilitySamples.filter(item => item.valid);
+  const latestIsValid = cameraStabilitySamples[cameraStabilitySamples.length - 1]?.valid === true;
+  const span = validSamples.length >= 2 ? validSamples[validSamples.length - 1].time - validSamples[0].time : 0;
+  cameraStableReady = cameraStabilitySamples.length === CAMERA_STABILITY_WINDOW
+    && latestIsValid && validSamples.length >= CAMERA_STABILITY_MIN_VALID
+    && span >= CAMERA_STABILITY_MIN_AGE_MS;
 
-  const deltas = [];
-  for (const [index, point] of current) {
-    const previous = htkPreviousStabilityPoints.get(index);
-    if (previous) deltas.push(Math.hypot(point.x - previous.x, point.y - previous.y));
+  if (cameraStableReady) {
+    return { ready: true, reason: `Phiếu ổn định · đủ 4/4 góc · ${validSamples.length}/5 lần kiểm tra đạt · sẵn sàng chụp` };
   }
-  htkPreviousStabilityPoints = current;
-  if (deltas.length < 5) {
-    htkStableReady = false;
-    return { ready: false, reason: 'Đang đối chiếu các mốc BGD-HTK…' };
-  }
-
-  const sorted = [...deltas].sort((a, b) => a - b);
-  const medianMotion = sorted[Math.floor(sorted.length / 2)];
-  if (medianMotion > HTK_MOTION_THRESHOLD_PX) {
-    htkStableReady = false;
-    return { ready: false, reason: 'Phiếu BGD-HTK đang di chuyển · giữ phiếu và điện thoại chắc hơn.' };
-  }
-
-  // Ready immediately after one valid frame-to-frame comparison. There is no
-  // elapsed-time requirement or minimum motion-check count.
-  htkStableReady = true;
-  return { ready: true, reason: `BGD-HTK đạt điều kiện · ${result.matchedCornerCount || 0}/4 góc · sẵn sàng chụp` };
+  return { ready: false, reason: `Đã nhận đủ 4/4 góc · đang giữ ổn định (${validSamples.length}/5 lần kiểm tra)` };
 }
 
 function setActiveSessionFormType(formType) {
@@ -457,7 +467,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.003');
+    worker = new Worker('./scanner.worker.js?v=1.1.004');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -1561,7 +1571,7 @@ function updateQualityUI(result) {
   $('captureBtn').disabled = !cameraStream || !result.ok || scanBusy;
   const expectedMarkers = Number(result.expectedFiducials) || (result.formType === 'BGD-HTK' ? 10 : 8);
   $('markerQuality').textContent = result.fiducialCount ? `${result.fiducialCount}/${expectedMarkers} mốc ngoài · ${result.formLabel || FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : result.markerCount ? `${result.markerCount} ứng viên · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : `Chưa thấy mốc · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}`;
-  $('sharpnessQuality').textContent = result.sharpness ? `${result.sharpness} ${result.sharpness > 16 ? '· đạt' : '· mờ'}` : 'Chưa có';
+  $('sharpnessQuality').textContent = result.sharpness ? `${result.sharpness} · ảnh xem trước` : 'Chưa có';
   const matched = Number(result.matchedCornerCount ?? cornerMatches.filter(Boolean).length);
   $('alignQuality').textContent = result.ok ? `Đủ ${matched}/4 góc · sẵn sàng` : `Khớp ${matched}/4 góc`;
   // Camera input remains in the native orientation supplied by the device.
@@ -1730,60 +1740,33 @@ async function startCamera() {
 
 async function pollCameraQuality() {
   if (!cameraStream || !$('cameraVideo').videoWidth) return;
-  if (qualityBusy || scanBusy) { qualityTimer = setTimeout(pollCameraQuality, 650); return; }
+  if (qualityBusy || scanBusy) { qualityTimer = setTimeout(pollCameraQuality, 90); return; }
   qualityBusy = true;
   try {
     const bitmap = await createImageBitmap($('cameraVideo'));
-    const qualityFormType = getActiveFormType();
-    const result = await askWorker('quality', bitmap, { formType: qualityFormType, ...(selectedCameraCandidateCenter ? { selectedCenter: selectedCameraCandidateCenter } : {}) });
+    const formType = getActiveFormType();
+    const result = await askWorker('quality', bitmap, { formType,
+      ...(selectedCameraCandidateCenter ? { selectedCenter: selectedCameraCandidateCenter } : {}) });
+    const gate = updateHTKStabilityGate(result);
+    const displayResult = { ...result, ok: gate.ready, reason: gate.reason || result.reason };
+    updateQualityUI(displayResult);
 
-    if (qualityFormType === 'BGD-HTK') {
-      // HTK-specific gate: all four sheet corners must be visible. One
-      // consecutive-frame comparison rejects visible movement; no 2-second
-      // timer and no 3-check counter are used.
-      const gate = updateHTKStabilityGate(result);
-      const displayResult = { ...result, ok: gate.ready, reason: gate.reason || result.reason };
-      updateQualityUI(displayResult);
-      if (gate.ready) {
-        badQualityFrames = 0;
-        const autoEnabled = $('autoMode').checked;
-        if (autoEnabled && !autoLocked && !scanBusy) {
-          autoLocked = true;
-          await captureAndScan(true);
-        }
-      } else {
-        stableSince = 0;
-        // A geometrically valid sheet may be waiting for one frame-pair
-        // comparison. Do not unlock a completed scan for this transient state.
-        if (!result.ok) {
-          badQualityFrames++;
-          if (autoLocked && badQualityFrames >= 2) autoLocked = false;
-        } else {
-          badQualityFrames = 0;
-        }
+    if (gate.ready) {
+      badQualityFrames = 0;
+      if ($('autoMode').checked && !autoLocked && !scanBusy && Date.now() >= autoCaptureBlockedUntil) {
+        autoLocked = true;
+        await captureAndScan(true);
       }
     } else {
-      // Keep BGD-TVL's original quality and 1.25-second auto-capture path.
-      updateQualityUI(result);
-      if (result.ok) {
-        badQualityFrames = 0;
-        if (!stableSince) stableSince = Date.now();
-        const autoEnabled = $('autoMode').checked;
-        if (autoEnabled && !autoLocked && Date.now() - stableSince > 1250 && !scanBusy) {
-          autoLocked = true;
-          await captureAndScan(true);
-        }
-      } else {
-        stableSince = 0;
-        badQualityFrames++;
-        if (autoLocked && badQualityFrames >= 2) autoLocked = false;
-      }
+      stableSince = 0;
+      badQualityFrames++;
+      if (badQualityFrames >= 2 && autoLocked) autoLocked = false;
     }
   } catch (err) {
     console.warn('Quality loop:', err);
   } finally {
     qualityBusy = false;
-    if (cameraStream) qualityTimer = setTimeout(pollCameraQuality, 700);
+    if (cameraStream) qualityTimer = setTimeout(pollCameraQuality, CAMERA_QUALITY_INTERVAL_MS);
   }
 }
 
@@ -1812,8 +1795,8 @@ function stopCamera() {
 
 async function captureAndScan(fromAuto = false) {
   if (!cameraStream || scanBusy) return;
-  if (getActiveFormType() === 'BGD-HTK' && !htkStableReady) {
-    toast('Camera đang đối chiếu hai khung hình BGD-HTK. Hãy giữ phiếu yên trong lúc nhận dạng.');
+  if (!cameraStableReady) {
+    toast('Phiếu chưa ổn định đủ 4/5 lần kiểm tra. Hãy giữ máy và phiếu yên thêm một chút.');
     return;
   }
   const video = $('cameraVideo');
@@ -1824,18 +1807,40 @@ async function captureAndScan(fromAuto = false) {
   const ctx = canvas.getContext('2d', { alpha: false });
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  const bitmap = await createImageBitmap(canvas);
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.94));
-  if (!blob) { bitmap.close?.(); toast('Không tạo được ảnh từ camera.'); return; }
+  if (!blob) { toast('Không tạo được ảnh từ camera.'); return; }
   const candidateForScan = latestCameraCandidate?.corners?.length === 4
-    ? { corners: latestCameraCandidate.corners.map(p => ({ x: p.x, y: p.y })) } : null;
-  if (!candidateForScan) { bitmap.close?.(); toast('Chưa xác nhận được đủ 4 góc của phiếu. Chọn phiếu hoặc căn chỉnh lại.'); return; }
+    ? { corners: latestCameraCandidate.corners.map(point => ({ x: point.x, y: point.y })) } : null;
+  if (!candidateForScan) { toast('Chưa xác nhận được đủ 4 góc của phiếu. Chọn phiếu hoặc căn chỉnh lại.'); return; }
+
+  const selectedCenter = {
+    x: latestCameraCandidate.center?.x ?? candidateForScan.corners.reduce((sum, point) => sum + point.x, 0) / 4,
+    y: latestCameraCandidate.center?.y ?? candidateForScan.corners.reduce((sum, point) => sum + point.y, 0) / 4,
+    corners: candidateForScan.corners
+  };
+  const qualityBitmap = await createImageBitmap(canvas);
+  const finalQuality = await askWorker('captureQuality', qualityBitmap, {
+    formType: getActiveFormType(), selectedCenter
+  });
+  if (!finalQuality.ok) {
+    autoLocked = false;
+    autoCaptureBlockedUntil = Date.now() + 1200;
+    resetHTKStability();
+    $('captureBtn').disabled = true;
+    $('qualityStatus').classList.remove('good');
+    $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${escapeHtml(finalQuality.reason || 'Ảnh chụp chưa đạt chất lượng')}</span>`;
+    $('sharpnessQuality').textContent = `${finalQuality.sharpness || 0} · ảnh chụp cuối`;
+    toast(finalQuality.reason || 'Ảnh chụp chưa đạt chất lượng. Hãy giữ máy chắc và thử lại.', 4200);
+    return;
+  }
+
+  const bitmap = await createImageBitmap(canvas);
   selectedCameraCandidateCenter = null;
   latestCameraCandidate = null;
   cameraCandidates = [];
   renderSheetCandidateOverlay();
   $('captureBtn').disabled = true;
-  if (fromAuto) $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đã nhận phiếu · đang chấm…</span>';
+  if (fromAuto) $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Ảnh chụp đạt chất lượng · đang chấm…</span>';
   await processPhoto(bitmap, blob, `camera_${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, { orientation: 0, selectedCandidate: candidateForScan });
   autoLocked = true;
   stableSince = 0;

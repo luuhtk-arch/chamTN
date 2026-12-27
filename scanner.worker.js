@@ -75,7 +75,7 @@ const TEMPLATE_PROFILES = {
     // HTK fiducials are visibly smaller than TVL fiducials on the printed
     // artwork. On a phone preview (downscaled to 720 px) they can be 8–11 px
     // when the sheet is held slightly farther from the lens.
-    detection: { threshold: 115, minSideRatio: 0.003, minSideFloor: 4, minDensity: 0.80, minSquareRatio: 0.72, maxSquareRatio: 1.38 },
+    detection: { threshold: 115, minSideRatio: 0.003, minSideFloor: 4, minDensity: 0.80, minSquareRatio: 0.72, maxSquareRatio: 1.38, cameraMinDensity: 0.68, cameraMinSquareRatio: 0.62, cameraMaxSquareRatio: 1.44 },
     cameraMinFiducials: 5,
     cameraGuideScale: 0.98,
     // Eleven printed horizontal black bars along the outer edge beside the
@@ -140,13 +140,49 @@ function grayscale(imageData) {
   return g;
 }
 
+// Build a local illumination threshold for camera preselection. A summed-area
+// table gives a local mean cheaply; the threshold follows shadows/highlights
+// without changing the fixed-threshold scanner used by the answer-reading path.
+function buildAdaptiveThresholdMap(gray, w, h, baseThreshold = 105) {
+  const stride = w + 1;
+  const integral = new Uint32Array((w + 1) * (h + 1));
+  for (let y = 1; y <= h; y++) {
+    let rowSum = 0;
+    const src = (y - 1) * w;
+    const row = y * stride, prev = (y - 1) * stride;
+    for (let x = 1; x <= w; x++) {
+      rowSum += gray[src + x - 1];
+      integral[row + x] = integral[prev + x] + rowSum;
+    }
+  }
+  const map = new Uint8Array(w * h);
+  const radius = clamp(Math.round(Math.min(w, h) * 0.025), 8, 22);
+  const minThreshold = Math.max(8, baseThreshold - 95);
+  const maxThreshold = Math.min(210, baseThreshold + 60);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - radius), y1 = Math.min(h, y + radius + 1);
+    const top = y0 * stride, bottom = y1 * stride;
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - radius), x1 = Math.min(w, x + radius + 1);
+      const area = Math.max(1, (x1 - x0) * (y1 - y0));
+      const sum = integral[bottom + x1] - integral[top + x1]
+        - integral[bottom + x0] + integral[top + x0];
+      const localMean = sum / area;
+      const adaptive = localMean - Math.max(18, localMean * 0.14);
+      map[y * w + x] = clamp(Math.round(adaptive), minThreshold, maxThreshold);
+    }
+  }
+  return map;
+}
+
 function connectedSquareComponents(gray, w, h, threshold, minSide, maxSide, minRatio = 0.74, maxRatio = 1.28, minDensity = 0.68) {
   const n = w * h;
+  const isDark = (index) => gray[index] < (typeof threshold === 'number' ? threshold : threshold[index]);
   const seen = new Uint8Array(n);
-  const queue = new Int32Array(n); 
+  const queue = new Int32Array(n);
   const out = [];
   for (let start = 0; start < n; start++) {
-    if (seen[start] || gray[start] >= threshold) continue;
+    if (seen[start] || !isDark(start)) continue;
     let head = 0, tail = 0;
     queue[tail++] = start; seen[start] = 1;
     let minX = w, minY = h, maxX = -1, maxY = -1, area = 0;
@@ -157,10 +193,10 @@ function connectedSquareComponents(gray, w, h, threshold, minSide, maxSide, minR
       if (x < minX) minX = x; if (x > maxX) maxX = x;
       if (y < minY) minY = y; if (y > maxY) maxY = y;
       let ni;
-      if (x > 0) { ni = idx - 1; if (!seen[ni] && gray[ni] < threshold) { seen[ni] = 1; if (tail < queue.length) queue[tail++] = ni; } }
-      if (x + 1 < w) { ni = idx + 1; if (!seen[ni] && gray[ni] < threshold) { seen[ni] = 1; if (tail < queue.length) queue[tail++] = ni; } }
-      if (y > 0) { ni = idx - w; if (!seen[ni] && gray[ni] < threshold) { seen[ni] = 1; if (tail < queue.length) queue[tail++] = ni; } }
-      if (y + 1 < h) { ni = idx + w; if (!seen[ni] && gray[ni] < threshold) { seen[ni] = 1; if (tail < queue.length) queue[tail++] = ni; } }
+      if (x > 0) { ni = idx - 1; if (!seen[ni] && isDark(ni)) { seen[ni] = 1; if (tail < queue.length) queue[tail++] = ni; } }
+      if (x + 1 < w) { ni = idx + 1; if (!seen[ni] && isDark(ni)) { seen[ni] = 1; if (tail < queue.length) queue[tail++] = ni; } }
+      if (y > 0) { ni = idx - w; if (!seen[ni] && isDark(ni)) { seen[ni] = 1; if (tail < queue.length) queue[tail++] = ni; } }
+      if (y + 1 < h) { ni = idx + w; if (!seen[ni] && isDark(ni)) { seen[ni] = 1; if (tail < queue.length) queue[tail++] = ni; } }
     }
     const bw = maxX - minX + 1, bh = maxY - minY + 1;
     if (area > maxSide * maxSide * 2.5 || bw < minSide || bh < minSide || bw > maxSide || bh > maxSide) continue;
@@ -424,23 +460,36 @@ function buildPairsFromCorners(cornersNormalized, markerComponents, w, h, profil
   return pairs.sort((a, b) => a.index - b.index);
 }
 
-function findSheetCandidates(imageData, profile = getTemplateProfile()) {
-  const gray = grayscale(imageData), w = imageData.width, h = imageData.height;
+function preselectionSettings(w, profile) {
   const detection = profile.detection || {};
-  const threshold = Number.isFinite(detection.threshold) ? detection.threshold : 105;
-  // Preselection must see corner marks on sheets that occupy only part of the
-  // phone frame. Keep this more permissive than the legacy scanner threshold;
-  // the legacy fiducial detector and all answer-scoring code remain unchanged.
-  const preselectMinRatio = Number.isFinite(detection.preselectMinSideRatio)
+  const minSideRatio = Number.isFinite(detection.preselectMinSideRatio)
     ? detection.preselectMinSideRatio : (profile.key === 'BGD-TVL' ? 0.009 : (detection.minSideRatio || 0.003));
-  const preselectMinFloor = Number.isFinite(detection.preselectMinSideFloor)
+  const minSideFloor = Number.isFinite(detection.preselectMinSideFloor)
     ? detection.preselectMinSideFloor : (profile.key === 'BGD-TVL' ? 5 : (detection.minSideFloor || 4));
-  const minSide = Math.max(preselectMinFloor, Math.round(w * preselectMinRatio));
-  const components = connectedSquareComponents(gray, w, h, threshold, minSide,
-    Math.max(60, Math.round(w * 0.065)), detection.minSquareRatio || 0.58,
-    detection.maxSquareRatio || 1.58, detection.minDensity || 0.68);
-  // Keep a bounded set for predictable cost on live camera frames. The largest
-  // square-like components are the printed outer fiducials in the two profiles.
+  return {
+    baseThreshold: Number.isFinite(detection.threshold) ? detection.threshold : 105,
+    minSide: Math.max(minSideFloor, Math.round(w * minSideRatio)),
+    maxSide: Math.max(60, Math.round(w * 0.065)),
+    minRatio: detection.cameraMinSquareRatio || detection.minSquareRatio || 0.58,
+    maxRatio: detection.cameraMaxSquareRatio || detection.maxSquareRatio || 1.58,
+    minDensity: detection.cameraMinDensity || detection.minDensity || 0.68
+  };
+}
+
+function findPreselectionComponents(gray, w, h, profile = getTemplateProfile()) {
+  const settings = preselectionSettings(w, profile);
+  const thresholdMap = buildAdaptiveThresholdMap(gray, w, h, settings.baseThreshold);
+  return connectedSquareComponents(gray, w, h, thresholdMap, settings.minSide, settings.maxSide,
+    settings.minRatio, settings.maxRatio, settings.minDensity);
+}
+
+function findSheetCandidates(imageData, profile = getTemplateProfile(), suppliedGray = null, suppliedComponents = null) {
+  const w = imageData.width, h = imageData.height;
+  const gray = suppliedGray || grayscale(imageData);
+  const components = suppliedComponents || findPreselectionComponents(gray, w, h, profile);
+  // Stage 1: keep a bounded pool of square-like components. Stage 2 below
+  // applies cheap size/quad/ratio tests before attempting perspective support
+  // matching, which avoids expensive homography work for implausible groups.
   const pool = components.slice().sort((a, b) => b.w - a.w).slice(0, 24);
   if (pool.length < 4) return [];
 
@@ -466,23 +515,20 @@ function findSheetCandidates(imageData, profile = getTemplateProfile()) {
       if (ratio < Math.max(0.42, expectedRatio * 0.62) || ratio > Math.min(0.92, expectedRatio * 1.25)) continue;
       if (top / Math.max(1, bottom) < 0.42 || top / Math.max(1, bottom) > 2.35) continue;
       if (left / Math.max(1, right) < 0.42 || left / Math.max(1, right) > 2.35) continue;
-      const area = Math.abs(quad.reduce((sum, p, i) => {
-        const q = quad[(i + 1) % 4]; return sum + p.x * q.y - q.x * p.y;
+      const area = Math.abs(quad.reduce((sum, point, index) => {
+        const next = quad[(index + 1) % 4]; return sum + point.x * next.y - next.x * point.y;
       }, 0)) / 2;
       if (area < w * h * 0.035) continue;
 
-      const corners = quad.map(p => ({ x: p.x / w, y: p.y / h }));
+      const corners = quad.map(point => ({ x: point.x / w, y: point.y / h }));
       const pairs = buildPairsFromCorners(corners, pool, w, h, profile);
-      const cornerPairs = pairs.filter(p => p.corner != null);
+      const cornerPairs = pairs.filter(pair => pair.corner != null);
       const supportCount = pairs.length - cornerPairs.length;
-      // A candidate must have all four independent corners and at least one
-      // additional profile fiducial. A missing corner is never extrapolated.
+      // Never extrapolate a missing corner. Additional template fiducials
+      // prevent four corners from different sheets being combined.
       if (cornerPairs.length !== 4 || pairs.length < Math.max(6, profile.cameraMinFiducials || 5) || supportCount < 2) continue;
       const supportResiduals = pairs.filter(pair => pair.corner == null).map(pair => pair.distance || 0);
       const maxSupportResidual = supportResiduals.length ? Math.max(...supportResiduals) : Infinity;
-      // Mixed corners from two different pages can form a plausible-looking
-      // quadrilateral. Its projected middle fiducials will not lie on the same
-      // homography. Reject that mixed-page geometry instead of ranking it.
       const supportResidualLimit = Math.max(4, widthPx * 0.017);
       if (maxSupportResidual > supportResidualLimit) continue;
       const supportRatio = supportCount / Math.max(1, nonCornerCount);
@@ -490,14 +536,14 @@ function findSheetCandidates(imageData, profile = getTemplateProfile()) {
       const ratioScore = clamp(1 - Math.abs(ratio - expectedRatio) / 0.42, 0, 1);
       const horizontalBalance = clamp(1 - Math.abs(Math.log(top / Math.max(1, bottom))) / 1.15, 0, 1);
       const verticalBalance = clamp(1 - Math.abs(Math.log(left / Math.max(1, right))) / 1.15, 0, 1);
-      const density = raw.reduce((sum, m) => sum + (m.density || 0), 0) / raw.length;
+      const density = raw.reduce((sum, marker) => sum + (marker.density || 0), 0) / raw.length;
       const geometryScore = ratioScore * 0.55 + horizontalBalance * 0.225 + verticalBalance * 0.225;
       const residualScore = clamp(1 - maxSupportResidual / supportResidualLimit, 0, 1);
       const score = Math.round(20 * sizeConsistency + 25 * geometryScore + 40 * supportRatio
         + 5 * clamp(density, 0, 1) + 10 * residualScore);
-      const center = { x: corners.reduce((sum, p) => sum + p.x, 0) / 4,
-        y: corners.reduce((sum, p) => sum + p.y, 0) / 4 };
-      const stabilityPoints = pairs.map(p => ({ index: p.index, x: p.x, y: p.y }));
+      const center = { x: corners.reduce((sum, point) => sum + point.x, 0) / 4,
+        y: corners.reduce((sum, point) => sum + point.y, 0) / 4 };
+      const stabilityPoints = pairs.map(pair => ({ index: pair.index, x: pair.x / w, y: pair.y / h }));
       if (score < 65) continue;
       candidates.push({ corners, center, score, ratio: Number(ratio.toFixed(3)),
         fiducialCount: pairs.length, supportCount, maxSupportResidual, stabilityPoints, pairs });
@@ -508,9 +554,7 @@ function findSheetCandidates(imageData, profile = getTemplateProfile()) {
   for (const candidate of candidates) {
     const duplicate = unique.some(existing => {
       const centerDistance = Math.hypot(candidate.center.x - existing.center.x, candidate.center.y - existing.center.y);
-      const cornerDistance = candidate.corners.reduce((sum, p, i) => sum + Math.hypot(p.x - existing.corners[i].x, p.y - existing.corners[i].y), 0) / 4;
-      // Distinct sheets may be close together or almost aligned. Collapse
-      // only practically identical quadrilaterals, not merely nearby centers.
+      const cornerDistance = candidate.corners.reduce((sum, point, index) => sum + Math.hypot(point.x - existing.corners[index].x, point.y - existing.corners[index].y), 0) / 4;
       return centerDistance < 0.012 && cornerDistance < 0.015;
     });
     if (!duplicate) unique.push(candidate);
@@ -1039,57 +1083,68 @@ function analyzeBlur(gray, w, h) {
   return sum2 / Math.max(1, n) - mean * mean;
 }
 
-function qualityForBitmap(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
+function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
   const profile = getTemplateProfile(formType);
-  const best = chooseOrientation(bitmap, 720, [0], profile);
-  const blur = analyzeBlur(best.gray, best.w, best.h);
-  const candidates = findSheetCandidates(best.image, profile);
+  // Camera is kept in the native orientation. Reuse this one grayscale image
+  // and one adaptive component pass for both the fiducial count and sheet search.
+  const frame = makeRotatedData(bitmap, 0, 720);
+  const gray = grayscale(frame.image);
+  const components = findPreselectionComponents(gray, frame.w, frame.h, profile);
+  const candidates = findSheetCandidates(frame.image, profile, gray, components);
   const choice = chooseSheetCandidate(candidates, selectedCenter);
   const selected = choice.selected;
-  const markerCount = best.markers.length;
-  const matchedCornerCount = selected ? 4 : 0;
   const minFiducials = profile.cameraMinFiducials || 5;
   const enoughFiducials = !!selected && selected.fiducialCount >= minFiducials;
-  const enoughCornersMatched = !!selected;
   const ratio = selected?.ratio || 0;
-  const geometryOk = selected && selected.score >= 58 && ratio > 0.42 && ratio < 0.98;
-  const ok = !!selected && !choice.ambiguous && !choice.selectedLost && enoughFiducials
-    && enoughCornersMatched && geometryOk && blur > 16;
+  const geometryOk = !!selected && !choice.ambiguous && !choice.selectedLost
+    && enoughFiducials && selected.score >= 58 && ratio > 0.42 && ratio < 0.98;
   const leadingScore = candidates[0]?.score || 0;
-  // Keep the near-best alternatives on screen even after the user selects one,
-  // so a mistaken tap can be corrected without restarting the camera.
   const contenders = candidates.filter(candidate => candidate.score >= leadingScore - 12).slice(0, 8);
   let reason;
-  if (choice.ambiguous) {
-    reason = `Phát hiện ${contenders.length} phiếu có độ tin cậy gần nhau · chạm vào khung phiếu muốn chấm`;
-  } else if (choice.selectedLost) {
-    reason = 'Không còn thấy phiếu đã chọn · hãy chạm chọn lại một khung phiếu';
-  } else if (!selected) {
-    reason = 'Chưa nhận diện được phiếu có đủ 4 góc · hãy đặt trọn phiếu vào khung';
-  } else if (!enoughFiducials) {
-    reason = `Đã thấy đủ 4 góc nhưng chỉ nhận ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · cần ít nhất ${minFiducials} mốc`;
-  } else if (selected.score < 58 || !geometryOk) {
-    reason = 'Hình học phiếu chưa khớp mẫu · căn thẳng và đặt trọn phiếu vào khung';
-  } else if (blur <= 16) {
-    reason = 'Đã nhận đủ 4 góc nhưng ảnh chưa đủ nét, giữ máy chắc hơn';
-  } else {
-    reason = `Đã xác nhận đủ 4/4 góc · ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · ${profile.label} · sẵn sàng`;
-  }
+  if (choice.ambiguous) reason = `Phát hiện ${contenders.length} phiếu có độ tin cậy gần nhau · chạm vào khung phiếu muốn chấm`;
+  else if (choice.selectedLost) reason = 'Không còn thấy phiếu đã chọn · hãy chạm chọn lại một khung phiếu';
+  else if (!selected) reason = 'Chưa nhận diện được phiếu có đủ 4 góc · hãy đặt trọn phiếu vào khung';
+  else if (!enoughFiducials) reason = `Đã thấy đủ 4 góc nhưng chỉ nhận ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · cần ít nhất ${minFiducials} mốc`;
+  else if (!geometryOk) reason = 'Hình học phiếu chưa khớp mẫu · căn thẳng và đặt trọn phiếu vào khung';
+  else reason = `Đã xác nhận đủ 4/4 góc · ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · ${profile.label}`;
+  const previewSharpness = Math.round(analyzeBlur(gray, frame.w, frame.h));
   return {
-    ok, ambiguous: choice.ambiguous, selectedLost: !!choice.selectedLost,
-    candidates: contenders.map((candidate, index) => ({ index,
-      corners: candidate.corners, center: candidate.center, score: candidate.score, fiducialCount: candidate.fiducialCount })),
+    ok: geometryOk, geometryOk, ambiguous: choice.ambiguous, selectedLost: !!choice.selectedLost,
+    candidates: contenders.map((candidate, index) => ({ index, corners: candidate.corners,
+      center: candidate.center, score: candidate.score, fiducialCount: candidate.fiducialCount })),
     selectedCandidate: selected ? { corners: selected.corners, center: selected.center,
       score: selected.score, fiducialCount: selected.fiducialCount } : null,
-    formType: profile.key, formLabel: profile.label, markerCount,
+    formType: profile.key, formLabel: profile.label, markerCount: components.length,
     fiducialCount: selected?.fiducialCount || (candidates[0]?.fiducialCount || 0),
     expectedFiducials: profile.outerMarkers.length, minimumFiducials: minFiducials,
-    sharpness: Math.round(blur), orientation: 0,
-    cornerMatches: selected ? [true, true, true, true] : [false, false, false, false],
-    matchedCornerCount, enoughCornersMatched, topRightMatched: !!selected,
-    stabilityPoints: selected?.stabilityPoints || null,
-    ratio: Number(ratio.toFixed(3)), reason
+    orientation: 0, cornerMatches: selected ? [true, true, true, true] : [false, false, false, false],
+    matchedCornerCount: selected ? 4 : 0, enoughCornersMatched: !!selected,
+    stabilityPoints: selected?.stabilityPoints || null, ratio: Number(ratio.toFixed(3)),
+    frameWidth: frame.w, frameHeight: frame.h, sharpness: previewSharpness,
+    previewSharpness, reason
   };
+}
+
+function qualityForBitmap(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
+  // Preview sharpness is informational only. Autofocus can produce a soft
+  // preview frame for one sampling instant; geometry tracking must continue.
+  return getCameraGeometryResult(bitmap, formType, selectedCenter);
+}
+
+function captureQualityForBitmap(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
+  // This runs on a fresh bitmap copied from the native-resolution capture,
+  // never on the live-preview bitmap. Geometry and sharpness are rechecked
+  // immediately before the unchanged scan/scoring pipeline receives the image.
+  const geometry = getCameraGeometryResult(bitmap, formType, selectedCenter);
+  const blur = Number(geometry.sharpness) || 0;
+  const sharpnessThreshold = 16;
+  const sharpnessOk = blur > sharpnessThreshold;
+  const ok = !!geometry.geometryOk && sharpnessOk;
+  let reason = geometry.reason;
+  if (geometry.geometryOk && !sharpnessOk) reason = `Đã nhận đúng 4 góc nhưng ảnh chụp chưa đủ nét (${Math.round(blur)}/${sharpnessThreshold}). Giữ máy chắc để camera lấy nét lại.`;
+  else if (ok) reason = `Ảnh chụp đạt chất lượng · độ nét ${Math.round(blur)} · đủ 4/4 góc`;
+  return { ...geometry, ok, geometryOk: geometry.geometryOk, sharpness: Math.round(blur),
+    sharpnessOk, sharpnessThreshold, reason };
 }
 
 function addWarning(warnings, message) {
@@ -1342,6 +1397,10 @@ self.onmessage = async (event) => {
       const result = qualityForBitmap(bitmap, formType, selectedCenter);
       bitmap.close?.();
       self.postMessage({ id, type, result });
+    } else if (type === 'captureQuality') {
+      const result = captureQualityForBitmap(bitmap, formType, selectedCenter);
+      bitmap.close?.();
+      self.postMessage({ id, type, result });
     } else if (type === 'scan') {
       const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate);
       bitmap.close?.();
@@ -1357,4 +1416,4 @@ self.onmessage = async (event) => {
 };
 
 // Pure helpers are exposed for deterministic automated tests only.
-self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate };
+self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate, buildAdaptiveThresholdMap, findPreselectionComponents, getCameraGeometryResult, captureQualityForBitmap };

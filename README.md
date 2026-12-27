@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.003
+# Chấm TN V.1.1.004
 
 ## Nhận diện nhiều phiếu chồng lên nhau
 
@@ -24,13 +24,13 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 ## Nhận diện ứng dụng
 
 - Tên ứng dụng: **Chấm TN**.
-- Mã phiên bản: **V.1.1.003**.
+- Mã phiên bản: **V.1.1.004**.
 - Logo dấu tích do người dùng cung cấp tiếp tục được dùng cho biểu tượng ứng dụng, favicon và PWA.
-- Service Worker dùng cache release `v1.1.003`.
+- Service Worker dùng cache release `v1.1.004`.
 
 ## Chạy ứng dụng
 
-1. Giải nén thư mục `Cham-TN_V.1.1.003`.
+1. Giải nén thư mục `Cham-TN_V.1.1.004`.
 2. Trên Windows, chạy `CHAY_APP_WINDOWS.bat`.
 3. Mở `http://localhost:8000`.
 4. Để dùng camera và cài PWA trên điện thoại, triển khai ứng dụng trên HTTPS.
@@ -53,3 +53,15 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Phiếu được chọn (tự động hoặc chạm chọn) có đường viền và dấu X nổi bật hơn các ứng viên còn lại.
 - Tọa độ overlay lấy trực tiếp từ ứng viên của bộ nhận diện hiện tại và quy đổi theo vùng video `object-fit: contain`; không thay đổi ảnh đầu vào hay thuật toán chấm.
 - Overlay chỉ mang tính trực quan; điều kiện đủ 4 góc và các cổng xác nhận hiện có vẫn quyết định có cho phép chấm hay không.
+
+
+## V.1.1.004 – Tối ưu nhận diện camera
+
+- Tiền xử lý nhận diện camera dùng ngưỡng tối thích nghi theo độ sáng cục bộ; bộ ngưỡng cố định trong detector gốc dùng cho xử lý căn chỉnh/chấm không bị thay đổi.
+- Chia phát hiện thành phần thành bước phát hiện nhanh và bước xác nhận hình học/mốc phụ; tái sử dụng ảnh xám và danh sách thành phần trong một lượt kiểm tra chất lượng camera để tránh tính toán trùng lặp.
+- BGD-HTK có ngưỡng mật độ và tỷ lệ vuông riêng cho tiền xử lý camera; thông số mẫu gốc dùng trong quy trình chấm không thay đổi.
+- Cả BGD-TVL và BGD-HTK dùng cửa sổ 5 lần kiểm tra, cần tối thiểu 4 lần hợp lệ trong ít nhất 600 ms. Một khung hình nhiễu tạm thời được bỏ qua; hai lần mất ứng viên liên tiếp hoặc dịch chuyển vượt ngưỡng sẽ đặt lại trạng thái ổn định.
+- Tốc độ lấy mẫu mục tiêu 220 ms, chỉ chạy kiểm tra tiếp khi lượt trước đã hoàn tất.
+- Độ nét ảnh xem trước chỉ hiển thị để tham khảo, không còn chặn quá trình nhận diện hình học.
+- Ngay trước khi chấm, ảnh chụp từ nguồn camera gốc được kiểm tra lại đủ 4 góc, mốc phụ và độ nét (ngưỡng chuẩn hóa 16). Ảnh không đạt sẽ không được chuyển sang bộ chấm.
+- Giữ nguyên các hàm đọc SBD, mã đề, câu trả lời, công thức tính điểm và cấu trúc dữ liệu phiên.
