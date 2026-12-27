@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.013
+# Chấm TN V.1.1.014
 
 ## Tinh gọn giao diện
 
@@ -154,3 +154,12 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Đặt “Chụp và chấm” và “Đóng camera” trên cùng một hàng điều khiển ở cạnh dưới khung camera.
 - Giữ nguyên chức năng chọn nhiều ảnh trong khu vực “Chấm theo lô” và chấm lại ảnh gốc ở khu vực kết quả.
 - Không thay đổi bộ nhận diện phiếu, đọc SBD, mã đề, đáp án và thuật toán tính điểm.
+
+
+## V.1.1.014 – Cập nhật dòng nhận diện góc trên trái
+
+- Thay dòng phụ “CHẤM PHIẾU TRẮC NGHIỆM” thành “Copyright @ by TVL”.
+- Giữ nguyên logo, tên ứng dụng, màu sắc thanh tiêu đề và các chức năng hiện có.
+- Đặt `text-transform: none` để giữ nguyên cách viết hoa/thường của dòng bản quyền trên giao diện.
+- Cập nhật phiên bản hiển thị, cache-busting và Service Worker sang V.1.1.014.
+- Không thay đổi thuật toán nhận dạng, xử lý camera hoặc chấm điểm.

@@ -1788,3 +1788,7 @@ body.camera-live .camera-controls #stopCameraBtn{
   grid-row:1!important;
   min-height:52px!important;
 }
+
+
+/* V.1.1.014: brand copyright label */
+.brand small{ text-transform:none !important; letter-spacing:.025em !important; }
