@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.012
+# Chấm TN V.1.1.013
 
 ## Tinh gọn giao diện
 
@@ -138,3 +138,19 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Giữ khoảng đệm bên trong để nội dung và nút bấm không sát mép.
 - Ảnh phiếu vừa chấm và cửa sổ xem ảnh sử dụng toàn bộ chiều rộng khả dụng, vẫn giữ chế độ hiển thị ảnh không méo.
 - Chỉ thay đổi CSS và mã phiên bản PWA; không thay đổi app.js, scanner.worker.js hoặc thuật toán xử lý.
+
+
+## V.1.1.013 – Tối giản nút điều khiển khi camera hoạt động
+
+- Bỏ nút “Chọn ảnh phiếu” khỏi hàng điều khiển trong chế độ camera.
+- Đưa “Chụp và chấm” và “Đóng camera” về cùng một hàng ở cạnh dưới màn hình.
+- Giữ chức năng chọn nhiều ảnh ở khu vực “Chấm theo lô” và chức năng chấm lại ảnh gốc.
+- Không thay đổi thuật toán nhận diện, xử lý ảnh, đọc đáp án hoặc tính điểm.
+
+
+## V.1.1.013 – Tối giản nút điều khiển camera
+
+- Bỏ nút “Chọn ảnh phiếu” khỏi giao diện camera đang hoạt động.
+- Đặt “Chụp và chấm” và “Đóng camera” trên cùng một hàng điều khiển ở cạnh dưới khung camera.
+- Giữ nguyên chức năng chọn nhiều ảnh trong khu vực “Chấm theo lô” và chấm lại ảnh gốc ở khu vực kết quả.
+- Không thay đổi bộ nhận diện phiếu, đọc SBD, mã đề, đáp án và thuật toán tính điểm.

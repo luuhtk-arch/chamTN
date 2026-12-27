@@ -1751,3 +1751,40 @@ body.camera-live .shell>.step-nav{display:none!important;}
 /* V.1.1.012: compact section headers after removing explanatory copy. */
 .section-heading-compact { min-height: 0; margin-block: 0 8px; padding-block: 0; }
 .batch-panel-label, .export-panel-label { min-width: 0; }
+
+
+/* V.1.1.013: camera actions are a single two-button bottom row. */
+.camera-controls{
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+  gap:8px!important;
+}
+.camera-controls .button-capture{
+  grid-column:1!important;
+  grid-row:1!important;
+  width:100%!important;
+  max-width:none!important;
+  min-height:52px!important;
+}
+.camera-controls #stopCameraBtn{
+  grid-column:2!important;
+  grid-row:1!important;
+  width:100%!important;
+  min-height:52px!important;
+}
+.camera-controls .file-button{display:none!important;}
+body.camera-live .camera-controls{
+  display:grid!important;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;
+}
+body.camera-live .camera-controls .button-capture{
+  grid-column:1!important;
+  grid-row:1!important;
+  min-height:52px!important;
+  max-width:none!important;
+}
+body.camera-live .camera-controls #stopCameraBtn{
+  grid-column:2!important;
+  grid-row:1!important;
+  min-height:52px!important;
+}

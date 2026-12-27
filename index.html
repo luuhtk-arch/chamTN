@@ -12,17 +12,17 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.012</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.012">
+  <title>Chấm TN · V.1.1.013</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.013">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.1.010"></script>
+  <script defer src="app.js?v=1.1.013"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/icon-192.png" alt="Logo Chấm TN" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.012</i></b><small>CHẤM PHIẾU TRẮC NGHIỆM</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.013</i></b><small>CHẤM PHIẾU TRẮC NGHIỆM</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -201,7 +201,7 @@
               <span class="camera-result-parts" id="cameraResultParts">Phần I: — · Phần II: — · Phần III: —</span>
             </div>
           </div>
-          <div class="camera-controls"><button id="captureBtn" class="button button-capture" type="button" disabled><span class="shutter"></span> Chụp và chấm</button><label class="button button-quiet file-button">Chọn ảnh phiếu<input id="imageFiles" type="file" accept="image/*" multiple hidden></label><button id="stopCameraBtn" class="button button-quiet" type="button" disabled>Đóng camera</button></div>
+          <div class="camera-controls"><button id="captureBtn" class="button button-capture" type="button" disabled><span class="shutter"></span> Chụp và chấm</button><button id="stopCameraBtn" class="button button-quiet" type="button" disabled>Đóng camera</button></div>
         </div>
         <aside class="panel scan-side">
           <div class="scan-info-controls">

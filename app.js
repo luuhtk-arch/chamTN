@@ -513,7 +513,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.006');
+    worker = new Worker('./scanner.worker.js?v=1.1.013');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -2441,7 +2441,6 @@ function wireEvents() {
   });
   $('scanGroupMode').addEventListener('change', () => setScanGroupMode($('scanGroupMode').value, false));
   $('scanGroupValue').addEventListener('input', updateScanGroupValue);
-  $('imageFiles').addEventListener('change', e => { if (e.target.files.length) processImageFiles(e.target.files); e.target.value = ''; });
   $('batchFiles').addEventListener('change', e => { if (e.target.files.length) processImageFiles(e.target.files); e.target.value = ''; });
   $('rescoreFiles').addEventListener('change', e => { if (e.target.files.length) processImageFiles(e.target.files, true); e.target.value = ''; });
   $('rescanSavedBtn').addEventListener('click', rescanSavedImages);
