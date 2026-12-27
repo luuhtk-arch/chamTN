@@ -1,11 +1,11 @@
-# Chấm TN V.1.1.007
+# Chấm TN V.1.1.008
 
 ## Nhận diện nhiều phiếu chồng lên nhau
 
 Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn vùng phiếu trước khi chuyển ảnh sang bộ căn chỉnh, đọc đáp án và tính điểm hiện tại.
 
 - Phát hiện nhiều dấu vuông đen trong ảnh, sau đó tạo các nhóm bốn góc ứng viên; không ghép bốn dấu bất kỳ chỉ dựa trên khoảng cách.
-- Mỗi ứng viên phải có đủ **4/4 góc**, tứ giác lồi và tỷ lệ hình học phù hợp với mẫu BGD-TVL hoặc BGD-HTK.
+- Mỗi ứng viên phải có đủ **4/4 góc**, tứ giác lồi, diện tích chiếm ít nhất 4% khung hình và hình học gần hình chữ nhật trong giới hạn phối cảnh: góc trong 38°–142°, cạnh đối diện không chênh quá mức và hướng cạnh đối diện không lệch quá 48°.
 - Ngoài bốn góc, ứng viên phải khớp ít nhất hai mốc định vị phụ. Vị trí các mốc phụ được dự đoán bằng phép chiếu phối cảnh; các tổ hợp có sai số lớn bị loại để tránh trộn góc của hai phiếu.
 - Xếp hạng ứng viên theo độ đồng nhất kích thước dấu, hình học tứ giác, mức độ khớp mốc phụ, độ đặc của dấu và sai số chiếu phối cảnh.
 - Nếu chỉ có một ứng viên tốt nhất rõ ràng, ứng dụng tự chọn. Nếu hai hoặc nhiều ứng viên có điểm khớp gần nhau, camera hiển thị các khung **Phiếu 1, Phiếu 2…** để người dùng chạm chọn.
@@ -24,13 +24,13 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 ## Nhận diện ứng dụng
 
 - Tên ứng dụng: **Chấm TN**.
-- Mã phiên bản: **V.1.1.007**.
+- Mã phiên bản: **V.1.1.008**.
 - Logo dấu tích do người dùng cung cấp tiếp tục được dùng cho biểu tượng ứng dụng, favicon và PWA.
-- Service Worker dùng cache release `v1.1.007`.
+- Service Worker dùng cache release `v1.1.008`.
 
 ## Chạy ứng dụng
 
-1. Giải nén thư mục `Cham-TN_V.1.1.007`.
+1. Giải nén thư mục `Cham-TN_V.1.1.008`.
 2. Trên Windows, chạy `CHAY_APP_WINDOWS.bat`.
 3. Mở `http://localhost:8000`.
 4. Để dùng camera và cài PWA trên điện thoại, triển khai ứng dụng trên HTTPS.
@@ -86,10 +86,20 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Không thay đổi scanner.worker.js, tọa độ đọc đáp án, cách đọc SBD/mã đề, thuật toán chấm và cấu trúc dữ liệu phiên.
 
 
-## V.1.1.007 – Điều kiện căn 3/4 dấu vuông góc
+## V.1.1.008 – Điều kiện căn 3/4 dấu vuông góc
 
 - Lưu bounding box của từng dấu vuông lớn tại bốn góc của phiếu trong từng ứng viên nhận diện.
 - Yêu cầu ít nhất 3/4 dấu vuông lớn nằm trọn trong hình chữ nhật căn chỉnh tương ứng trên camera trước khi xác nhận ổn định và cho phép chụp. Điều kiện này không thay thế yêu cầu nhận diện đủ cả bốn góc và đủ các mốc phụ của bộ nhận dạng.
 - Kiểm tra lại điều kiện 3/4 trên ảnh chụp độ phân giải gốc trước khi chuyển ảnh vào quy trình chấm.
 - Giảm đường viền khung nhận diện xuống 1,5 px, nền phủ xanh xuống 1,5% và dấu X xuống 1,5 px.
 - Không thay đổi thuật toán đọc SBD, mã đề, đáp án hoặc công thức tính điểm.
+
+
+## V.1.1.008 – Kiểm tra hình chữ nhật và thu gọn nhập đáp án
+
+- Bổ sung tiêu chí hình học: bốn góc định vị phải tạo thành một tứ giác lồi lớn, gần hình chữ nhật trong giới hạn phối cảnh; kiểm tra góc trong, độ song song tương đối của cạnh đối diện, tỷ lệ hai cặp cạnh và diện tích vùng phiếu.
+- Áp dụng cùng kiểm tra trên ảnh xem trước và ảnh chụp cuối trước khi chuyển sang bộ xử lý chấm hiện tại.
+- Bước Thiết lập mặc định chỉ hiển thị hai lựa chọn Nhập thủ công và Nhập Excel.
+- Giao diện nhập đáp án thủ công chỉ mở khi người dùng nhấn Nhập thủ công; chức năng tải mẫu Excel vẫn nằm trong giao diện thủ công.
+- Nhập Excel giữ nguyên hàm importAnswerExcel và cấu trúc dữ liệu đáp án hiện có.
+- Không thay đổi scanner.worker.js ở các phần đọc SBD, mã đề, câu trả lời và tính điểm; chỉ bổ sung điều kiện hình học trước khi chấm.

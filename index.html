@@ -12,17 +12,17 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.007</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.006">
+  <title>Chấm TN · V.1.1.008</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.008">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.1.006"></script>
+  <script defer src="app.js?v=1.1.008"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/cham-tn-logo.svg" alt="" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.007</i></b><small>CHẤM PHIẾU TRẮC NGHIỆM</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.008</i></b><small>CHẤM PHIẾU TRẮC NGHIỆM</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -130,32 +130,29 @@
             </div>
             <button id="removeCodeBtn" class="text-button danger-text" type="button">Xóa mã đề đang chọn</button>
           </div>
-          <details id="answerDetails" class="answer-details" open>
-            <summary class="answer-details-summary">
-              <span class="answer-summary-copy">
-                <span class="panel-kicker">NGÂN HÀNG ĐÁP ÁN</span>
-                <strong>Đáp án mã đề <span id="activeCodeLabel">0001</span></strong>
-                <small id="keyCompletenessSummary">Đáp án chưa được nhập</small>
-              </span>
-              <span class="answer-details-action"><span class="answer-open-label">Xem/Sửa đáp án</span><span class="answer-close-label">Đóng đáp án</span><span class="answer-chevron" aria-hidden="true">⌄</span></span>
-            </summary>
-            <div class="answer-details-body">
-              <div class="key-toolbar">
-                <div><div class="panel-kicker">CHỈNH SỬA ĐÁP ÁN</div><h3>Nhập đáp án cho mã đề đang chọn</h3></div>
-                <div class="toolbar-actions">
-                  <button id="downloadKeyTemplate" class="button button-quiet" type="button">↓ Tải mẫu Excel</button>
-                  <label class="button button-primary file-button">Nạp Excel<input id="keyFileInput" type="file" accept=".xlsx,.xls,.csv" hidden></label>
-                </div>
-              </div>
-              <div class="key-tabs" role="tablist">
-                <button class="key-tab active" data-keytab="p1">Phần I <small>Chọn A–D</small></button>
-                <button class="key-tab" data-keytab="p2">Phần II <small>Đúng / Sai</small></button>
-                <button class="key-tab" data-keytab="p3">Phần III <small>Trả lời ngắn</small></button>
-              </div>
-              <div id="keyEditor" class="key-editor"></div>
-              <div class="key-footer"><span id="keyCompleteness">Đáp án chưa được nhập</span><button id="saveKeyBtn" class="button button-primary" type="button">Lưu đáp án</button></div>
+          <div class="answer-entry-panel">
+            <div class="answer-entry-actions" aria-label="Cách nhập đáp án">
+              <button id="toggleManualAnswerBtn" class="button button-primary" type="button" aria-expanded="false" aria-controls="manualAnswerPanel">Nhập thủ công</button>
+              <label class="button button-quiet file-button answer-excel-button">Nhập Excel<input id="keyFileInput" type="file" accept=".xlsx,.xls,.csv" hidden></label>
             </div>
-          </details>
+            <div id="manualAnswerPanel" class="manual-answer-panel" hidden>
+              <div class="answer-details-body">
+                <div class="key-toolbar">
+                  <div><div class="panel-kicker">CHỈNH SỬA ĐÁP ÁN</div><h3>Nhập đáp án cho mã đề đang chọn</h3><small id="keyCompletenessSummary">Đáp án chưa được nhập</small></div>
+                  <div class="toolbar-actions">
+                    <button id="downloadKeyTemplate" class="button button-quiet" type="button">↓ Tải mẫu Excel</button>
+                  </div>
+                </div>
+                <div class="key-tabs" role="tablist">
+                  <button class="key-tab active" data-keytab="p1" type="button">Phần I <small>Chọn A–D</small></button>
+                  <button class="key-tab" data-keytab="p2" type="button">Phần II <small>Đúng / Sai</small></button>
+                  <button class="key-tab" data-keytab="p3" type="button">Phần III <small>Trả lời ngắn</small></button>
+                </div>
+                <div id="keyEditor" class="key-editor"></div>
+                <div class="key-footer"><span id="keyCompleteness">Đáp án chưa được nhập</span><button id="saveKeyBtn" class="button button-primary" type="button">Lưu đáp án</button></div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
       <div class="bottom-actions"><span class="subtle-copy">Mẫu Excel dạng ma trận: Phần, Câu ở 2 cột đầu; mỗi mã đề nằm ở một cột riêng. Có thể nhập nhiều mã đề cùng lúc.</span><button class="button button-primary button-next" data-goto="2" type="button">Tiếp tục chấm bài <span>→</span></button></div>

@@ -1604,3 +1604,20 @@ body.camera-live .shell>.step-nav{display:none!important;}
   pointer-events:none;
 }
 .sheet-candidate-cross.selected{stroke:#39ff5e!important;stroke-width:1.5px!important;}
+
+
+/* Chấm TN V.1.1.008 — simple two-choice answer entry and stronger sheet rectangle validation. */
+.answer-entry-panel{width:100%;}
+.answer-entry-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;}
+.answer-entry-actions>.button,
+.answer-entry-actions>.file-button{display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:12px;font-size:14px;font-weight:850;letter-spacing:.01em;}
+.answer-entry-actions .answer-excel-button{background:#f2f6ff;border-color:#d9e4fa;color:#2456a5;}
+.manual-answer-panel{margin-top:14px;padding-top:13px;border-top:1px solid #e8edf4;}
+.manual-answer-panel[hidden]{display:none!important;}
+.manual-answer-panel .key-toolbar{display:flex;justify-content:space-between;align-items:center;}
+.manual-answer-panel .key-toolbar small{display:block;margin-top:5px;color:#718096;font-size:10px;}
+@media(max-width:420px){
+  .answer-entry-actions{grid-template-columns:1fr;gap:8px;}
+  .answer-entry-actions>.button,.answer-entry-actions>.file-button{min-height:46px;font-size:13px;}
+  .manual-answer-panel .key-toolbar{align-items:flex-start;flex-direction:column;}
+}

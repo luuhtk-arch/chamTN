@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Chấm TN",
   "short_name": "Chấm TN",
-  "description": "Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ Phiếu BGD-TVL và BGD-HTK.",
+  "description": "Chấm TN V.1.1.008 — ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ Phiếu BGD-TVL và BGD-HTK.",
   "lang": "vi",
   "start_url": "./?source=installed-app",
   "scope": "./",

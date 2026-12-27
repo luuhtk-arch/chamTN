@@ -397,6 +397,67 @@ function orderQuad(points) {
 }
 
 function distance2(a, b) { return (a.x - b.x) ** 2 + (a.y - b.y) ** 2; }
+
+// Four detected outer fiducials must describe one large, rectangle-like sheet.
+// Perspective can skew a printed rectangle, so the limits are deliberately
+// wider than exact 90-degree geometry while rejecting collapsed/mixed quads.
+function assessLargeRectangle(quad, imageWidth, imageHeight) {
+  if (!Array.isArray(quad) || quad.length !== 4) return { ok: false, score: 0, areaRatio: 0 };
+  const [tl, tr, br, bl] = quad;
+  const edge = (a, b) => ({ x: b.x - a.x, y: b.y - a.y });
+  const length = v => Math.hypot(v.x, v.y);
+  const topV = edge(tl, tr), rightV = edge(tr, br);
+  const bottomV = edge(bl, br), leftV = edge(tl, bl);
+  const top = length(topV), right = length(rightV), bottom = length(bottomV), left = length(leftV);
+  if ([top, right, bottom, left].some(v => !Number.isFinite(v) || v < 1))
+    return { ok: false, score: 0, areaRatio: 0 };
+
+  const angleAt = (prev, current, next) => {
+    const a = { x: prev.x - current.x, y: prev.y - current.y };
+    const b = { x: next.x - current.x, y: next.y - current.y };
+    const denominator = Math.max(1e-9, length(a) * length(b));
+    return Math.acos(clamp((a.x * b.x + a.y * b.y) / denominator, -1, 1)) * 180 / Math.PI;
+  };
+  const angles = [
+    angleAt(bl, tl, tr), angleAt(tl, tr, br),
+    angleAt(tr, br, bl), angleAt(br, bl, tl)
+  ];
+  const minAngle = Math.min(...angles), maxAngle = Math.max(...angles);
+  // An oblique camera view is allowed, but a near-flat or severely skewed
+  // four-point shape is not accepted as a sheet rectangle.
+  if (minAngle < 38 || maxAngle > 142) return { ok: false, score: 0, areaRatio: 0, angles };
+
+  const directionDifference = (a, b) => {
+    const aa = Math.atan2(a.y, a.x), bb = Math.atan2(b.y, b.x);
+    let d = Math.abs((aa - bb) * 180 / Math.PI) % 360;
+    if (d > 180) d = 360 - d;
+    return Math.min(d, 180 - d);
+  };
+  const horizontalSkew = directionDifference(topV, bottomV);
+  const verticalSkew = directionDifference(leftV, rightV);
+  const horizontalBalance = Math.min(top, bottom) / Math.max(top, bottom);
+  const verticalBalance = Math.min(left, right) / Math.max(left, right);
+  if (horizontalBalance < 0.45 || verticalBalance < 0.45
+      || horizontalSkew > 48 || verticalSkew > 48)
+    return { ok: false, score: 0, areaRatio: 0, angles };
+
+  const polygonArea = Math.abs(quad.reduce((sum, point, index) => {
+    const next = quad[(index + 1) % 4];
+    return sum + point.x * next.y - next.x * point.y;
+  }, 0)) / 2;
+  const areaRatio = polygonArea / Math.max(1, imageWidth * imageHeight);
+  // Reject tiny groups of four black squares: the markers must form the
+  // dominant, large rectangle of a complete sheet in the camera frame.
+  if (areaRatio < 0.04) return { ok: false, score: 0, areaRatio, angles };
+
+  const meanAngleError = angles.reduce((sum, value) => sum + Math.abs(90 - value), 0) / 4;
+  const angleScore = clamp(1 - meanAngleError / 60, 0, 1);
+  const skewScore = clamp(1 - (horizontalSkew + verticalSkew) / 100, 0, 1);
+  const balanceScore = (horizontalBalance + verticalBalance) / 2;
+  const score = angleScore * 0.45 + skewScore * 0.25 + balanceScore * 0.30;
+  return { ok: score >= 0.42, score, areaRatio, angles,
+    horizontalSkew, verticalSkew, horizontalBalance, verticalBalance };
+}
 function projectWithHomography(H, u, v) {
   const den = H[6] * u + H[7] * v + 1;
   if (Math.abs(den) < 1e-9) return null;
@@ -497,6 +558,7 @@ function findSheetCandidates(imageData, profile = getTemplateProfile(), supplied
   const nonCornerCount = targets.filter(m => m[2] == null).length;
   const expectedRatio = profile.form.w / profile.form.h;
   const candidates = [];
+  let rectangleRejectedCount = 0;
   for (let a = 0; a < pool.length - 3; a++) for (let b = a + 1; b < pool.length - 2; b++)
     for (let c = b + 1; c < pool.length - 1; c++) for (let d = c + 1; d < pool.length; d++) {
       const raw = [pool[a], pool[b], pool[c], pool[d]];
@@ -505,6 +567,8 @@ function findSheetCandidates(imageData, profile = getTemplateProfile(), supplied
       if (minSize / Math.max(1, maxSize) < 0.43) continue;
       const quad = orderQuad(raw);
       if (!quad) continue;
+      const rectangleCheck = assessLargeRectangle(quad, w, h);
+      if (!rectangleCheck.ok) { rectangleRejectedCount++; continue; }
       const [tl, tr, br, bl] = quad;
       const top = Math.hypot(tr.x - tl.x, tr.y - tl.y);
       const bottom = Math.hypot(br.x - bl.x, br.y - bl.y);
@@ -518,7 +582,7 @@ function findSheetCandidates(imageData, profile = getTemplateProfile(), supplied
       const area = Math.abs(quad.reduce((sum, point, index) => {
         const next = quad[(index + 1) % 4]; return sum + point.x * next.y - next.x * point.y;
       }, 0)) / 2;
-      if (area < w * h * 0.035) continue;
+      if (area < w * h * 0.04) continue;
 
       const corners = quad.map(point => ({ x: point.x / w, y: point.y / h }));
       const pairs = buildPairsFromCorners(corners, pool, w, h, profile);
@@ -539,8 +603,8 @@ function findSheetCandidates(imageData, profile = getTemplateProfile(), supplied
       const density = raw.reduce((sum, marker) => sum + (marker.density || 0), 0) / raw.length;
       const geometryScore = ratioScore * 0.55 + horizontalBalance * 0.225 + verticalBalance * 0.225;
       const residualScore = clamp(1 - maxSupportResidual / supportResidualLimit, 0, 1);
-      const score = Math.round(20 * sizeConsistency + 25 * geometryScore + 40 * supportRatio
-        + 5 * clamp(density, 0, 1) + 10 * residualScore);
+      const score = Math.round(18 * sizeConsistency + 20 * geometryScore + 38 * supportRatio
+        + 5 * clamp(density, 0, 1) + 9 * residualScore + 10 * rectangleCheck.score);
       const center = { x: corners.reduce((sum, point) => sum + point.x, 0) / 4,
         y: corners.reduce((sum, point) => sum + point.y, 0) / 4 };
       // Preserve each detected outer square's bounding box alongside its
@@ -555,6 +619,8 @@ function findSheetCandidates(imageData, profile = getTemplateProfile(), supplied
       const stabilityPoints = pairs.map(pair => ({ index: pair.index, x: pair.x / w, y: pair.y / h }));
       if (score < 65) continue;
       candidates.push({ corners, cornerBoxes, center, score, ratio: Number(ratio.toFixed(3)),
+        rectangularityScore: Number(rectangleCheck.score.toFixed(3)),
+        areaRatio: Number(rectangleCheck.areaRatio.toFixed(4)),
         fiducialCount: pairs.length, supportCount, maxSupportResidual, stabilityPoints, pairs });
     }
 
@@ -569,6 +635,8 @@ function findSheetCandidates(imageData, profile = getTemplateProfile(), supplied
     if (!duplicate) unique.push(candidate);
     if (unique.length >= 8) break;
   }
+  // Keep this diagnostic on the local array for the camera status message.
+  unique.rectangleRejectedCount = rectangleRejectedCount;
   return unique;
 }
 
@@ -1100,6 +1168,7 @@ function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = 
   const gray = grayscale(frame.image);
   const components = findPreselectionComponents(gray, frame.w, frame.h, profile);
   const candidates = findSheetCandidates(frame.image, profile, gray, components);
+  const rectangleRejectedCount = Number(candidates.rectangleRejectedCount) || 0;
   const choice = chooseSheetCandidate(candidates, selectedCenter);
   const selected = choice.selected;
   const minFiducials = profile.cameraMinFiducials || 5;
@@ -1112,6 +1181,7 @@ function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = 
   let reason;
   if (choice.ambiguous) reason = `Phát hiện ${contenders.length} phiếu có độ tin cậy gần nhau · chạm vào khung phiếu muốn chấm`;
   else if (choice.selectedLost) reason = 'Không còn thấy phiếu đã chọn · hãy chạm chọn lại một khung phiếu';
+  else if (!selected && rectangleRejectedCount > 0) reason = 'Đã thấy các ô vuông nhưng 4 góc chưa tạo thành hình chữ nhật phiếu đủ lớn · hãy căn lại phiếu';
   else if (!selected) reason = 'Chưa nhận diện được phiếu có đủ 4 góc · hãy đặt trọn phiếu vào khung';
   else if (!enoughFiducials) reason = `Đã thấy đủ 4 góc nhưng chỉ nhận ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · cần ít nhất ${minFiducials} mốc`;
   else if (!geometryOk) reason = 'Hình học phiếu chưa khớp mẫu · căn thẳng và đặt trọn phiếu vào khung';
@@ -1123,8 +1193,9 @@ function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = 
       cornerBoxes: candidate.cornerBoxes, center: candidate.center,
       score: candidate.score, fiducialCount: candidate.fiducialCount })),
     selectedCandidate: selected ? { corners: selected.corners, cornerBoxes: selected.cornerBoxes,
-      center: selected.center, score: selected.score, fiducialCount: selected.fiducialCount } : null,
+      center: selected.center, score: selected.score, rectangularityScore: selected.rectangularityScore, areaRatio: selected.areaRatio, fiducialCount: selected.fiducialCount } : null,
     formType: profile.key, formLabel: profile.label, markerCount: components.length,
+    rectangleRejectedCount,
     fiducialCount: selected?.fiducialCount || (candidates[0]?.fiducialCount || 0),
     expectedFiducials: profile.outerMarkers.length, minimumFiducials: minFiducials,
     orientation: 0, cornerMatches: selected ? [true, true, true, true] : [false, false, false, false],

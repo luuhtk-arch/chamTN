@@ -2406,8 +2406,22 @@ function wireEvents() {
   $('addCodeBtn').addEventListener('click', addExamCode);
   $('removeCodeBtn').addEventListener('click', removeExamCode);
   document.querySelectorAll('.key-tab').forEach(el => el.addEventListener('click', () => { keyTab = el.dataset.keytab; renderKeyEditor(); }));
+  $('toggleManualAnswerBtn').addEventListener('click', () => {
+    const panel = $('manualAnswerPanel');
+    const opening = !!panel.hidden;
+    panel.hidden = !opening;
+    $('toggleManualAnswerBtn').setAttribute('aria-expanded', String(opening));
+    $('toggleManualAnswerBtn').textContent = opening ? 'Ẩn nhập thủ công' : 'Nhập thủ công';
+    if (opening) {
+      renderKeyEditor();
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  });
   $('downloadKeyTemplate').addEventListener('click', downloadKeyTemplate);
-  $('keyFileInput').addEventListener('change', e => e.target.files[0] && importAnswerExcel(e.target.files[0]));
+  $('keyFileInput').addEventListener('change', e => {
+    if (e.target.files[0]) importAnswerExcel(e.target.files[0]);
+    e.target.value = '';
+  });
   $('rosterFileInput').addEventListener('change', e => { if (e.target.files[0]) importRosterExcel(e.target.files[0]); e.target.value = ''; });
   $('clearRosterBtn').addEventListener('click', clearRoster);
   $('downloadRosterTemplateBtn').addEventListener('click', downloadRosterTemplate);
