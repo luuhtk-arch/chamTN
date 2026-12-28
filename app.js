@@ -14,6 +14,7 @@ const PRESETS = {
   'Ngoại ngữ': { p1: 40, p2: 0, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 }
 };
 const STORE_KEY = 'omr_teacher_app_v1';
+const SCAN_SBD_PREF_KEY = 'cham_tn_scan_sbd_required_v1';
 const FORM_TYPES = { 'BGD-HTK': 'Phiếu BGD-HTK', 'BGD-TVL': 'Phiếu BGD-TVL' };
 const DB_NAME = 'omr_teacher_images_v1';
 const DB_STORE = 'images';
@@ -56,6 +57,7 @@ let audioCtx = null;
 let toastTimer = null;
 let resultImageObjectUrl = null;
 let lastScanRecordId = null;
+let lastCameraIdentityRejected = false;
 let cameraResultTimer = null;
 let manualAnswerDraftSnapshot = null;
 let manualAnswerDraftActive = false;
@@ -648,7 +650,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.016');
+    worker = new Worker('./scanner.worker.js?v=1.1.017');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -1531,7 +1533,9 @@ function hideCameraResultBanner() {
   clearTimeout(cameraResultTimer);
   cameraResultTimer = null;
   const banner = $('cameraResultBanner');
-  if (banner) banner.hidden = true;
+  if (banner) { banner.hidden = true; banner.classList.remove('is-error'); }
+  $('cameraResultUnit')?.removeAttribute('hidden');
+  $('cameraResultParts')?.removeAttribute('hidden');
   document.body.classList.remove('camera-result-visible');
 }
 
@@ -1546,6 +1550,9 @@ function showCameraResultBanner(record) {
   const banner = $('cameraResultBanner');
   if (!banner) return;
   clearTimeout(cameraResultTimer);
+  banner.classList.remove('is-error');
+  $('cameraResultUnit').hidden = false;
+  $('cameraResultParts').hidden = false;
   const scored = record.score != null && Number.isFinite(Number(record.score));
   $('cameraResultKicker').textContent = scored ? 'ĐÃ CHẤM XONG' : 'ĐÃ LƯU PHIẾU';
   $('cameraResultTotal').textContent = scored ? formatCameraScore(record.score) : '—';
@@ -1570,6 +1577,44 @@ function showCameraResultBanner(record) {
   }, 5000);
 }
 
+function isReadableIdentityDigits(value, expectedLength, states = []) {
+  const digits = String(value ?? '').trim();
+  if (!new RegExp(`^\\d{${expectedLength}}$`).test(digits)) return false;
+  return !states.some(state => ['EMPTY', 'DOUBLE', 'UNCERTAIN'].includes(String(state || '').toUpperCase()));
+}
+
+function showCameraIdentityError() {
+  if (!cameraStream || !document.body.classList.contains('camera-live')) return;
+  const banner = $('cameraResultBanner');
+  if (!banner) return;
+  clearTimeout(cameraResultTimer);
+  banner.classList.add('is-error');
+  $('cameraResultKicker').textContent = 'CHƯA ĐỦ THÔNG TIN ĐỊNH DANH';
+  $('cameraResultTotal').textContent = 'Chưa có Mã đề/SBD.\nHãy quét lại phiếu!';
+  $('cameraResultUnit').hidden = true;
+  $('cameraResultParts').hidden = true;
+  banner.hidden = false;
+  document.body.classList.add('camera-result-visible');
+  banner.classList.remove('is-visible');
+  requestAnimationFrame(() => banner.classList.add('is-visible'));
+  cameraResultTimer = setTimeout(() => {
+    banner.classList.remove('is-visible');
+    setTimeout(() => {
+      if (banner) banner.hidden = true;
+      document.body.classList.remove('camera-result-visible');
+    }, 240);
+  }, 4200);
+}
+
+function loadScanSbdPreference() {
+  const toggle = $('scanSbdMode');
+  if (!toggle) return;
+  try {
+    const saved = localStorage.getItem(SCAN_SBD_PREF_KEY);
+    toggle.checked = saved == null ? true : saved === 'true';
+  } catch (_) { toggle.checked = true; }
+}
+
 async function processPhoto(bitmap, originalBlob, filename, options = {}) {
   if (scanBusy) { bitmap.close?.(); toast('Đang xử lý phiếu trước.'); return null; }
   scanBusy = true;
@@ -1587,13 +1632,29 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
     const scanConfig = sessionForScan?.config || config;
     const scanKeys = sessionForScan?.answerKeys || answerKeys;
     const scanSubject = previousRecord?.subject || sessionForScan?.subject || scanConfig.subject || config.subject;
-    const scan = await askWorker('scan', bitmap, { ...(Number.isInteger(options.orientation) ? { orientation: options.orientation } : {}), ...(options.selectedCandidate?.corners?.length === 4 ? { selectedCandidate: options.selectedCandidate } : {}), activeCounts: { p1: scanConfig.p1, p2: scanConfig.p2, p3: scanConfig.p3 }, answerKeys: clone(scanKeys), formType });
+    const readSbd = options.cameraCapture ? options.readSbd !== false : true;
+    const scan = await askWorker('scan', bitmap, { ...(Number.isInteger(options.orientation) ? { orientation: options.orientation } : {}), ...(options.selectedCandidate?.corners?.length === 4 ? { selectedCandidate: options.selectedCandidate } : {}), activeCounts: { p1: scanConfig.p1, p2: scanConfig.p2, p3: scanConfig.p3 }, answerKeys: clone(scanKeys), formType, readSbd });
+    if (options.cameraCapture) {
+      const answers = scan?.answers || {};
+      const states = answers.idStates || {};
+      const codeReadable = isReadableIdentityDigits(answers.examCode, 4, states.code || []);
+      const sbdRequired = options.readSbd !== false;
+      const sbdReadable = !sbdRequired || isReadableIdentityDigits(answers.sbd, 8, states.sbd || []);
+      if (!scan?.valid || !codeReadable || !sbdReadable) {
+        lastCameraIdentityRejected = true;
+        showCameraIdentityError();
+        $('qualityStatus').classList.remove('good');
+        $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Thiếu hoặc chưa đọc rõ Mã đề/SBD · chưa lưu kết quả</span>';
+        return null;
+      }
+    }
     const context = options.preserveContext && previousRecord
       ? { room: previousRecord.room, className: previousRecord.className, formType,
           sessionId: sessionIdForScan, subject: scanSubject }
       : { room: $('scanRoom')?.value.trim() || '', className: $('scanClass')?.value.trim() || '', formType,
           sessionId: sessionIdForScan, subject: scanSubject };
     const record = resultFromScan(scan, id, filename || 'phieu.jpg', context);
+    if (options.cameraCapture && options.readSbd === false) record.sbd = '';
     const scanRoster = sessionForScan?.rosterSbd || rosterSbd;
     const scanKeySet = sessionForScan?.answerKeys || scanKeys;
     applyIdentityReviewStatus(record, record.warnings, scanRoster, !/^\d{4}$/.test(String(record.examCode || '')) || !Object.prototype.hasOwnProperty.call(scanKeySet, normalizeCode(record.examCode)));
@@ -2020,10 +2081,23 @@ async function captureAndScan(fromAuto = false) {
   renderSheetCandidateOverlay();
   $('captureBtn').disabled = true;
   if (fromAuto) $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Ảnh chụp đạt chất lượng · đang chấm…</span>';
-  const scannedRecord = await processPhoto(bitmap, blob, `camera_${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, { orientation: 0, selectedCandidate: candidateForScan });
+  lastCameraIdentityRejected = false;
+  const scannedRecord = await processPhoto(bitmap, blob, `camera_${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, {
+    orientation: 0, selectedCandidate: candidateForScan, cameraCapture: true,
+    readSbd: $('scanSbdMode')?.checked !== false
+  });
   autoLocked = true;
   stableSince = 0;
   resetHTKStability();
+  if (lastCameraIdentityRejected) {
+    // Do not immediately repeat the same failed identity scan. A manual retry
+    // remains possible; automatic mode unlocks after the sheet is moved/reacquired.
+    autoLocked = true;
+    badQualityFrames = 0;
+    autoCaptureBlockedUntil = 0;
+    $('captureBtn').disabled = true;
+    return;
+  }
   if (scannedRecord) {
     cameraPostScanReadyAt = Date.now() + CAMERA_POST_SCAN_COOLDOWN_MS;
     autoCaptureBlockedUntil = 0;
@@ -2571,6 +2645,17 @@ function wireEvents() {
       toast('Đã tắt tự động chấm. Hãy nhấn “Chụp và chấm” khi phiếu đã vào khung.');
     }
   });
+  $('scanSbdMode').addEventListener('change', () => {
+    try { localStorage.setItem(SCAN_SBD_PREF_KEY, String($('scanSbdMode').checked)); } catch (_) {}
+    lastCameraIdentityRejected = false;
+    autoLocked = false;
+    stableSince = 0;
+    badQualityFrames = 0;
+    resetHTKStability();
+    toast($('scanSbdMode').checked
+      ? 'Đã bật quét SBD. Phiếu phải đọc được đủ 8 số và mã đề 4 số mới được lưu.'
+      : 'Đã tắt quét SBD. Camera chỉ yêu cầu đọc được mã đề 4 số.');
+  });
   $('scanGroupMode').addEventListener('change', () => setScanGroupMode($('scanGroupMode').value, false));
   $('scanGroupValue').addEventListener('input', updateScanGroupValue);
   $('batchFiles').addEventListener('change', e => { if (e.target.files.length) processImageFiles(e.target.files); e.target.value = ''; });
@@ -2602,6 +2687,7 @@ function wireEvents() {
 
 async function initialize() {
   loadState();
+  loadScanSbdPreference();
   scanGroupMode = scanContext.mode === 'class' ? 'class' : 'room';
   $('scanGroupMode').value = scanGroupMode;
   $('scanGroupValue').value = scanGroupMode === 'room' ? (scanContext.room || '') : (scanContext.className || '');

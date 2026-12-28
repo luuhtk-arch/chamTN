@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.016
+# Chấm TN V.1.1.017
 
 ## Tinh gọn giao diện
 
@@ -165,7 +165,7 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Không thay đổi thuật toán nhận dạng, xử lý camera hoặc chấm điểm.
 
 
-## V.1.1.016 – Tổ chức lại mục Thiết lập
+## V.1.1.015 – Tổ chức lại mục Thiết lập
 
 - Mục Thiết lập hiển thị tuần tự: tạo phiên mới, chọn/xem/sửa phiên đang mở, nhập đáp án cho phiên.
 - Tạo phiên mới mở biểu mẫu riêng, cho phép chọn tên phiên, môn thi, loại phiếu, số câu và điểm từng phần I/II/III.
@@ -173,3 +173,12 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Nhập thủ công mở cửa sổ theo mã đề; đáp án được tạm giữ trong phiên nhập và chỉ ghi vào phiên khi nhấn Lưu đáp án. Đóng không lưu sẽ hoàn tác thay đổi trong cửa sổ.
 - Nhập Excel vẫn nạp trực tiếp đáp án vào phiên đang mở.
 - Không thay đổi thuật toán nhận dạng và chấm điểm.
+
+
+## V.1.1.017 – Tùy chọn quét SBD và chặn lưu khi thiếu định danh
+
+- Bổ sung công tắc **Quét SBD** cạnh **Tự động chấm**, hiển thị trước và trong chế độ camera. Mặc định bật và ghi nhớ lựa chọn trên trình duyệt.
+- Khi bật: ảnh camera chỉ được lưu/chấm nếu đọc được mã đề đủ 4 chữ số và SBD đủ 8 chữ số, không có cột định danh mơ hồ. Nếu thiếu, không tạo bản ghi, không lưu ảnh và hiện thông báo lớn: “Chưa có Mã đề/SBD. Hãy quét lại phiếu!”.
+- Khi tắt: Worker bỏ qua vùng SBD, vẫn đọc mã đề; chỉ cần mã đề hợp lệ để tiếp tục chấm và lưu. SBD của bản ghi để trống.
+- Áp dụng cho chụp tự động và chụp thủ công bằng camera. Chấm ảnh theo lô/chấm lại từ ảnh đã lưu giữ cách xử lý cũ.
+- Không thay đổi thuật toán đọc đáp án, đánh giá đúng/sai hay công thức tính điểm.

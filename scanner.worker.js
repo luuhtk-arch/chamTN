@@ -1244,7 +1244,7 @@ function normalizeActiveCounts(input = {}) {
   };
 }
 
-async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL', selectedCandidate = null) {
+async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL', selectedCandidate = null, readSbd = true) {
   const profile = getTemplateProfile(formType);
   const activeCounts = normalizeActiveCounts(requestedCounts || {});
   // A camera capture explicitly passes 0 and is never rotated. Uploaded image
@@ -1316,11 +1316,15 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   if (profile.key === 'BGD-HTK' && !identityRowAdjustments) {
     addWarning(warnings, `Chỉ nhận diện được ${identityGuides.detected}/${identityGuides.total} vạch căn SBD/mã đề; vùng số đang dùng tọa độ chuẩn, cần kiểm tra kỹ SBD và mã đề.`);
   }
-  const sbdDigits = readDigitColumns(gray, w, h, profile.idX, profile.idY, offsets, 'id', classifyChoice, profile, identityRowAdjustments);
+  // When SBD scanning is disabled, skip only the SBD grid. Exam-code reading
+  // remains mandatory and all answer-area recognition follows the same path.
+  const sbdDigits = readSbd
+    ? readDigitColumns(gray, w, h, profile.idX, profile.idY, offsets, 'id', classifyChoice, profile, identityRowAdjustments)
+    : [];
   const codeDigits = readDigitColumns(gray, w, h, profile.codeX, profile.idY, offsets, 'id', classifyChoice, profile, identityRowAdjustments);
-  const sbd = sbdDigits.map(d => d.value == null ? '?' : d.value).join('');
+  const sbd = readSbd ? sbdDigits.map(d => d.value == null ? '?' : d.value).join('') : '';
   const examCode = codeDigits.map(d => d.value == null ? '?' : d.value).join('');
-  if (!/^[0-9]{8}$/.test(sbd) || sbdDigits.some(d => ['DOUBLE', 'UNCERTAIN'].includes(d.status))) addWarning(warnings, 'Số báo danh chưa đủ 8 số, có ô chưa đọc rõ hoặc tô nhiều đáp án.');
+  if (readSbd && (!/^[0-9]{8}$/.test(sbd) || sbdDigits.some(d => ['DOUBLE', 'UNCERTAIN'].includes(d.status)))) addWarning(warnings, 'Số báo danh chưa đủ 8 số, có ô chưa đọc rõ hoặc tô nhiều đáp án.');
   if (!/^[0-9]{4}$/.test(examCode) || codeDigits.some(d => ['DOUBLE', 'UNCERTAIN'].includes(d.status))) addWarning(warnings, 'Mã đề chưa đủ 4 số, có ô chưa đọc rõ hoặc tô nhiều đáp án.');
 
   const p1 = [], p1Status = [];
@@ -1400,10 +1404,12 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     ctx.strokeRect(ax - 4.5, ay - 4.5, 9, 9);
   }
   ctx.restore();
-  for (let col = 0; col < sbdDigits.length; col++) {
-    for (let digit = 0; digit < 10; digit++) {
-      const selected = sbdDigits[col].status === 'MARKED' && sbdDigits[col].value === String(digit);
-      drawBubble(profile.idX[col], profile.idY[digit], selected ? '#16834a' : colorFor(sbdDigits[col].status), 7.5);
+  if (readSbd) {
+    for (let col = 0; col < sbdDigits.length; col++) {
+      for (let digit = 0; digit < 10; digit++) {
+        const selected = sbdDigits[col].status === 'MARKED' && sbdDigits[col].value === String(digit);
+        drawBubble(profile.idX[col], profile.idY[digit], selected ? '#16834a' : colorFor(sbdDigits[col].status), 7.5);
+      }
     }
   }
   for (let col = 0; col < codeDigits.length; col++) {
@@ -1471,7 +1477,7 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
 }
 
 self.onmessage = async (event) => {
-  const { id, type, bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, selectedCenter } = event.data || {};
+  const { id, type, bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, selectedCenter, readSbd = true } = event.data || {};
   try {
     if (!bitmap) throw new Error('Thiếu dữ liệu ảnh');
     if (type === 'quality') {
@@ -1483,7 +1489,7 @@ self.onmessage = async (event) => {
       bitmap.close?.();
       self.postMessage({ id, type, result });
     } else if (type === 'scan') {
-      const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate);
+      const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, readSbd !== false);
       bitmap.close?.();
       self.postMessage({ id, type, result });
     } else {
