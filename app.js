@@ -14,7 +14,7 @@ const PRESETS = {
   'Ngoại ngữ': { p1: 40, p2: 0, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50 }
 };
 const STORE_KEY = 'omr_teacher_app_v1';
-const FORM_TYPES = { 'BGD-TVL': 'Phiếu BGD-TVL', 'BGD-HTK': 'Phiếu BGD-HTK' };
+const FORM_TYPES = { 'BGD-HTK': 'Phiếu BGD-HTK', 'BGD-TVL': 'Phiếu BGD-TVL' };
 const DB_NAME = 'omr_teacher_images_v1';
 const DB_STORE = 'images';
 const $ = (id) => document.getElementById(id);
@@ -33,7 +33,7 @@ let answerKeys = { '0001': emptyKey() };
 let rosterSbd = [];
 let rosterEntries = []; // {stt, sbd, name, className, score, note}
 let scanContext = { room: '', className: '', mode: 'room' };
-let activeFormType = 'BGD-TVL';
+let activeFormType = 'BGD-HTK';
 let scanGroupMode = 'room';
 let activeCode = '0001';
 let keyTab = 'p1';
@@ -90,7 +90,7 @@ function getActiveSession() {
 function getActiveFormType() {
   const session = getActiveSession();
   const value = session?.formType || activeFormType;
-  return Object.prototype.hasOwnProperty.call(FORM_TYPES, value) ? value : 'BGD-TVL';
+  return Object.prototype.hasOwnProperty.call(FORM_TYPES, value) ? value : 'BGD-HTK';
 }
 
 function getRecordSession(record) {
@@ -383,7 +383,7 @@ function hideWorkflowModal(id) {
 function openCreateSessionModal() {
   $('newSessionName').value = '';
   $('newSessionSubjectSelect').value = PRESETS[config.subject] ? config.subject : 'Môn khác';
-  $('newSessionFormSelect').value = activeFormType;
+  $('newSessionFormSelect').value = 'BGD-HTK';
   renderNewSessionFields();
   showWorkflowModal('createSessionModal');
   setTimeout(() => $('newSessionName').focus(), 50);
@@ -612,7 +612,7 @@ function createNewSession() {
   if (!name) { toast('Vui lòng nhập tên phiên làm việc.'); $('newSessionName').focus(); return; }
   persistActiveSession();
   const subject = $('newSessionSubjectSelect').value;
-  const formType = $('newSessionFormSelect')?.value === 'BGD-HTK' ? 'BGD-HTK' : 'BGD-TVL';
+  const formType = $('newSessionFormSelect')?.value === 'BGD-TVL' ? 'BGD-TVL' : 'BGD-HTK';
   const base = PRESETS[subject] ? clone(PRESETS[subject]) : {
     p1: 40, p2: 0, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50
   };
@@ -648,7 +648,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.015');
+    worker = new Worker('./scanner.worker.js?v=1.1.016');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);

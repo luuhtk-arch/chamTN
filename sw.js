@@ -1,10 +1,11 @@
-/* Chấm TN V.1.1.015 PWA service worker. */
+/* Chấm TN V.1.1.016 PWA service worker. */
 'use strict';
-const CACHE_NAME = 'cham-tn-shell-v1.1.015';
-const RUNTIME_CACHE = 'cham-tn-runtime-v1.1.015';
+const CACHE_NAME = 'cham-tn-shell-v1.1.016';
+const RUNTIME_CACHE = 'cham-tn-runtime-v1.1.016';
 const SHELL_FILES = [
   './', './index.html', './styles.css', './app.js', './scanner.worker.js',
   './manifest.webmanifest', './assets/cham-tn-logo.svg',
+  './assets/phieu-BGD-HTK.pdf', './assets/phieu-BGD-TVL.pdf',
   './assets/icon-192.png', './assets/icon-512.png', './assets/icon-maskable-512.png',
   './assets/apple-touch-icon.png', './assets/favicon-32.png'
 ];

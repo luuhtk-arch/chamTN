@@ -1793,7 +1793,7 @@ body.camera-live .camera-controls #stopCameraBtn{
 /* V.1.1.014: brand copyright label */
 .brand small{ text-transform:none !important; letter-spacing:.025em !important; }
 
-/* Chấm TN V.1.1.015 — dedicated setup flow and transactional answer/session dialogs. */
+/* Chấm TN V.1.1.016 — dedicated setup flow and transactional answer/session dialogs. */
 .session-manager-main{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;}
 .session-manager-main .session-current-field{display:flex;flex-direction:column;gap:7px;min-width:0;font-size:12px;font-weight:800;color:#536174;}
 .session-manager-main .session-current-field .control{width:100%;height:46px;border-radius:11px;font-size:14px;}
@@ -1853,3 +1853,11 @@ body.workflow-modal-open{overflow:hidden;}
   .session-manager-actions{grid-template-columns:1fr;}
   .workflow-config-fields .custom-fields-grid{grid-template-columns:1fr 1fr;gap:8px;}
 }
+
+
+/* Quick guide: prominent downloadable answer-sheet templates */
+.help-templates{margin:14px 0 18px;padding:14px;border:1px solid #bfdbfe;border-radius:16px;background:linear-gradient(135deg,#eff6ff 0%,#f8fbff 100%)}
+.help-templates-heading{font-size:12px;font-weight:850;letter-spacing:.055em;color:#1d4ed8;margin-bottom:10px}
+.help-template-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.help-template-link{display:flex;align-items:center;justify-content:center;min-height:46px;text-align:center;text-decoration:none;font-weight:750;padding:10px 12px}
+@media(max-width:480px){.help-templates{padding:12px}.help-template-actions{grid-template-columns:1fr}.help-template-link{width:100%}}

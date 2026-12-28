@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.015
+# Chấm TN V.1.1.016
 
 ## Tinh gọn giao diện
 
@@ -165,7 +165,7 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Không thay đổi thuật toán nhận dạng, xử lý camera hoặc chấm điểm.
 
 
-## V.1.1.015 – Tổ chức lại mục Thiết lập
+## V.1.1.016 – Tổ chức lại mục Thiết lập
 
 - Mục Thiết lập hiển thị tuần tự: tạo phiên mới, chọn/xem/sửa phiên đang mở, nhập đáp án cho phiên.
 - Tạo phiên mới mở biểu mẫu riêng, cho phép chọn tên phiên, môn thi, loại phiếu, số câu và điểm từng phần I/II/III.
