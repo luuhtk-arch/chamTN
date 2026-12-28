@@ -57,6 +57,9 @@ let toastTimer = null;
 let resultImageObjectUrl = null;
 let lastScanRecordId = null;
 let cameraResultTimer = null;
+let manualAnswerDraftSnapshot = null;
+let manualAnswerDraftActive = false;
+let sessionDetailsOpenId = null;
 // Shared stability gate: inspect 3 consecutive camera samples, accept at least
 // 2 valid detections spanning 800 ms. A 400 ms sampling interval gives the
 // 3-sample window enough time while remaining responsive on mobile devices.
@@ -203,6 +206,7 @@ function loadState() {
 }
 
 function saveState() {
+  if (manualAnswerDraftActive) return; // Manual-answer modal is transactional until the user presses Save.
   try {
     persistActiveSession();
     localStorage.setItem(STORE_KEY, JSON.stringify({
@@ -221,6 +225,8 @@ function renderSessionSelect() {
   select.innerHTML = sessions.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
   select.value = activeSessionId;
   const activeSession = getActiveSession();
+  const answerNote = $('answerSessionNote');
+  if (answerNote) answerNote.textContent = `Đáp án được lưu riêng theo phiên: ${activeSession?.name || 'chưa chọn'}.`;
   // Keep the session's stored template as the single source of truth.
   activeFormType = Object.prototype.hasOwnProperty.call(FORM_TYPES, activeSession?.formType)
     ? activeSession.formType : 'BGD-TVL';
@@ -358,6 +364,140 @@ function updateHTKStabilityGate(result) {
   return { ready: false, reason: `Đã nhận đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · đang giữ ổn định (${validSamples.length}/3 lần kiểm tra)`, guideFit };
 }
 
+function showWorkflowModal(id) {
+  const modal = $(id);
+  if (!modal) return;
+  modal.classList.add('show');
+  modal.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('workflow-modal-open');
+}
+
+function hideWorkflowModal(id) {
+  const modal = $(id);
+  if (!modal) return;
+  modal.classList.remove('show');
+  modal.setAttribute('aria-hidden', 'true');
+  if (!document.querySelector('.workflow-modal.show')) document.body.classList.remove('workflow-modal-open');
+}
+
+function openCreateSessionModal() {
+  $('newSessionName').value = '';
+  $('newSessionSubjectSelect').value = PRESETS[config.subject] ? config.subject : 'Môn khác';
+  $('newSessionFormSelect').value = activeFormType;
+  renderNewSessionFields();
+  showWorkflowModal('createSessionModal');
+  setTimeout(() => $('newSessionName').focus(), 50);
+}
+
+function closeCreateSessionModal() { hideWorkflowModal('createSessionModal'); }
+
+function fillSessionEditorFields(session) {
+  $('editSessionName').value = session.name || '';
+  const subjectSelect = $('editSessionSubjectSelect');
+  subjectSelect.value = [...Object.keys(PRESETS), 'Môn khác'].includes(session.subject) ? session.subject : 'Môn khác';
+  $('editSessionFormSelect').value = session.formType || 'BGD-TVL';
+  const cfg = session.config || defaultConfig();
+  $('editCountP1').value = cfg.p1 ?? 0;
+  $('editCountP2').value = cfg.p2 ?? 0;
+  $('editCountP3').value = cfg.p3 ?? 0;
+  $('editP1Point').value = cfg.p1Point ?? 0.25;
+  $('editP2Point').value = cfg.p2Point ?? 1;
+  $('editP3Point').value = cfg.p3Point ?? 0.25;
+  $('sessionDetailsMeta').textContent = `${records.filter(record => record.sessionId === session.id).length} phiếu đã chấm · ${Object.keys(session.answerKeys || {}).length} mã đề đã có`;
+}
+
+function resetSessionEditorToPreset() {
+  const subject = $('editSessionSubjectSelect').value;
+  const defaults = PRESETS[subject] || { p1: 40, p2: 0, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25 };
+  $('editCountP1').value = defaults.p1;
+  $('editCountP2').value = defaults.p2;
+  $('editCountP3').value = defaults.p3;
+  $('editP1Point').value = defaults.p1Point;
+  $('editP2Point').value = defaults.p2Point;
+  $('editP3Point').value = defaults.p3Point;
+}
+
+function openSessionDetailsModal() {
+  const session = getActiveSession();
+  if (!session) { toast('Chưa có phiên làm việc.'); return; }
+  sessionDetailsOpenId = session.id;
+  // Ensure the subject list exists for the edit form.
+  const select = $('editSessionSubjectSelect');
+  if (!select.options.length) select.innerHTML = [...Object.keys(PRESETS), 'Môn khác'].map(subject => `<option value="${escapeHtml(subject)}">${escapeHtml(subject)}</option>`).join('');
+  fillSessionEditorFields(session);
+  showWorkflowModal('sessionDetailsModal');
+}
+
+function closeSessionDetailsModal() {
+  sessionDetailsOpenId = null;
+  hideWorkflowModal('sessionDetailsModal');
+}
+
+function saveSessionDetails() {
+  const session = sessions.find(item => item.id === sessionDetailsOpenId);
+  if (!session) { closeSessionDetailsModal(); return; }
+  const name = $('editSessionName').value.trim();
+  if (!name) { toast('Vui lòng nhập tên phiên làm việc.'); $('editSessionName').focus(); return; }
+  const subject = $('editSessionSubjectSelect').value;
+  const base = PRESETS[subject] || { minutes: 50 };
+  const readCount = (id, max) => Math.max(0, Math.min(max, Math.floor(Number($(id).value) || 0)));
+  const readPoint = id => Math.max(0, Math.min(10, Number($(id).value) || 0));
+  const previousForm = session.formType;
+  session.name = name;
+  session.subject = subject;
+  session.formType = $('editSessionFormSelect').value === 'BGD-HTK' ? 'BGD-HTK' : 'BGD-TVL';
+  session.config = {
+    ...(session.config || {}), subject, custom: subject === 'Môn khác',
+    p1: readCount('editCountP1', 40), p2: readCount('editCountP2', 8), p3: readCount('editCountP3', 6),
+    p1Point: readPoint('editP1Point'), p2Point: readPoint('editP2Point'), p3Point: readPoint('editP3Point'),
+    minutes: base.minutes || session.config?.minutes || 50
+  };
+  if (session.id === activeSessionId) {
+    applySession(session);
+    renderConfig(); updateKeyCodeSelect(); renderKeyEditor(); renderRosterSummary();
+    recalculateAll();
+    if (previousForm !== session.formType) {
+      stableSince = 0; autoLocked = false; selectedCameraCandidateCenter = null; latestCameraCandidate = null; cameraCandidates = [];
+      resetHTKStability(); if (cameraStream) layoutCameraGuide();
+    }
+  }
+  saveState(); renderSessionSelect(); updateResultsUI();
+  closeSessionDetailsModal();
+  toast(`Đã lưu thay đổi của phiên “${session.name}”.`);
+}
+
+function openManualAnswerModal() {
+  if (manualAnswerDraftActive) return;
+  manualAnswerDraftSnapshot = { answerKeys: clone(answerKeys), activeCode };
+  manualAnswerDraftActive = true;
+  updateKeyCodeSelect(); renderKeyEditor();
+  $('toggleManualAnswerBtn')?.setAttribute('aria-expanded', 'true');
+  showWorkflowModal('manualAnswerModal');
+}
+
+function closeManualAnswerModal(commit = false) {
+  if (!manualAnswerDraftActive) { hideWorkflowModal('manualAnswerModal'); return; }
+  if (commit) {
+    manualAnswerDraftActive = false;
+    manualAnswerDraftSnapshot = null;
+    saveState(); recalculateAll();
+    hideWorkflowModal('manualAnswerModal');
+    $('toggleManualAnswerBtn')?.setAttribute('aria-expanded', 'false');
+    toast(`Đã lưu đáp án cho phiên “${getActiveSession()?.name || ''}”.`);
+    return;
+  }
+  if (manualAnswerDraftSnapshot) {
+    answerKeys = manualAnswerDraftSnapshot.answerKeys;
+    activeCode = manualAnswerDraftSnapshot.activeCode;
+  }
+  manualAnswerDraftActive = false;
+  manualAnswerDraftSnapshot = null;
+  updateKeyCodeSelect(); renderConfig(); renderKeyEditor();
+  hideWorkflowModal('manualAnswerModal');
+  $('toggleManualAnswerBtn')?.setAttribute('aria-expanded', 'false');
+  toast('Đã đóng phần nhập đáp án, không lưu thay đổi.');
+}
+
 function setActiveSessionFormType(formType) {
   const session = getActiveSession();
   if (!session) return;
@@ -468,36 +608,31 @@ async function deleteSelectedSession() {
 }
 
 function createNewSession() {
+  const name = $('newSessionName').value.trim();
+  if (!name) { toast('Vui lòng nhập tên phiên làm việc.'); $('newSessionName').focus(); return; }
   persistActiveSession();
   const subject = $('newSessionSubjectSelect').value;
   const formType = $('newSessionFormSelect')?.value === 'BGD-HTK' ? 'BGD-HTK' : 'BGD-TVL';
-  const name = $('newSessionName').value.trim() || `${subject} · ${new Date().toLocaleDateString('vi-VN')}`;
-  let nextConfig;
-  if (subject === 'Môn khác') {
-    const n = id => Math.max(0, Math.min(id === 'newCountP1' ? 40 : id === 'newCountP2' ? 8 : 6, Math.floor(Number($(id).value) || 0)));
-    const point = id => Math.max(0, Math.min(10, Number($(id).value) || 0));
-    nextConfig = {
-      subject: 'Môn khác', custom: true, p1: n('newCountP1'), p2: n('newCountP2'), p3: n('newCountP3'),
-      p1Point: point('newP1Point'), p2Point: point('newP2Point'), p3Point: point('newP3Point'),
-      minutes: 50
-    };
-  } else {
-    nextConfig = { subject, custom: false, ...clone(PRESETS[subject]) };
-  }
+  const base = PRESETS[subject] ? clone(PRESETS[subject]) : {
+    p1: 40, p2: 0, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25, minutes: 50
+  };
+  const readCount = (id, max) => Math.max(0, Math.min(max, Math.floor(Number($(id).value) || 0)));
+  const readPoint = id => Math.max(0, Math.min(10, Number($(id).value) || 0));
+  const nextConfig = {
+    subject, custom: subject === 'Môn khác',
+    p1: readCount('newCountP1', 40), p2: readCount('newCountP2', 8), p3: readCount('newCountP3', 6),
+    p1Point: readPoint('newP1Point'), p2Point: readPoint('newP2Point'), p3Point: readPoint('newP3Point'),
+    minutes: base.minutes || 50
+  };
   const id = makeSessionId();
   const session = normalizeSessionObject({ id, name, subject, formType, config: nextConfig, answerKeys: { '0001': emptyKey() }, activeCode: '0001' });
   sessions.push(session);
   activeSessionId = id;
   applySession(session);
-  $('newSessionName').value = '';
-  renderSessionSelect();
-  renderConfig();
-  updateKeyCodeSelect();
-  renderKeyEditor();
-  renderRosterSummary();
-  saveState();
-  updateResultsUI();
-  toast(`Đã tạo ${name}. Hãy nạp đáp án cho mã đề.`);
+  renderSessionSelect(); renderConfig(); updateKeyCodeSelect(); renderKeyEditor(); renderRosterSummary();
+  saveState(); updateResultsUI();
+  closeCreateSessionModal();
+  toast(`Đã tạo ${name}. Hãy nhập đáp án cho phiên này.`);
 }
 function ensureKey(code) {
   const normalized = normalizeCode(code) || '0001';
@@ -513,7 +648,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.014');
+    worker = new Worker('./scanner.worker.js?v=1.1.015');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -737,8 +872,14 @@ function fillSubjectSelect() {
 }
 
 function renderNewSessionFields() {
-  const custom = $('newSessionSubjectSelect')?.value === 'Môn khác';
-  $('newCustomFields').hidden = !custom;
+  const subject = $('newSessionSubjectSelect')?.value || 'Toán';
+  const defaults = PRESETS[subject] ? PRESETS[subject] : { p1: 40, p2: 0, p3: 0, p1Point: 0.25, p2Point: 1, p3Point: 0.25 };
+  const fields = {
+    newCountP1: defaults.p1, newCountP2: defaults.p2, newCountP3: defaults.p3,
+    newP1Point: defaults.p1Point, newP2Point: defaults.p2Point, newP3Point: defaults.p3Point
+  };
+  Object.entries(fields).forEach(([id, value]) => { const input = $(id); if (input) input.value = value; });
+  $('newCustomFields').hidden = false;
 }
 
 function renderConfig() {
@@ -2388,37 +2529,28 @@ function wireEvents() {
   });
   document.querySelectorAll('[data-goto]').forEach(el => el.addEventListener('click', () => goToStep(el.dataset.goto)));
   $('sessionSelect').addEventListener('change', () => switchSession($('sessionSelect').value));
-  $('deleteSessionBtn').addEventListener('click', deleteSelectedSession);
-  $('toggleSessionDetailsBtn').addEventListener('click', () => {
-    const details = $('activeSessionDetails');
-    const configDetails = $('activeSessionConfigDetails');
-    const button = $('toggleSessionDetailsBtn');
-    const isOpening = !!details.hidden;
-    // The single control reveals/hides both the active-session summary and
-    // the detailed form/question-count settings in the subject panel.
-    details.hidden = !isOpening;
-    configDetails.hidden = !isOpening;
-    button.setAttribute('aria-expanded', String(isOpening));
-    button.textContent = isOpening ? 'Ẩn chi tiết' : 'Xem chi tiết';
-  });
-  $('activeSessionFormSelect').addEventListener('change', () => setActiveSessionFormType($('activeSessionFormSelect').value));
-  $('newSessionSubjectSelect').addEventListener('change', renderNewSessionFields);
+  $('toggleSessionDetailsBtn').addEventListener('click', openSessionDetailsModal);
+  $('createSessionOpenBtn').addEventListener('click', openCreateSessionModal);
   $('createSessionBtn').addEventListener('click', createNewSession);
+  $('closeCreateSessionBtn').addEventListener('click', closeCreateSessionModal);
+  $('cancelCreateSessionBtn').addEventListener('click', closeCreateSessionModal);
+  $('saveSessionDetailsBtn').addEventListener('click', saveSessionDetails);
+  $('closeSessionDetailsBtn').addEventListener('click', closeSessionDetailsModal);
+  $('closeSessionDetailsIconBtn').addEventListener('click', closeSessionDetailsModal);
+  $('deleteSessionBtn').addEventListener('click', async () => {
+    const targetId = sessionDetailsOpenId;
+    await deleteSelectedSession();
+    if (targetId && !sessions.some(item => item.id === targetId)) closeSessionDetailsModal();
+  });
+  $('editSessionSubjectSelect').addEventListener('change', resetSessionEditorToPreset);
+  $('newSessionSubjectSelect').addEventListener('change', renderNewSessionFields);
   $('keyCodeSelect').addEventListener('change', () => changeKeyCode($('keyCodeSelect').value));
   $('addCodeBtn').addEventListener('click', addExamCode);
   $('removeCodeBtn').addEventListener('click', removeExamCode);
   document.querySelectorAll('.key-tab').forEach(el => el.addEventListener('click', () => { keyTab = el.dataset.keytab; renderKeyEditor(); }));
-  $('toggleManualAnswerBtn').addEventListener('click', () => {
-    const panel = $('manualAnswerPanel');
-    const opening = !!panel.hidden;
-    panel.hidden = !opening;
-    $('toggleManualAnswerBtn').setAttribute('aria-expanded', String(opening));
-    $('toggleManualAnswerBtn').textContent = opening ? 'Ẩn nhập thủ công' : 'Nhập thủ công';
-    if (opening) {
-      renderKeyEditor();
-      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  });
+  $('toggleManualAnswerBtn').addEventListener('click', openManualAnswerModal);
+  $('closeManualAnswerBtn').addEventListener('click', () => closeManualAnswerModal(false));
+  $('closeManualAnswerIconBtn').addEventListener('click', () => closeManualAnswerModal(false));
   $('downloadKeyTemplate').addEventListener('click', downloadKeyTemplate);
   $('keyFileInput').addEventListener('change', e => {
     if (e.target.files[0]) importAnswerExcel(e.target.files[0]);
@@ -2427,7 +2559,7 @@ function wireEvents() {
   $('rosterFileInput').addEventListener('change', e => { if (e.target.files[0]) importRosterExcel(e.target.files[0]); e.target.value = ''; });
   $('clearRosterBtn').addEventListener('click', clearRoster);
   $('downloadRosterTemplateBtn').addEventListener('click', downloadRosterTemplate);
-  $('saveKeyBtn').addEventListener('click', () => { saveState(); recalculateAll(); toast(`Đã lưu đáp án mã đề ${activeCode}.`); });
+  $('saveKeyBtn').addEventListener('click', () => closeManualAnswerModal(true));
   $('startCameraBtn').addEventListener('click', startCamera);
   $('stopCameraBtn').addEventListener('click', stopCamera);
   $('captureBtn').addEventListener('click', () => captureAndScan(false));
@@ -2456,10 +2588,13 @@ function wireEvents() {
   $('closeEditBtn').addEventListener('click', closeEdit);
   $('closeResultImageBtn').addEventListener('click', closeResultImage);
   $('resultImageModal').addEventListener('click', e => { if (e.target === $('resultImageModal')) closeResultImage(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeResultImage(); closeEdit(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeResultImage(); closeEdit(); if ($('manualAnswerModal').classList.contains('show')) closeManualAnswerModal(false); else if ($('sessionDetailsModal').classList.contains('show')) closeSessionDetailsModal(); else if ($('createSessionModal').classList.contains('show')) closeCreateSessionModal(); } });
   $('cancelEditBtn').addEventListener('click', closeEdit);
   $('saveEditBtn').addEventListener('click', saveEditedRecord);
   $('editModal').addEventListener('click', e => { if (e.target === $('editModal')) closeEdit(); });
+  $('createSessionModal').addEventListener('click', e => { if (e.target === $('createSessionModal')) closeCreateSessionModal(); });
+  $('sessionDetailsModal').addEventListener('click', e => { if (e.target === $('sessionDetailsModal')) closeSessionDetailsModal(); });
+  $('manualAnswerModal').addEventListener('click', e => { if (e.target === $('manualAnswerModal')) closeManualAnswerModal(false); });
   $('helpBtn').addEventListener('click', () => $('helpModal').classList.add('show'));
   $('closeHelpBtn').addEventListener('click', () => $('helpModal').classList.remove('show'));
   $('helpModal').addEventListener('click', e => { if (e.target === $('helpModal')) $('helpModal').classList.remove('show'); });

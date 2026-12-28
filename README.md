@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.014
+# Chấm TN V.1.1.015
 
 ## Tinh gọn giao diện
 
@@ -163,3 +163,13 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Đặt `text-transform: none` để giữ nguyên cách viết hoa/thường của dòng bản quyền trên giao diện.
 - Cập nhật phiên bản hiển thị, cache-busting và Service Worker sang V.1.1.014.
 - Không thay đổi thuật toán nhận dạng, xử lý camera hoặc chấm điểm.
+
+
+## V.1.1.015 – Tổ chức lại mục Thiết lập
+
+- Mục Thiết lập hiển thị tuần tự: tạo phiên mới, chọn/xem/sửa phiên đang mở, nhập đáp án cho phiên.
+- Tạo phiên mới mở biểu mẫu riêng, cho phép chọn tên phiên, môn thi, loại phiếu, số câu và điểm từng phần I/II/III.
+- Xem chi tiết phiên mở biểu mẫu chỉnh sửa riêng với Lưu lại, Xóa phiên và Đóng không lưu.
+- Nhập thủ công mở cửa sổ theo mã đề; đáp án được tạm giữ trong phiên nhập và chỉ ghi vào phiên khi nhấn Lưu đáp án. Đóng không lưu sẽ hoàn tác thay đổi trong cửa sổ.
+- Nhập Excel vẫn nạp trực tiếp đáp án vào phiên đang mở.
+- Không thay đổi thuật toán nhận dạng và chấm điểm.

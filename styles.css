@@ -1792,3 +1792,64 @@ body.camera-live .camera-controls #stopCameraBtn{
 
 /* V.1.1.014: brand copyright label */
 .brand small{ text-transform:none !important; letter-spacing:.025em !important; }
+
+/* Chấm TN V.1.1.015 — dedicated setup flow and transactional answer/session dialogs. */
+.session-manager-main{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;}
+.session-manager-main .session-current-field{display:flex;flex-direction:column;gap:7px;min-width:0;font-size:12px;font-weight:800;color:#536174;}
+.session-manager-main .session-current-field .control{width:100%;height:46px;border-radius:11px;font-size:14px;}
+.session-manager-actions{display:flex;gap:8px;align-items:center;}
+.session-manager-actions .button{min-height:46px;white-space:nowrap;}
+.setup-grid-reworked{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;}
+.setup-grid-reworked .subject-panel{padding:14px 16px;}
+.key-panel-actions-only{padding:15px 16px;}
+.key-panel-actions-only .panel-title{margin-bottom:12px;}
+.answer-session-note{margin-top:10px;font-size:11px;color:#728096;}
+.session-detail-meta{margin-top:12px;padding:10px 12px;border-radius:10px;background:#f4f7fb;color:#68778a;font-size:11px;}
+.legacy-session-state{display:none!important;}
+.workflow-modal{z-index:65;}
+.workflow-modal-card{width:min(760px,100%);}
+.workflow-form-body{display:grid;gap:14px;}
+.workflow-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;}
+.workflow-field{display:flex;flex-direction:column;gap:7px;min-width:0;color:#526075;font-size:12px;font-weight:800;}
+.workflow-field .control{width:100%;height:45px;border:1px solid #dfe5ee;border-radius:11px;padding:0 12px;background:#fff;color:#233047;font:inherit;font-size:14px;}
+.workflow-config-fields{margin:0;padding:14px;border:1px solid #e4eaf2;background:#f7f9fc;}
+.workflow-config-fields .custom-fields-title{font-size:12px;font-weight:850;color:#31445d;margin-bottom:10px;}
+.workflow-config-fields .custom-fields-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+.workflow-config-fields .custom-fields-grid label{display:flex;flex-direction:column;gap:6px;min-width:0;color:#58677b;font-size:11px;font-weight:750;}
+.workflow-config-fields .custom-fields-grid .control{height:42px;min-width:0;font-size:14px;}
+.workflow-config-fields>small{display:block;margin-top:10px;color:#748196;font-size:10px;line-height:1.5;}
+.workflow-modal-footer{gap:9px;}
+.workflow-modal-footer .button{min-height:43px;}
+.footer-spacer{flex:1;}
+.session-details-footer{justify-content:space-between;}
+.session-details-footer #deleteSessionBtn{margin-right:auto;}
+.answer-modal-card{width:min(900px,100%);}
+#manualAnswerModal .manual-answer-panel{display:block;margin:0;padding:15px 18px;border:0;}
+#manualAnswerModal .subject-code-block{margin:0 0 14px;}
+#manualAnswerModal .key-toolbar{align-items:center;}
+#manualAnswerModal .key-footer{display:flex;justify-content:flex-end;}
+#manualAnswerModal .key-tabs{margin:12px 0;}
+body.workflow-modal-open{overflow:hidden;}
+@media(max-width:600px){
+  .session-manager-main{grid-template-columns:minmax(0,1fr);gap:9px;}
+  .session-manager-actions{display:grid;grid-template-columns:1fr 1fr;}
+  .session-manager-actions .button{width:100%;min-height:46px;font-size:13px;}
+  .setup-grid-reworked{gap:10px;}
+  .workflow-form-grid{grid-template-columns:1fr;}
+  .workflow-config-fields .custom-fields-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .workflow-modal-card{width:100%;max-height:93dvh;}
+  .workflow-modal .modal-body{padding:13px;}
+  .workflow-modal .modal-header{padding:14px 13px;}
+  .workflow-modal .modal-footer{padding:11px 13px calc(11px + env(safe-area-inset-bottom,0px));}
+  .workflow-modal-footer .button{min-height:44px;font-size:12px;}
+  .session-details-footer{display:grid;grid-template-columns:1fr 1fr;}
+  .session-details-footer #deleteSessionBtn{grid-column:1/-1;margin:0;}
+  .session-details-footer .footer-spacer{display:none;}
+  #manualAnswerModal .manual-answer-panel{padding:11px 12px;}
+  #manualAnswerModal .key-toolbar{align-items:flex-start;flex-direction:column;}
+  #manualAnswerModal .key-toolbar .toolbar-actions{width:100%;}
+}
+@media(max-width:380px){
+  .session-manager-actions{grid-template-columns:1fr;}
+  .workflow-config-fields .custom-fields-grid{grid-template-columns:1fr 1fr;gap:8px;}
+}

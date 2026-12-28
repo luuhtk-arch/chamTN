@@ -12,17 +12,17 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.014</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.014">
+  <title>Chấm TN · V.1.1.015</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.015">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.1.014"></script>
+  <script defer src="app.js?v=1.1.015"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/icon-192.png" alt="Logo Chấm TN" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.014</i></b><small>Copyright @ by TVL</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.015</i></b><small>Copyright @ by TVL</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -48,64 +48,21 @@
     </nav>
 
     <section id="step1" class="step-panel active">
-      <div class="section-heading section-heading-compact">
-        <span class="muted-tag">Lưu tự động trên trình duyệt</span>
-      </div>
-      <section class="panel session-manager" aria-label="Thông tin bài kiểm tra">
-        <div class="panel-title">Thông tin bài kiểm tra</div>
-        <div class="session-manager-head">
-          <div class="session-current-wrap">
-            <label class="session-current-field">Phiên đang mở<select id="sessionSelect" class="control" aria-label="Chọn phiên làm việc"></select></label>
-            <div class="session-current-actions">
-              <button id="toggleSessionDetailsBtn" class="button button-quiet session-details-toggle" type="button" aria-expanded="false" aria-controls="activeSessionDetails activeSessionConfigDetails">Xem chi tiết</button>
-              <button id="deleteSessionBtn" class="button button-danger-quiet session-delete-btn" type="button" title="Xóa phiên đang chọn" aria-label="Xóa phiên đang chọn">Xóa phiên</button>
-            </div>
+      <section class="panel session-manager" aria-label="Quản lý phiên làm việc">
+        <div class="panel-title">Phiên làm việc</div>
+        <div class="session-manager-main">
+          <label class="session-current-field">Phiên đang mở
+            <select id="sessionSelect" class="control" aria-label="Chọn phiên làm việc"></select>
+          </label>
+          <div class="session-manager-actions">
+            <button id="toggleSessionDetailsBtn" class="button button-quiet session-details-toggle" type="button" aria-haspopup="dialog">Xem chi tiết</button>
+            <button id="createSessionOpenBtn" class="button button-primary" type="button">＋ Tạo phiên mới</button>
           </div>
-          <div class="session-new-title">Tạo phiên làm việc mới</div>
-          <label>Tên phiên<input id="newSessionName" class="control" maxlength="70" placeholder="VD: Kiểm tra học kỳ I - 12A"></label>
-          <label>Môn thi<select id="newSessionSubjectSelect" class="control"></select></label>
-          <label>Loại phiếu cho phiên mới<select id="newSessionFormSelect" class="control"><option value="BGD-TVL">Phiếu BGD-TVL</option><option value="BGD-HTK">Phiếu BGD-HTK</option></select></label>
-          <button id="createSessionBtn" class="button button-primary" type="button">＋ Tạo phiên mới</button>
-        </div>
-        <div id="activeSessionDetails" class="active-session-details" hidden>
-          <div class="active-session-card" id="activeSessionSummary"></div>
-        </div>
-        <div id="newCustomFields" class="new-custom-fields" hidden>
-          <div class="custom-fields-title">Cấu hình môn khác</div>
-          <div class="custom-fields-grid">
-            <label>Phần I · Số câu<input id="newCountP1" class="control" type="number" min="0" max="40" value="40"></label>
-            <label>Phần II · Số câu<input id="newCountP2" class="control" type="number" min="0" max="8" value="0"></label>
-            <label>Phần III · Số câu<input id="newCountP3" class="control" type="number" min="0" max="6" value="0"></label>
-            <label>Điểm / câu Phần I<input id="newP1Point" class="control" type="number" min="0" max="10" step="0.05" value="0.25"></label>
-            <label>Điểm tối đa / câu Phần II<input id="newP2Point" class="control" type="number" min="0" max="10" step="0.05" value="1"></label>
-            <label>Điểm / câu Phần III<input id="newP3Point" class="control" type="number" min="0" max="10" step="0.05" value="0.25"></label>
-          </div>
-          <small>Phần II vẫn chấm theo số ý đúng; điểm từng câu được nhân theo điểm tối đa bạn đặt ở đây.</small>
         </div>
       </section>
-      <div class="setup-grid">
+
+      <div class="setup-grid setup-grid-reworked">
         <aside class="panel subject-panel">
-          <div class="panel-kicker">CẤU HÌNH BÀI THI</div>
-          <div id="activeSessionConfigDetails" class="active-session-config-details" hidden>
-          <div class="subject-primary">
-            <label class="active-form-field" for="activeSessionFormSelect">Loại phiếu đang dùng cho phiên này
-              <select id="activeSessionFormSelect" class="control" aria-label="Loại phiếu của phiên đang mở">
-                <option value="BGD-TVL">Phiếu BGD-TVL</option>
-                <option value="BGD-HTK">Phiếu BGD-HTK</option>
-              </select>
-            </label>
-            <div class="subject-summary" id="subjectSummary"></div>
-            <div class="subject-count-block">
-              <div class="panel-kicker">SỐ CÂU SỬ DỤNG · KHÓA THEO MÔN</div>
-              <div class="count-grid">
-                <label><span>Phần I</span><input id="countP1" type="number" min="0" max="40" class="control small-number" disabled></label>
-                <label><span>Phần II</span><input id="countP2" type="number" min="0" max="8" class="control small-number" disabled></label>
-                <label><span>Phần III</span><input id="countP3" type="number" min="0" max="6" class="control small-number" disabled></label>
-              </div>
-              <div class="scoring-note" id="scoringNote"></div>
-            </div>
-              </div>
-          </div>
           <details class="roster-details">
             <summary>Danh sách SBD <small>(không bắt buộc)</small></summary>
             <div class="roster-content">
@@ -120,41 +77,30 @@
           </details>
         </aside>
 
-        <div class="panel key-panel">
-          <div class="subject-code-block">
-            <div class="panel-kicker">MÃ ĐỀ ĐANG SOẠN · <strong id="activeCodeLabel">0001</strong></div>
-            <div class="code-select-row">
-              <select id="keyCodeSelect" class="control"></select>
-              <button id="addCodeBtn" class="button button-quiet" type="button">+ Mã đề</button>
-            </div>
-            <button id="removeCodeBtn" class="text-button danger-text" type="button">Xóa mã đề đang chọn</button>
+        <div class="panel key-panel key-panel-actions-only">
+          <div class="panel-title">Đáp án của phiên đang mở</div>
+          <div class="answer-entry-actions" aria-label="Cách nhập đáp án">
+            <button id="toggleManualAnswerBtn" class="button button-primary" type="button" aria-haspopup="dialog">Nhập thủ công</button>
+            <label class="button button-quiet file-button answer-excel-button">Nhập Excel<input id="keyFileInput" type="file" accept=".xlsx,.xls,.csv" hidden></label>
           </div>
-          <div class="answer-entry-panel">
-            <div class="answer-entry-actions" aria-label="Cách nhập đáp án">
-              <button id="toggleManualAnswerBtn" class="button button-primary" type="button" aria-expanded="false" aria-controls="manualAnswerPanel">Nhập thủ công</button>
-              <label class="button button-quiet file-button answer-excel-button">Nhập Excel<input id="keyFileInput" type="file" accept=".xlsx,.xls,.csv" hidden></label>
-            </div>
-            <div id="manualAnswerPanel" class="manual-answer-panel" hidden>
-              <div class="answer-details-body">
-                <div class="key-toolbar">
-                  <div><div class="panel-kicker">CHỈNH SỬA ĐÁP ÁN</div><h3>Nhập đáp án cho mã đề đang chọn</h3><small id="keyCompletenessSummary">Đáp án chưa được nhập</small></div>
-                  <div class="toolbar-actions">
-                    <button id="downloadKeyTemplate" class="button button-quiet" type="button">↓ Tải mẫu Excel</button>
-                  </div>
-                </div>
-                <div class="key-tabs" role="tablist">
-                  <button class="key-tab active" data-keytab="p1" type="button">Phần I <small>Chọn A–D</small></button>
-                  <button class="key-tab" data-keytab="p2" type="button">Phần II <small>Đúng / Sai</small></button>
-                  <button class="key-tab" data-keytab="p3" type="button">Phần III <small>Trả lời ngắn</small></button>
-                </div>
-                <div id="keyEditor" class="key-editor"></div>
-                <div class="key-footer"><span id="keyCompleteness">Đáp án chưa được nhập</span><button id="saveKeyBtn" class="button button-primary" type="button">Lưu đáp án</button></div>
-              </div>
-            </div>
-          </div>
+          <div class="answer-session-note" id="answerSessionNote">Đáp án được lưu riêng theo phiên đang mở.</div>
         </div>
       </div>
-      <div class="bottom-actions"><span class="subtle-copy">Mẫu Excel dạng ma trận: Phần, Câu ở 2 cột đầu; mỗi mã đề nằm ở một cột riêng. Có thể nhập nhiều mã đề cùng lúc.</span><button class="button button-primary button-next" data-goto="2" type="button">Tiếp tục chấm bài <span>→</span></button></div>
+
+      <!-- Compatibility fields used by existing session/config rendering; kept out of the visible workflow. -->
+      <div class="legacy-session-state" hidden aria-hidden="true">
+        <div id="activeSessionDetails" class="active-session-details"><div class="active-session-card" id="activeSessionSummary"></div></div>
+        <div id="activeSessionConfigDetails" class="active-session-config-details">
+          <select id="activeSessionFormSelect"><option value="BGD-TVL">Phiếu BGD-TVL</option><option value="BGD-HTK">Phiếu BGD-HTK</option></select>
+          <div id="subjectSummary"></div>
+          <input id="countP1"><input id="countP2"><input id="countP3"><div id="scoringNote"></div>
+        </div>
+      </div>
+
+      <div class="bottom-actions">
+        <span class="subtle-copy">Tạo phiên, cấu hình bài thi và nạp đáp án trước khi chấm.</span>
+        <button class="button button-primary button-next" data-goto="2" type="button">Tiếp tục chấm bài <span>→</span></button>
+      </div>
     </section>
 
     <section id="step2" class="step-panel">
@@ -247,6 +193,97 @@
       <div class="bottom-actions"><button class="button button-quiet" data-goto="2" type="button">← Quay lại chấm bài</button><span class="subtle-copy">Nhấn vào một dòng để chỉnh sửa thông tin hoặc đáp án.</span></div>
     </section>
   </main>
+
+  <div class="modal-backdrop workflow-modal" id="createSessionModal" aria-hidden="true">
+    <div class="modal-card workflow-modal-card" role="dialog" aria-modal="true" aria-labelledby="createSessionTitle">
+      <div class="modal-header"><div><div class="eyebrow">THIẾT LẬP PHIÊN</div><h3 id="createSessionTitle">Tạo phiên làm việc mới</h3></div><button id="closeCreateSessionBtn" class="icon-btn" type="button" aria-label="Đóng">×</button></div>
+      <div class="modal-body workflow-form-body">
+        <label class="workflow-field">Tên phiên làm việc<input id="newSessionName" class="control" maxlength="70" placeholder="VD: Kiểm tra học kỳ I - 12A" required></label>
+        <div class="workflow-form-grid">
+          <label class="workflow-field">Môn thi<select id="newSessionSubjectSelect" class="control"></select></label>
+          <label class="workflow-field">Loại phiếu<select id="newSessionFormSelect" class="control"><option value="BGD-TVL">Phiếu BGD-TVL</option><option value="BGD-HTK">Phiếu BGD-HTK</option></select></label>
+        </div>
+        <div id="newCustomFields" class="new-custom-fields workflow-config-fields">
+          <div class="custom-fields-title">Số câu hỏi và điểm từng phần</div>
+          <div class="custom-fields-grid">
+            <label>Phần I · Số câu<input id="newCountP1" class="control" type="number" min="0" max="40" value="12"></label>
+            <label>Phần II · Số câu<input id="newCountP2" class="control" type="number" min="0" max="8" value="4"></label>
+            <label>Phần III · Số câu<input id="newCountP3" class="control" type="number" min="0" max="6" value="6"></label>
+            <label>Điểm / câu Phần I<input id="newP1Point" class="control" type="number" min="0" max="10" step="0.05" value="0.25"></label>
+            <label>Điểm tối đa / câu Phần II<input id="newP2Point" class="control" type="number" min="0" max="10" step="0.05" value="1"></label>
+            <label>Điểm / câu Phần III<input id="newP3Point" class="control" type="number" min="0" max="10" step="0.05" value="0.5"></label>
+          </div>
+          <small>Phần II vẫn chấm theo số ý đúng; điểm tối đa/câu được áp dụng theo cấu hình của phiên.</small>
+        </div>
+      </div>
+      <div class="modal-footer workflow-modal-footer">
+        <button id="cancelCreateSessionBtn" class="button button-quiet" type="button">Đóng không lưu</button>
+        <button id="createSessionBtn" class="button button-primary" type="button">Lưu phiên làm việc</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop workflow-modal" id="sessionDetailsModal" aria-hidden="true">
+    <div class="modal-card workflow-modal-card" role="dialog" aria-modal="true" aria-labelledby="sessionDetailsTitle">
+      <div class="modal-header"><div><div class="eyebrow">PHIÊN ĐANG MỞ</div><h3 id="sessionDetailsTitle">Thông tin phiên làm việc</h3></div><button id="closeSessionDetailsIconBtn" class="icon-btn" type="button" aria-label="Đóng">×</button></div>
+      <div class="modal-body workflow-form-body">
+        <label class="workflow-field">Tên phiên làm việc<input id="editSessionName" class="control" maxlength="70" required></label>
+        <div class="workflow-form-grid">
+          <label class="workflow-field">Môn thi<select id="editSessionSubjectSelect" class="control"></select></label>
+          <label class="workflow-field">Loại phiếu<select id="editSessionFormSelect" class="control"><option value="BGD-TVL">Phiếu BGD-TVL</option><option value="BGD-HTK">Phiếu BGD-HTK</option></select></label>
+        </div>
+        <div class="new-custom-fields workflow-config-fields">
+          <div class="custom-fields-title">Số câu hỏi và điểm từng phần</div>
+          <div class="custom-fields-grid">
+            <label>Phần I · Số câu<input id="editCountP1" class="control" type="number" min="0" max="40"></label>
+            <label>Phần II · Số câu<input id="editCountP2" class="control" type="number" min="0" max="8"></label>
+            <label>Phần III · Số câu<input id="editCountP3" class="control" type="number" min="0" max="6"></label>
+            <label>Điểm / câu Phần I<input id="editP1Point" class="control" type="number" min="0" max="10" step="0.05"></label>
+            <label>Điểm tối đa / câu Phần II<input id="editP2Point" class="control" type="number" min="0" max="10" step="0.05"></label>
+            <label>Điểm / câu Phần III<input id="editP3Point" class="control" type="number" min="0" max="10" step="0.05"></label>
+          </div>
+          <small>Thay đổi cấu hình chỉ áp dụng cho phiên này; các phiên khác không bị ảnh hưởng.</small>
+        </div>
+        <div class="session-detail-meta" id="sessionDetailsMeta"></div>
+      </div>
+      <div class="modal-footer workflow-modal-footer session-details-footer">
+        <button id="deleteSessionBtn" class="button button-danger-quiet" type="button">Xóa phiên</button>
+        <span class="footer-spacer"></span>
+        <button id="closeSessionDetailsBtn" class="button button-quiet" type="button">Đóng không lưu</button>
+        <button id="saveSessionDetailsBtn" class="button button-primary" type="button">Lưu lại</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop workflow-modal" id="manualAnswerModal" aria-hidden="true">
+    <div class="modal-card workflow-modal-card answer-modal-card" role="dialog" aria-modal="true" aria-labelledby="manualAnswerTitle">
+      <div class="modal-header"><div><div class="eyebrow">ĐÁP ÁN CỦA PHIÊN</div><h3 id="manualAnswerTitle">Nhập đáp án thủ công</h3></div><button id="closeManualAnswerIconBtn" class="icon-btn" type="button" aria-label="Đóng">×</button></div>
+      <div id="manualAnswerPanel" class="modal-body manual-answer-panel">
+        <div class="subject-code-block">
+          <div class="panel-kicker">MÃ ĐỀ ĐANG SOẠN · <strong id="activeCodeLabel">0001</strong></div>
+          <div class="code-select-row"><select id="keyCodeSelect" class="control" aria-label="Chọn mã đề"></select><button id="addCodeBtn" class="button button-quiet" type="button">+ Mã đề</button></div>
+          <button id="removeCodeBtn" class="text-button danger-text" type="button">Xóa mã đề đang chọn</button>
+        </div>
+        <div class="answer-details-body">
+          <div class="key-toolbar">
+            <div><div class="panel-kicker">CHỈNH SỬA ĐÁP ÁN</div><h3>Nhập đáp án theo mã đề</h3><small id="keyCompletenessSummary">Đáp án chưa được nhập</small></div>
+            <div class="toolbar-actions"><button id="downloadKeyTemplate" class="button button-quiet" type="button">↓ Tải mẫu Excel</button></div>
+          </div>
+          <div class="key-tabs" role="tablist">
+            <button class="key-tab active" data-keytab="p1" type="button">Phần I <small>Chọn A–D</small></button>
+            <button class="key-tab" data-keytab="p2" type="button">Phần II <small>Đúng / Sai</small></button>
+            <button class="key-tab" data-keytab="p3" type="button">Phần III <small>Trả lời ngắn</small></button>
+          </div>
+          <div id="keyEditor" class="key-editor"></div>
+          <div class="key-footer"><span id="keyCompleteness">Đáp án chưa được nhập</span></div>
+        </div>
+      </div>
+      <div class="modal-footer workflow-modal-footer">
+        <button id="closeManualAnswerBtn" class="button button-quiet" type="button">Đóng không lưu</button>
+        <button id="saveKeyBtn" class="button button-primary" type="button">Lưu đáp án</button>
+      </div>
+    </div>
+  </div>
 
   <div class="modal-backdrop result-image-modal" id="resultImageModal" aria-hidden="true">
     <div class="result-image-card" role="dialog" aria-modal="true" aria-labelledby="resultImageTitle">
