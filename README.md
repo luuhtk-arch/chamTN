@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.017
+# Chấm TN V.1.1.018
 
 ## Tinh gọn giao diện
 
@@ -182,3 +182,11 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Khi tắt: Worker bỏ qua vùng SBD, vẫn đọc mã đề; chỉ cần mã đề hợp lệ để tiếp tục chấm và lưu. SBD của bản ghi để trống.
 - Áp dụng cho chụp tự động và chụp thủ công bằng camera. Chấm ảnh theo lô/chấm lại từ ảnh đã lưu giữ cách xử lý cũ.
 - Không thay đổi thuật toán đọc đáp án, đánh giá đúng/sai hay công thức tính điểm.
+
+
+## V.1.1.018 – Đổi tên danh sách và nút xuất theo danh sách
+
+- Đổi nhãn “Danh sách SBD” thành “Danh sách Họ tên, SBD” tại mục Thiết lập.
+- Đổi nhãn “Xuất theo SBD” thành “Xuất theo Họ tên, SBD” tại mục Kết quả.
+- Đồng bộ thông báo, tên mẫu Excel và tên tệp xuất liên quan.
+- Không thay đổi cấu trúc dữ liệu roster, thuật toán ghép SBD với kết quả hoặc thuật toán chấm.

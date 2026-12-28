@@ -650,7 +650,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.017');
+    worker = new Worker('./scanner.worker.js?v=1.1.018');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -1193,7 +1193,7 @@ function renderRosterSummary() {
   if (!el) return;
   el.textContent = rosterEntries.length
     ? `Đã nạp ${rosterEntries.length} thí sinh (SBD, họ tên, lớp...)`
-    : 'Chưa nạp danh sách SBD · Không bắt buộc';
+    : 'Chưa nạp Danh sách Họ tên, SBD · Không bắt buộc';
 }
 
 function downloadRosterTemplate() {
@@ -1205,9 +1205,9 @@ function downloadRosterTemplate() {
   ]);
   ws['!cols'] = [{ wch: 12 }, { wch: 14 }, { wch: 28 }, { wch: 14 }, { wch: 12 }, { wch: 34 }];
   ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-  XLSX.utils.book_append_sheet(wb, ws, 'DanhSachSBD');
+  XLSX.utils.book_append_sheet(wb, ws, 'HoTen_SBD');
   const guide = XLSX.utils.aoa_to_sheet([
-    ['HƯỚNG DẪN DANH SÁCH SBD'],
+    ['HƯỚNG DẪN DANH SÁCH HỌ TÊN, SBD'],
     ['Số thứ tự: có thể để trống, ứng dụng tự đánh số khi xuất.'],
     ['SBD: bắt buộc; tối đa 8 chữ số. SBD ngắn sẽ tự thêm số 0 ở đầu.'],
     ['Họ tên, Lớp, Điểm, Ghi chú: không bắt buộc. Điểm sẽ được điền theo kết quả chấm khi xuất file điểm.'],
@@ -1215,7 +1215,7 @@ function downloadRosterTemplate() {
   ]);
   guide['!cols'] = [{ wch: 105 }];
   XLSX.utils.book_append_sheet(wb, guide, 'HuongDan');
-  XLSX.writeFile(wb, 'Mau_Danh_sach_SBD.xlsx');
+  XLSX.writeFile(wb, 'Mau_Danh_sach_Ho_ten_SBD.xlsx');
 }
 
 async function importRosterExcel(file) {
@@ -1272,9 +1272,9 @@ async function importRosterExcel(file) {
     if (!rosterEntries.length) { toast('Không tìm thấy SBD hợp lệ. Hãy dùng cột SBD; tối đa 8 chữ số.'); return; }
     rosterSbd = rosterEntries.map(x => x.sbd);
     saveState(); renderRosterSummary(); recalculateAll();
-    toast(`Đã nạp ${rosterEntries.length} thí sinh trong Danh sách SBD.`);
+    toast(`Đã nạp ${rosterEntries.length} thí sinh trong Danh sách Họ tên, SBD.`);
   } catch (err) {
-    console.error(err); toast('Không đọc được danh sách SBD: ' + err.message);
+    console.error(err); toast('Không đọc được Danh sách Họ tên, SBD: ' + err.message);
   }
 }
 
@@ -1282,7 +1282,7 @@ function clearRoster() {
   rosterSbd = [];
   rosterEntries = [];
   saveState(); renderRosterSummary(); recalculateAll();
-  toast('Đã xóa Danh sách SBD.');
+  toast('Đã xóa Danh sách Họ tên, SBD.');
 }
 
 function normalizeTF(value) {
@@ -2463,7 +2463,7 @@ function exportExcelByRoster() {
   if (!rosterOwner) rosterOwner = getActiveSession();
   const exportRoster = getSessionRosterEntries(rosterOwner);
   if (!exportRoster.length) {
-    toast('Phiên trong phạm vi xuất chưa có Danh sách SBD. Hãy nạp danh sách ở Bước 1 (không bắt buộc).');
+    toast('Phiên trong phạm vi xuất chưa có Danh sách Họ tên, SBD. Hãy nạp danh sách ở Bước 1 (không bắt buộc).');
     return;
   }
   const rosterSessionId = rosterOwner?.id || activeSessionId;
@@ -2502,8 +2502,8 @@ function exportExcelByRoster() {
   ws['!cols'] = [{ wch: 12 }, { wch: 14 }, { wch: 28 }, { wch: 14 }, { wch: 12 }, { wch: 58 }];
   ws['!freeze'] = { xSplit: 0, ySplit: 1 };
   XLSX.utils.book_append_sheet(wb, ws, 'Diem theo danh sach');
-  XLSX.writeFile(wb, `Bang_diem_theo_Danh_sach_SBD_${currentScopeLabel()}_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  toast(`Đã xuất ${exportRoster.length} dòng theo Danh sách SBD.`);
+  XLSX.writeFile(wb, `Bang_diem_theo_Danh_sach_Ho_ten_SBD_${currentScopeLabel()}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  toast(`Đã xuất ${exportRoster.length} dòng theo Danh sách Họ tên, SBD.`);
 }
 
 async function exportImages(mode = 'both') {

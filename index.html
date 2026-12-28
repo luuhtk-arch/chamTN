@@ -12,17 +12,17 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.017</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.017">
+  <title>Chấm TN · V.1.1.018</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.018">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.1.017"></script>
+  <script defer src="app.js?v=1.1.018"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/icon-192.png" alt="Logo Chấm TN" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.017</i></b><small>Copyright @ by TVL</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.018</i></b><small>Copyright @ by TVL</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -64,15 +64,15 @@
       <div class="setup-grid setup-grid-reworked">
         <aside class="panel subject-panel">
           <details class="roster-details">
-            <summary>Danh sách SBD <small>(không bắt buộc)</small></summary>
+            <summary>Danh sách Họ tên, SBD <small>(không bắt buộc)</small></summary>
             <div class="roster-content">
               <p class="roster-help">Nạp danh sách để xuất bảng điểm theo đúng thứ tự học sinh. Có thể chỉ nhập SBD; họ tên, lớp, điểm và ghi chú không bắt buộc.</p>
               <div class="roster-actions">
                 <button id="downloadRosterTemplateBtn" class="button button-quiet" type="button">↓ Tải mẫu Excel</button>
-                <label class="button button-quiet file-button">Nạp Excel SBD<input id="rosterFileInput" type="file" accept=".xlsx,.xls,.csv" hidden></label>
+                <label class="button button-quiet file-button">Nạp Excel Họ tên, SBD<input id="rosterFileInput" type="file" accept=".xlsx,.xls,.csv" hidden></label>
                 <button id="clearRosterBtn" class="text-button danger-text" type="button">Xóa danh sách</button>
               </div>
-              <small id="rosterSummary" class="roster-summary">Chưa nạp danh sách SBD</small>
+              <small id="rosterSummary" class="roster-summary">Chưa nạp Danh sách Họ tên, SBD</small>
             </div>
           </details>
         </aside>
@@ -185,7 +185,7 @@
         <div class="summary-card alert-summary"><small>CẦN RÀ SOÁT</small><strong id="sumReview">0</strong><span>Phiếu có cảnh báo</span></div>
       </div>
       <div class="panel results-panel">
-        <div class="results-toolbar"><div><div class="panel-kicker">DANH SÁCH BÀI CHẤM</div><h3>Kết quả từng thí sinh</h3></div><div class="result-actions"><input id="resultSearch" class="control search-control" type="search" placeholder="Tìm SBD / mã đề / phòng / lớp"><label class="scope-field"><span>Phạm vi</span><select id="resultScopeMode" class="control scope-control" aria-label="Phạm vi kết quả"><option value="all">Tất cả phiếu</option><option value="session">Theo phiên làm việc</option><option value="subject">Theo môn thi</option><option value="room">Theo phòng thi</option><option value="class">Theo lớp</option></select></label><label class="scope-field"><span>Phòng / lớp</span><select id="resultScopeValue" class="control scope-control" aria-label="Chọn phòng hoặc lớp" disabled><option value="__all__">Tất cả</option></select></label><button id="exportExcelBtn" class="button button-primary" type="button">↓ Xuất Excel</button><button id="exportRosterExcelBtn" class="button button-quiet" type="button">↓ Xuất theo SBD</button><button id="exportImagesBtn" class="button button-quiet" type="button">↓ Xuất bộ ảnh</button></div></div>
+        <div class="results-toolbar"><div><div class="panel-kicker">DANH SÁCH BÀI CHẤM</div><h3>Kết quả từng thí sinh</h3></div><div class="result-actions"><input id="resultSearch" class="control search-control" type="search" placeholder="Tìm SBD / mã đề / phòng / lớp"><label class="scope-field"><span>Phạm vi</span><select id="resultScopeMode" class="control scope-control" aria-label="Phạm vi kết quả"><option value="all">Tất cả phiếu</option><option value="session">Theo phiên làm việc</option><option value="subject">Theo môn thi</option><option value="room">Theo phòng thi</option><option value="class">Theo lớp</option></select></label><label class="scope-field"><span>Phòng / lớp</span><select id="resultScopeValue" class="control scope-control" aria-label="Chọn phòng hoặc lớp" disabled><option value="__all__">Tất cả</option></select></label><button id="exportExcelBtn" class="button button-primary" type="button">↓ Xuất Excel</button><button id="exportRosterExcelBtn" class="button button-quiet" type="button">↓ Xuất theo Họ tên, SBD</button><button id="exportImagesBtn" class="button button-quiet" type="button">↓ Xuất bộ ảnh</button></div></div>
         <div class="table-wrap"><table class="results-table"><thead><tr><th scope="col">SBD</th><th scope="col">Điểm</th><th scope="col">Trạng thái</th><th scope="col">Ảnh</th></tr></thead><tbody id="resultsBody"><tr><td colspan="4" class="table-empty">Chưa có dữ liệu. Hãy chấm ảnh ở Bước 2.</td></tr></tbody></table></div>
         <div class="table-foot"><span id="tableFootText">Kết quả được lưu trên trình duyệt hiện tại.</span><button id="clearResultsBtn" class="text-button danger-text" type="button">Xóa kết quả phiên này</button></div>
       </div>
