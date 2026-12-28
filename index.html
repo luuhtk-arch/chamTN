@@ -12,17 +12,17 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.018</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.018">
+  <title>Chấm TN · V.1.1.019</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.019">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.1.018"></script>
+  <script defer src="app.js?v=1.1.019"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/icon-192.png" alt="Logo Chấm TN" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.018</i></b><small>Copyright @ by TVL</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.019</i></b><small>Copyright @ by TVL</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -275,6 +275,19 @@
             <button class="key-tab" data-keytab="p3" type="button">Phần III <small>Trả lời ngắn</small></button>
           </div>
           <div id="keyEditor" class="key-editor"></div>
+          <section class="scoring-exception-section" aria-label="Thiết lập ngoại lệ chấm điểm">
+            <button id="toggleScoringExceptionsBtn" class="button button-quiet exception-toggle" type="button" aria-expanded="false">＋ Thiết lập ngoại lệ chấm điểm</button>
+            <div id="scoringExceptionsPanel" class="scoring-exceptions-panel" hidden>
+              <div class="exception-panel-heading"><b>Ngoại lệ chấm điểm · Mã đề <span id="exceptionCodeLabel">0001</span></b><small>Chỉ áp dụng cho mã đề này trong phiên đang mở.</small></div>
+              <div class="exception-tabs" role="tablist" aria-label="Phần cần thiết lập ngoại lệ">
+                <button class="exception-tab active" data-exception-tab="p1" type="button">Phần I</button>
+                <button class="exception-tab" data-exception-tab="p2" type="button">Phần II</button>
+                <button class="exception-tab" data-exception-tab="p3" type="button">Phần III</button>
+              </div>
+              <div id="scoringExceptionsEditor" class="scoring-exceptions-editor"></div>
+              <p class="exception-note">Ngoại lệ chỉ thay đổi cách tính điểm của câu/ý được chọn. Khi lưu đáp án, điểm các phiếu đã chấm thuộc đúng mã đề sẽ được tính lại.</p>
+            </div>
+          </section>
           <div class="key-footer"><span id="keyCompleteness">Đáp án chưa được nhập</span></div>
         </div>
       </div>

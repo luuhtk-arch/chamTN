@@ -28,9 +28,54 @@ const normalizeCode = (v) => {
 };
 const defaultConfig = () => ({ subject: 'Toán', ...clone(PRESETS['Toán']), custom: false });
 const emptyKey = () => ({ p1: Array(40).fill(''), p2: Array.from({ length: 8 }, () => Array(4).fill('')), p3: Array(6).fill('') });
+const emptyCodeExceptions = () => ({ p1: {}, p2: {}, p3: {} });
+
+function normalizeCodeExceptions(raw) {
+  const out = emptyCodeExceptions();
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [q, item] of Object.entries(raw.p1 || {})) {
+    const index = Number(q);
+    if (!Number.isInteger(index) || index < 0 || index >= 40 || !item || typeof item !== 'object') continue;
+    if (item.mode === 'full') out.p1[index] = { mode: 'full' };
+    else if (item.mode === 'multi') {
+      const accepted = [...new Set((Array.isArray(item.accepted) ? item.accepted : []).map(v => String(v).trim().toUpperCase()).filter(v => ['A','B','C','D'].includes(v)))];
+      if (accepted.length) out.p1[index] = { mode: 'multi', accepted };
+    }
+  }
+  for (const [q, item] of Object.entries(raw.p2 || {})) {
+    const index = Number(q);
+    if (!Number.isInteger(index) || index < 0 || index >= 8 || !item || typeof item !== 'object') continue;
+    if (item.mode === 'full') out.p2[index] = { mode: 'full' };
+    else {
+      const alwaysCorrectItems = [...new Set((Array.isArray(item.alwaysCorrectItems) ? item.alwaysCorrectItems : []).map(Number).filter(v => Number.isInteger(v) && v >= 0 && v < 4))];
+      if (alwaysCorrectItems.length) out.p2[index] = { mode: 'items', alwaysCorrectItems };
+    }
+  }
+  for (const [q, item] of Object.entries(raw.p3 || {})) {
+    const index = Number(q);
+    if (Number.isInteger(index) && index >= 0 && index < 6 && item?.mode === 'full') out.p3[index] = { mode: 'full' };
+  }
+  return out;
+}
+
+function normalizeSessionExceptions(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [code, value] of Object.entries(raw)) {
+    const normalized = normalizeCode(code);
+    if (/^\d{4}$/.test(normalized)) {
+      const clean = normalizeCodeExceptions(value);
+      if (Object.keys(clean.p1).length || Object.keys(clean.p2).length || Object.keys(clean.p3).length) out[normalized] = clean;
+    }
+  }
+  return out;
+}
 
 let config = defaultConfig();
 let answerKeys = { '0001': emptyKey() };
+let scoringExceptions = {};
+let exceptionTab = 'p1';
+let exceptionPanelOpen = false;
 let rosterSbd = [];
 let rosterEntries = []; // {stt, sbd, name, className, score, note}
 let scanContext = { room: '', className: '', mode: 'room' };
@@ -127,6 +172,7 @@ function normalizeSessionObject(session) {
     id: session.id || makeSessionId(), name: session.name || `Phiên ${subject}`,
     subject, formType, config: cfg,
     answerKeys: session.answerKeys && Object.keys(session.answerKeys).length ? session.answerKeys : { '0001': emptyKey() },
+    scoringExceptions: normalizeSessionExceptions(session.scoringExceptions),
     rosterSbd: Array.isArray(session.rosterSbd) ? session.rosterSbd : [],
     rosterEntries: normalizeRosterEntries(session.rosterEntries || session.rosterSbd || []),
     activeCode: session.activeCode || '0001', createdAt: session.createdAt || new Date().toISOString()
@@ -140,6 +186,7 @@ function persistActiveSession() {
   session.formType = activeFormType;
   session.config = clone(config);
   session.answerKeys = clone(answerKeys);
+  session.scoringExceptions = clone(scoringExceptions);
   session.rosterSbd = [...rosterSbd];
   session.rosterEntries = clone(rosterEntries);
   session.activeCode = activeCode;
@@ -150,6 +197,7 @@ function applySession(session) {
   activeFormType = Object.prototype.hasOwnProperty.call(FORM_TYPES, session.formType) ? session.formType : 'BGD-TVL';
   config = clone(session.config || defaultConfig());
   answerKeys = clone(session.answerKeys || { '0001': emptyKey() });
+  scoringExceptions = normalizeSessionExceptions(session.scoringExceptions);
   rosterEntries = normalizeRosterEntries(session.rosterEntries || session.rosterSbd || []);
   rosterSbd = rosterEntries.map(x => x.sbd).filter(Boolean);
   activeCode = answerKeys[session.activeCode] ? session.activeCode : Object.keys(answerKeys)[0] || '0001';
@@ -470,18 +518,42 @@ function saveSessionDetails() {
 
 function openManualAnswerModal() {
   if (manualAnswerDraftActive) return;
-  manualAnswerDraftSnapshot = { answerKeys: clone(answerKeys), activeCode };
+  manualAnswerDraftSnapshot = { answerKeys: clone(answerKeys), scoringExceptions: clone(scoringExceptions), activeCode };
   manualAnswerDraftActive = true;
+  exceptionPanelOpen = false;
+  $('scoringExceptionsPanel').hidden = true;
+  $('toggleScoringExceptionsBtn').textContent = '＋ Thiết lập ngoại lệ chấm điểm';
+  $('toggleScoringExceptionsBtn').setAttribute('aria-expanded', 'false');
   updateKeyCodeSelect(); renderKeyEditor();
   $('toggleManualAnswerBtn')?.setAttribute('aria-expanded', 'true');
   showWorkflowModal('manualAnswerModal');
 }
 
+function validateScoringExceptionsBeforeSave() {
+  for (const [code, raw] of Object.entries(scoringExceptions)) {
+    for (const [q, item] of Object.entries(raw?.p1 || {})) {
+      if (item?.mode === 'multi' && (!Array.isArray(item.accepted) || !item.accepted.length)) {
+        activeCode = code; keyTab = 'p1'; exceptionTab = 'p1'; exceptionPanelOpen = true;
+        updateKeyCodeSelect(); renderKeyEditor();
+        $('scoringExceptionsPanel').hidden = false;
+        $('toggleScoringExceptionsBtn').textContent = '－ Ẩn thiết lập ngoại lệ chấm điểm';
+        $('toggleScoringExceptionsBtn').setAttribute('aria-expanded', 'true');
+        toast(`Mã đề ${code}, câu ${Number(q) + 1}: hãy chọn ít nhất một đáp án được chấp nhận.`);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 function closeManualAnswerModal(commit = false) {
   if (!manualAnswerDraftActive) { hideWorkflowModal('manualAnswerModal'); return; }
   if (commit) {
+    if (!validateScoringExceptionsBeforeSave()) return;
     manualAnswerDraftActive = false;
     manualAnswerDraftSnapshot = null;
+    exceptionPanelOpen = false;
+    $('scoringExceptionsPanel').hidden = true;
     saveState(); recalculateAll();
     hideWorkflowModal('manualAnswerModal');
     $('toggleManualAnswerBtn')?.setAttribute('aria-expanded', 'false');
@@ -490,13 +562,17 @@ function closeManualAnswerModal(commit = false) {
   }
   if (manualAnswerDraftSnapshot) {
     answerKeys = manualAnswerDraftSnapshot.answerKeys;
+    scoringExceptions = normalizeSessionExceptions(manualAnswerDraftSnapshot.scoringExceptions);
     activeCode = manualAnswerDraftSnapshot.activeCode;
   }
   manualAnswerDraftActive = false;
   manualAnswerDraftSnapshot = null;
+  exceptionPanelOpen = false;
+  $('scoringExceptionsPanel').hidden = true;
   updateKeyCodeSelect(); renderConfig(); renderKeyEditor();
   hideWorkflowModal('manualAnswerModal');
   $('toggleManualAnswerBtn')?.setAttribute('aria-expanded', 'false');
+  recalculateAll();
   toast('Đã đóng phần nhập đáp án, không lưu thay đổi.');
 }
 
@@ -650,7 +726,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.018');
+    worker = new Worker('./scanner.worker.js?v=1.1.019');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -912,13 +988,22 @@ function selectedOptions(value, opts) {
   return `<option value="">—</option>` + opts.map(o => `<option value="${escapeHtml(o.value)}" ${String(o.value) === String(value) ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('');
 }
 
+function getCodeExceptions(code = activeCode, create = true) {
+  if (!scoringExceptions[code] && create) scoringExceptions[code] = emptyCodeExceptions();
+  return scoringExceptions[code] || emptyCodeExceptions();
+}
+
 function renderKeyEditor() {
   const key = ensureKey(activeCode);
+  const exceptions = getCodeExceptions(activeCode);
   const host = $('keyEditor');
   if (keyTab === 'p1') {
     let html = '<div class="answer-grid">';
     for (let i = 0; i < config.p1; i++) {
-      html += `<div class="answer-cell"><label>Câu ${i + 1}</label><select data-p1="${i}">${selectedOptions(key.p1[i], ['A','B','C','D'].map(v => ({ value: v, label: v })))}</select></div>`;
+      const ex = exceptions.p1[i];
+      const disabled = ex?.mode === 'full' || ex?.mode === 'multi' ? 'disabled' : '';
+      const note = ex?.mode === 'full' ? '<small class="key-exception-hint">Toàn bộ điểm</small>' : ex?.mode === 'multi' ? `<small class="key-exception-hint">Chấp nhận: ${escapeHtml((ex.accepted || []).join(' / '))}</small>` : '';
+      html += `<div class="answer-cell"><label>Câu ${i + 1}${note}</label><select data-p1="${i}" ${disabled}>${selectedOptions(key.p1[i], ['A','B','C','D'].map(v => ({ value: v, label: v })))}</select></div>`;
     }
     html += '</div>';
     host.innerHTML = html;
@@ -926,8 +1011,12 @@ function renderKeyEditor() {
   } else if (keyTab === 'p2') {
     let html = '<div class="tf-grid">';
     for (let q = 0; q < config.p2; q++) {
-      html += `<div class="tf-card"><b>Câu ${q + 1}</b><div class="tf-parts">`;
-      for (let j = 0; j < 4; j++) html += `<label>${'abcd'[j]}<select data-p2="${q}" data-part="${j}">${selectedOptions(key.p2[q][j], [{ value: 'Đ', label: 'Đúng' }, { value: 'S', label: 'Sai' }])}</select></label>`;
+      const ex = exceptions.p2[q];
+      html += `<div class="tf-card"><b>Câu ${q + 1}${ex?.mode === 'full' ? ' · Toàn bộ điểm' : ''}</b><div class="tf-parts">`;
+      for (let j = 0; j < 4; j++) {
+        const disabled = ex?.mode === 'full' || ex?.alwaysCorrectItems?.includes(j) ? 'disabled' : '';
+        html += `<label>${'abcd'[j]}<select data-p2="${q}" data-part="${j}" ${disabled}>${selectedOptions(key.p2[q][j], [{ value: 'Đ', label: 'Đúng' }, { value: 'S', label: 'Sai' }])}</select></label>`;
+      }
       html += '</div></div>';
     }
     html += '</div>';
@@ -935,20 +1024,101 @@ function renderKeyEditor() {
     host.querySelectorAll('[data-p2]').forEach(el => el.addEventListener('change', () => { key.p2[Number(el.dataset.p2)][Number(el.dataset.part)] = el.value; updateKeyCompleteness(); saveState(); }));
   } else {
     let html = '<div class="answer-grid">';
-    for (let i = 0; i < config.p3; i++) html += `<div class="answer-cell"><label>Câu ${i + 1}</label><input data-p3="${i}" type="text" inputmode="decimal" maxlength="4" placeholder="VD: 7,5 / -7,5 / 1234" value="${escapeHtml(key.p3[i])}"></div>`;
+    for (let i = 0; i < config.p3; i++) {
+      const ex = exceptions.p3[i];
+      html += `<div class="answer-cell"><label>Câu ${i + 1}${ex?.mode === 'full' ? '<small class="key-exception-hint">Toàn bộ điểm</small>' : ''}</label><input data-p3="${i}" ${ex?.mode === 'full' ? 'disabled' : ''} type="text" inputmode="decimal" maxlength="4" placeholder="VD: 7,5 / -7,5 / 1234" value="${escapeHtml(key.p3[i])}"></div>`;
+    }
     html += '</div><p class="scoring-note">Mỗi cột chỉ chọn một ô: số 0–9 hoặc dấu đặc biệt cùng cột. Dấu trừ ở cột 1; dấu phẩy ở cột 2 hoặc 3. Tối đa 4 ký tự, tô từ trái sang phải. Ví dụ: 7,5 · -7,5 · 75,2 · 1234.</p>';
     host.innerHTML = html;
     host.querySelectorAll('[data-p3]').forEach(el => el.addEventListener('input', () => { key.p3[Number(el.dataset.p3)] = el.value.trim(); el.classList.toggle('invalid-answer', !!el.value.trim() && parseDecimal(el.value) == null); el.title = el.classList.contains('invalid-answer') ? 'Đáp án tối đa 4 ký tự/cột; dấu trừ ở cột 1, dấu phẩy ở cột 2 hoặc 3.' : ''; updateKeyCompleteness(); saveState(); }));
   }
   document.querySelectorAll('.key-tab').forEach(el => el.classList.toggle('active', el.dataset.keytab === keyTab));
   updateKeyCompleteness();
+  if (exceptionPanelOpen) renderScoringExceptionEditor();
+}
+
+function renderScoringExceptionEditor() {
+  const host = $('scoringExceptionsEditor');
+  if (!host) return;
+  const ex = getCodeExceptions(activeCode);
+  $('exceptionCodeLabel').textContent = activeCode;
+  document.querySelectorAll('.exception-tab').forEach(el => el.classList.toggle('active', el.dataset.exceptionTab === exceptionTab));
+  if (exceptionTab === 'p1') {
+    let html = '<div class="exception-table">';
+    for (let q = 0; q < config.p1; q++) {
+      const item = ex.p1[q] || { mode: 'normal' };
+      html += `<div class="exception-row p1-exception-row"><div class="exception-question">Câu ${q + 1}</div><select class="control exception-mode" data-ex-p1-mode="${q}"><option value="normal" ${item.mode !== 'multi' && item.mode !== 'full' ? 'selected' : ''}>Chấm bình thường</option><option value="multi" ${item.mode === 'multi' ? 'selected' : ''}>Nhiều đáp án được chấp nhận</option><option value="full" ${item.mode === 'full' ? 'selected' : ''}>Cho toàn bộ điểm câu</option></select>`;
+      if (item.mode === 'multi') {
+        html += `<div class="exception-options">${['A','B','C','D'].map(v => `<label><input type="checkbox" data-ex-p1-accepted="${q}" value="${v}" ${(item.accepted || []).includes(v) ? 'checked' : ''}>${v}</label>`).join('')}</div>`;
+      }
+      html += '</div>';
+    }
+    html += '</div>';
+    host.innerHTML = html;
+    host.querySelectorAll('[data-ex-p1-mode]').forEach(el => el.addEventListener('change', () => {
+      const q = Number(el.dataset.exP1Mode), mode = el.value;
+      if (mode === 'normal') delete ex.p1[q];
+      else if (mode === 'full') ex.p1[q] = { mode: 'full' };
+      else ex.p1[q] = { mode: 'multi', accepted: [] };
+      renderScoringExceptionEditor(); renderKeyEditor();
+    }));
+    host.querySelectorAll('[data-ex-p1-accepted]').forEach(el => el.addEventListener('change', () => {
+      const q = Number(el.dataset.exP1Accepted);
+      const current = ex.p1[q] || { mode: 'multi', accepted: [] };
+      const accepted = new Set(current.accepted || []);
+      if (el.checked) accepted.add(el.value); else accepted.delete(el.value);
+      ex.p1[q] = { mode: 'multi', accepted: [...accepted].sort() };
+      updateKeyCompleteness();
+      const note = document.querySelector(`[data-p1="${q}"]`)?.closest('.answer-cell')?.querySelector('.key-exception-hint');
+      if (note) note.textContent = `Chấp nhận: ${ex.p1[q].accepted.join(' / ')}`;
+    }));
+  } else if (exceptionTab === 'p2') {
+    let html = '<div class="exception-table">';
+    for (let q = 0; q < config.p2; q++) {
+      const item = ex.p2[q] || {};
+      html += `<div class="exception-row p2-exception-row"><div class="exception-question">Câu ${q + 1}</div><label class="exception-full-label"><input type="checkbox" data-ex-p2-full="${q}" ${item.mode === 'full' ? 'checked' : ''}> Cho toàn bộ điểm câu</label><div class="exception-item-options">${['a','b','c','d'].map((letter,j) => `<label><input type="checkbox" data-ex-p2-item="${q}" data-item="${j}" ${item.mode !== 'full' && (item.alwaysCorrectItems || []).includes(j) ? 'checked' : ''} ${item.mode === 'full' ? 'disabled' : ''}> Ý ${letter} luôn tính đúng</label>`).join('')}</div></div>`;
+    }
+    html += '</div>';
+    host.innerHTML = html;
+    host.querySelectorAll('[data-ex-p2-full]').forEach(el => el.addEventListener('change', () => {
+      const q = Number(el.dataset.exP2Full);
+      if (el.checked) ex.p2[q] = { mode: 'full' };
+      else delete ex.p2[q];
+      renderScoringExceptionEditor(); renderKeyEditor();
+    }));
+    host.querySelectorAll('[data-ex-p2-item]').forEach(el => el.addEventListener('change', () => {
+      const q = Number(el.dataset.exP2Item), j = Number(el.dataset.item);
+      const current = ex.p2[q]?.mode === 'items' ? ex.p2[q] : { mode: 'items', alwaysCorrectItems: [] };
+      const items = new Set(current.alwaysCorrectItems || []);
+      if (el.checked) items.add(j); else items.delete(j);
+      if (items.size) ex.p2[q] = { mode: 'items', alwaysCorrectItems: [...items].sort() };
+      else delete ex.p2[q];
+      renderKeyEditor();
+    }));
+  } else {
+    let html = '<div class="exception-table">';
+    for (let q = 0; q < config.p3; q++) {
+      html += `<div class="exception-row p3-exception-row"><div class="exception-question">Câu ${q + 1}</div><label class="exception-full-label"><input type="checkbox" data-ex-p3-full="${q}" ${ex.p3[q]?.mode === 'full' ? 'checked' : ''}> Cho toàn bộ điểm câu (không phụ thuộc có tô hay không)</label></div>`;
+    }
+    html += '</div>';
+    host.innerHTML = html;
+    host.querySelectorAll('[data-ex-p3-full]').forEach(el => el.addEventListener('change', () => {
+      const q = Number(el.dataset.exP3Full);
+      if (el.checked) ex.p3[q] = { mode: 'full' }; else delete ex.p3[q];
+      renderKeyEditor(); renderScoringExceptionEditor();
+    }));
+  }
 }
 
 function updateKeyCompleteness() {
   const key = ensureKey(activeCode);
-  const filledP1 = key.p1.slice(0, config.p1).filter(Boolean).length;
-  const filledP2 = key.p2.slice(0, config.p2).flat().filter(Boolean).length;
-  const filledP3 = key.p3.slice(0, config.p3).filter(v => parseDecimal(v) != null).length;
+  const ex = getCodeExceptions(activeCode);
+  const filledP1 = Array.from({ length: config.p1 }, (_,q) => key.p1[q] || ex.p1[q]?.mode === 'full' || (ex.p1[q]?.mode === 'multi' && ex.p1[q]?.accepted?.length)).filter(Boolean).length;
+  const filledP2 = Array.from({ length: config.p2 }, (_,q) => {
+    const item = ex.p2[q];
+    return item?.mode === 'full' ? 4 : (key.p2[q] || []).filter(Boolean).length + (item?.alwaysCorrectItems || []).filter(j => !key.p2[q]?.[j]).length;
+  }).reduce((a,b) => a+b,0);
+  const filledP3 = Array.from({ length: config.p3 }, (_,q) => parseDecimal(key.p3[q]) != null || ex.p3[q]?.mode === 'full').filter(Boolean).length;
   const total = config.p1 + config.p2 * 4 + config.p3;
   const done = filledP1 + filledP2 + filledP3;
   const completeness = total
@@ -977,7 +1147,7 @@ function addExamCode() {
 function removeExamCode() {
   if (Object.keys(answerKeys).length <= 1) return;
   if (!confirm(`Xóa đáp án mã đề ${activeCode}?`)) return;
-  delete answerKeys[activeCode]; activeCode = Object.keys(answerKeys).sort()[0];
+  delete answerKeys[activeCode]; delete scoringExceptions[activeCode]; activeCode = Object.keys(answerKeys).sort()[0];
   updateKeyCodeSelect(); renderKeyEditor(); renderConfig(); saveState();
 }
 
@@ -999,14 +1169,25 @@ function downloadKeyTemplate() {
   const ws = XLSX.utils.aoa_to_sheet(keyTemplateRows());
   ws['!cols'] = [{ wch: 14 }, { wch: 8 }, ...Object.keys(answerKeys).map(() => ({ wch: 18 }))];
   XLSX.utils.book_append_sheet(wb, ws, 'DapAn');
+  const exceptions = XLSX.utils.aoa_to_sheet([
+    ['Mã đề', 'Phần', 'Câu', 'Ý', 'Chế độ chấm', 'Đáp án được chấp nhận'],
+    ['', '', '', '', '', '']
+  ]);
+  exceptions['!cols'] = [{ wch: 12 }, { wch: 14 }, { wch: 8 }, { wch: 8 }, { wch: 28 }, { wch: 28 }];
+  XLSX.utils.book_append_sheet(wb, exceptions, 'NgoaiLe');
   const guide = XLSX.utils.aoa_to_sheet([
-    ['HƯỚNG DẪN NHẬP ĐÁP ÁN'],
-    ['Cột A: Phần (Phần I, Phần II hoặc Phần III). Cột B: số thứ tự câu.'],
-    ['Từ cột C trở đi: mỗi cột là một mã đề; tiêu đề cột phải là mã đề 4 chữ số.'],
+    ['HƯỚNG DẪN NHẬP ĐÁP ÁN VÀ NGOẠI LỆ'],
+    ['Sheet DapAn: Cột A là Phần; cột B là số câu; từ cột C trở đi là đáp án theo từng mã đề.'],
     ['Phần I: nhập một đáp án A, B, C hoặc D trong mỗi ô.'],
     ['Phần II: nhập đủ 4 ý theo thứ tự a-b-c-d, ví dụ Đ-S-Đ-S (có thể viết ĐSĐS).'],
     ['Phần III: nhập số trả lời ngắn, ví dụ 1,25 hoặc -0,5.'],
-    ['Có thể thêm cột mã đề mới ở bên phải. Không thay đổi hai cột đầu: Phần, Câu.']
+    ['Sheet NgoaiLe là tùy chọn. Mỗi dòng thiết lập một ngoại lệ theo mã đề, phần và câu.'],
+    ['Phần I: Chế độ chấm = Nhiều đáp án; cột Đáp án được chấp nhận nhập A;C hoặc A,C.'],
+    ['Phần I: Chế độ chấm = Toàn bộ điểm; không cần nhập đáp án được chấp nhận.'],
+    ['Phần II: Chế độ chấm = Luôn tính đúng; cột Ý nhập a, b, c hoặc d. Học sinh phải có tô một trong hai lựa chọn Đúng/Sai để được tính ý đó.'],
+    ['Phần II: Chế độ chấm = Toàn bộ điểm; bỏ trống cột Ý. Cả câu được tính điểm tối đa.'],
+    ['Phần III: Chế độ chấm = Toàn bộ điểm; không cần nhập cột Ý hoặc đáp án.'],
+    ['Tên sheet NgoaiLe phải giữ nguyên. Mã đề gồm 4 chữ số; số câu bắt đầu từ 1.']
   ]);
   XLSX.utils.book_append_sheet(wb, guide, 'HuongDan');
   XLSX.writeFile(wb, `Mau_dap_an_${normalizeText(config.subject)}.xlsx`);
@@ -1292,15 +1473,91 @@ function normalizeTF(value) {
   return String(value ?? '').trim().toUpperCase();
 }
 
+function parseExceptionSheet(matrix) {
+  if (!Array.isArray(matrix) || !matrix.length) return {};
+  const headers = (matrix[0] || []).map(normalizeText);
+  const find = (...names) => headers.findIndex(h => names.includes(h));
+  const col = {
+    code: find('made', 'examcode', 'mãđề'),
+    part: find('phan', 'part'),
+    question: find('cau', 'question'),
+    item: find('y', 'item'),
+    mode: find('chedoc ham', 'chedocham', 'mode', 'chedo'),
+    accepted: find('dapand uocchapnhan', 'dapanduocchapnhan', 'accepted', 'dap an')
+  };
+  // The normalized Vietnamese headers are accent-free; match the exact forms too.
+  if (col.code < 0) col.code = headers.findIndex(h => h.includes('made'));
+  if (col.part < 0) col.part = headers.findIndex(h => h.includes('phan'));
+  if (col.question < 0) col.question = headers.findIndex(h => h.includes('cau'));
+  if (col.item < 0) col.item = headers.findIndex(h => h === 'y' || h === 'item');
+  if (col.mode < 0) col.mode = headers.findIndex(h => h.includes('chedo') || h === 'mode');
+  if (col.accepted < 0) col.accepted = headers.findIndex(h => h.includes('dapanduocchapnhan') || h === 'accepted');
+  if (col.code < 0 || col.part < 0 || col.question < 0 || col.mode < 0) return {};
+  const output = {};
+  for (const row of matrix.slice(1)) {
+    const code = normalizeCode(row[col.code]);
+    const question = Number(String(row[col.question] ?? '').match(/\d+/)?.[0]);
+    const partText = normalizeText(row[col.part]);
+    const modeText = normalizeText(row[col.mode]);
+    const itemText = String(col.item >= 0 ? row[col.item] ?? '' : '').trim().toLowerCase();
+    const acceptedText = String(col.accepted >= 0 ? row[col.accepted] ?? '' : '').toUpperCase();
+    if (!/^\d{4}$/.test(code) || !Number.isInteger(question) || question < 1) continue;
+    const target = output[code] || (output[code] = emptyCodeExceptions());
+    const q = question - 1;
+    const isFull = modeText.includes('toanbodiem') || modeText.includes('mien diem') || modeText === 'full';
+    if (partText === 'phani' || partText === 'p1' || partText === '1') {
+      if (isFull) target.p1[q] = { mode: 'full' };
+      else if (modeText.includes('nhieudapan') || modeText.includes('chapnhannhieu') || modeText === 'multi') {
+        const accepted = [...new Set([...(target.p1[q]?.mode === 'multi' ? target.p1[q].accepted : []), ...acceptedText.split(/[;,|/\s]+/).map(v => v.trim()).filter(v => ['A','B','C','D'].includes(v))])];
+        if (accepted.length) target.p1[q] = { mode: 'multi', accepted };
+      }
+    } else if (partText === 'phanii' || partText === 'p2' || partText === '2') {
+      if (isFull) target.p2[q] = { mode: 'full' };
+      else if (modeText.includes('luontinhdung') || modeText.includes('luondung') || modeText === 'alwayscorrect') {
+        const itemIndex = ['a','b','c','d'].indexOf(itemText.replace(/[^abcd]/g, '').slice(0,1));
+        if (itemIndex >= 0 && target.p2[q]?.mode !== 'full') {
+          const existing = target.p2[q]?.alwaysCorrectItems || [];
+          target.p2[q] = { mode: 'items', alwaysCorrectItems: [...new Set([...existing, itemIndex])] };
+        }
+      }
+    } else if (partText === 'phaniii' || partText === 'p3' || partText === '3') {
+      if (isFull) target.p3[q] = { mode: 'full' };
+    }
+  }
+  return Object.fromEntries(Object.entries(output).flatMap(([code, value]) => {
+    const clean = normalizeCodeExceptions(value);
+    return Object.keys(clean.p1).length || Object.keys(clean.p2).length || Object.keys(clean.p3).length ? [[code, clean]] : [];
+  }));
+}
+
+function mergeCodeExceptions(base, incoming) {
+  const result = { ...(base || {}) };
+  for (const [code, value] of Object.entries(incoming || {})) {
+    const current = normalizeCodeExceptions(result[code]);
+    const next = normalizeCodeExceptions(value);
+    for (const part of ['p1','p2','p3']) current[part] = { ...current[part], ...next[part] };
+    if (Object.keys(current.p1).length || Object.keys(current.p2).length || Object.keys(current.p3).length) result[code] = current;
+  }
+  return normalizeSessionExceptions(result);
+}
+
 async function importAnswerExcel(file) {
   if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
   try {
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: false });
     const imported = {};
+    let importedExceptions = {};
+    let sawExceptionSheet = false;
     let recognized = false;
     for (const name of wb.SheetNames) {
       const ws = wb.Sheets[name];
       const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+      const normalizedSheetName = normalizeText(name);
+      if (normalizedSheetName === 'ngoaile' || normalizedSheetName === 'scoringexceptions' || normalizedSheetName === 'exceptions') {
+        importedExceptions = mergeCodeExceptions(importedExceptions, parseExceptionSheet(matrix));
+        sawExceptionSheet = true;
+        continue;
+      }
       recognized = importMatrixRows(matrix, imported) || recognized;
       if (recognized) continue;
       const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
@@ -1308,17 +1565,25 @@ async function importAnswerExcel(file) {
       if (!recognized) recognized = importWideRows(rows, imported) || recognized;
       else importWideRows(rows, imported);
     }
-    if (!recognized || !Object.keys(imported).length) {
+    const hasImportedExceptions = Object.keys(importedExceptions).length > 0;
+    if ((!recognized || !Object.keys(imported).length) && !hasImportedExceptions) {
       toast('Không nhận ra cấu trúc file. Hãy dùng mẫu Excel của ứng dụng.'); return;
     }
-    answerKeys = { ...answerKeys, ...imported };
-    activeCode = Object.keys(imported).sort()[0];
+    if (Object.keys(imported).length) {
+      answerKeys = { ...answerKeys, ...imported };
+      activeCode = Object.keys(imported).sort()[0];
+    }
+    if (hasImportedExceptions) {
+      scoringExceptions = mergeCodeExceptions(scoringExceptions, importedExceptions);
+      for (const code of Object.keys(importedExceptions)) if (!answerKeys[code]) answerKeys[code] = emptyKey();
+    }
     updateKeyCodeSelect(); renderConfig(); renderKeyEditor(); recalculateAll(); saveState();
     const importedCodes = Object.keys(imported);
     const p3Valid = importedCodes.reduce((sum, code) => sum + imported[code].p3.slice(0, config.p3).filter(v => parseDecimal(v) != null).length, 0);
     const p3Expected = importedCodes.length * config.p3;
-    const p3Note = config.p3 ? ` Phần III: ${p3Valid}/${p3Expected} đáp án số hợp lệ.` : '';
-    toast(`Đã nạp ${importedCodes.length} mã đề từ Excel.${p3Note}`, 4800);
+    const p3Note = config.p3 && importedCodes.length ? ` Phần III: ${p3Valid}/${p3Expected} đáp án số hợp lệ.` : '';
+    const exceptionNote = hasImportedExceptions ? ` Đã nạp ngoại lệ cho ${Object.keys(importedExceptions).length} mã đề.` : '';
+    toast(`${importedCodes.length ? `Đã nạp ${importedCodes.length} mã đề từ Excel.` : 'Đã nhập ngoại lệ chấm điểm.'}${p3Note}${exceptionNote}`, 4800);
   } catch (err) {
     console.error(err); toast('Không đọc được file Excel. Kiểm tra định dạng và thử lại.');
   } finally { $('keyFileInput').value = ''; }
@@ -1403,12 +1668,27 @@ function scoreRecord(record, addRuntimeWarnings = true) {
     return record;
   }
 
+  const exceptions = normalizeCodeExceptions(session?.scoringExceptions?.[code]);
+
   let p1Correct = 0, p1Available = 0;
+  const p1Breakdown = [];
   for (let q = 0; q < cfg.p1; q++) {
     const expected = key.p1[q];
-    if (!expected) continue;
-    p1Available++;
-    if (record.p1?.[q] && String(record.p1[q]).toUpperCase() === String(expected).toUpperCase()) p1Correct++;
+    const exception = exceptions.p1[q];
+    const got = String(record.p1?.[q] || '').toUpperCase();
+    let correct = false, mode = 'normal';
+    if (exception?.mode === 'full') {
+      correct = true; mode = 'full'; p1Available++;
+    } else if (exception?.mode === 'multi' && Array.isArray(exception.accepted) && exception.accepted.length) {
+      mode = 'multi'; p1Available++;
+      correct = !!got && exception.accepted.includes(got);
+    } else {
+      if (!expected) { p1Breakdown.push({ question: q + 1, correct: false, available: false, mode }); continue; }
+      p1Available++;
+      correct = !!got && got === String(expected).toUpperCase();
+    }
+    if (correct) p1Correct++;
+    p1Breakdown.push({ question: q + 1, correct, available: true, mode });
   }
 
   let p2Score = 0, p2Available = 0;
@@ -1437,18 +1717,33 @@ function scoreRecord(record, addRuntimeWarnings = true) {
   }
   for (let q = 0; q < cfg.p2; q++) {
     const expectedRow = key.p2[q] || [];
-    let correct = 0, complete = true;
-    for (let j = 0; j < 4; j++) {
-      const exp = normalizeTF(expectedRow[j]);
-      if (!['Đ', 'S'].includes(exp)) { complete = false; continue; }
-      p2Available++;
-      const got = record.p2?.[q]?.[j];
-      if (got === (exp === 'Đ')) correct++;
-    }
+    const exception = exceptions.p2[q] || {};
     const scored = p2ScoredQuestions.has(q);
-    const points = complete && scored ? p2Points[correct] * Number(cfg.p2Point ?? 1) : 0;
+    let correct = 0, complete = true, points = 0;
+    if (exception.mode === 'full') {
+      // Full-question exception: ignore the answer key and the student's marks.
+      correct = 4; complete = true; p2Available += 4;
+      points = scored ? p2Points[4] * Number(cfg.p2Point ?? 1) : 0;
+    } else {
+      const forcedItems = new Set(exception.alwaysCorrectItems || []);
+      for (let j = 0; j < 4; j++) {
+        const got = record.p2?.[q]?.[j];
+        if (forcedItems.has(j)) {
+          // This item is accepted as correct only when the student marked either Đúng or Sai.
+          // A blank item is not credited, but it does not require a key entry.
+          p2Available++;
+          if (got === true || got === false) correct++;
+          continue;
+        }
+        const exp = normalizeTF(expectedRow[j]);
+        if (!['Đ', 'S'].includes(exp)) { complete = false; continue; }
+        p2Available++;
+        if (got === (exp === 'Đ')) correct++;
+      }
+      points = complete && scored ? p2Points[correct] * Number(cfg.p2Point ?? 1) : 0;
+    }
     if (complete && scored) p2Score += points;
-    p2Breakdown.push({ correct, complete, scored, points });
+    p2Breakdown.push({ correct, complete, scored, points, mode: exception.mode === 'full' ? 'full' : (exception.alwaysCorrectItems?.length ? 'items' : 'normal'), alwaysCorrectItems: exception.alwaysCorrectItems || [] });
   }
   record.p2Direction = p2Direction;
 
@@ -1459,8 +1754,11 @@ function scoreRecord(record, addRuntimeWarnings = true) {
     const scannedRaw = String(record.p3?.[q] ?? '').trim();
     const expected = parseDecimal(expectedRaw);
     const got = parseDecimal(scannedRaw);
+    const exception = exceptions.p3[q];
     let result = 'KEY_MISSING';
-    if (expected == null) {
+    if (exception?.mode === 'full') {
+      p3Available++; p3Correct++; result = 'EXEMPT_FULL';
+    } else if (expected == null) {
       missingP3Keys.push(q + 1);
     } else {
       p3Available++;
@@ -1487,7 +1785,7 @@ function scoreRecord(record, addRuntimeWarnings = true) {
   const p3Point = Number(cfg.p3Point ?? 0.25);
   const p1Score = p1Correct * p1Point;
   const p3Score = p3Correct * p3Point;
-  record.p1Correct = p1Correct; record.p1Available = p1Available;
+  record.p1Correct = p1Correct; record.p1Available = p1Available; record.p1Breakdown = p1Breakdown;
   record.p2Breakdown = p2Breakdown; record.p3Correct = p3Correct; record.p3Available = p3Available;
   record.p3KeyCount = p3Available; record.p3Details = p3Details;
   record.p1Score = round2(p1Score); record.p2Score = round2(p2Score); record.p3Score = round2(p3Score);
@@ -2395,15 +2693,34 @@ async function saveEditedRecord() {
   closeEdit(); toast('Đã lưu chỉnh sửa và tính lại điểm.');
 }
 
+function getRecordExceptionSummary(record) {
+  const session = getRecordSession(record);
+  const code = normalizeCode(record.examCode);
+  const ex = normalizeCodeExceptions(session?.scoringExceptions?.[code]);
+  const parts = [];
+  for (const [q, item] of Object.entries(ex.p1)) {
+    const n = Number(q) + 1;
+    if (item.mode === 'full') parts.push(`P.I C${n}: toàn bộ điểm`);
+    else if (item.mode === 'multi') parts.push(`P.I C${n}: chấp nhận ${item.accepted.join('/')}`);
+  }
+  for (const [q, item] of Object.entries(ex.p2)) {
+    const n = Number(q) + 1;
+    if (item.mode === 'full') parts.push(`P.II C${n}: toàn bộ điểm`);
+    else for (const j of item.alwaysCorrectItems || []) parts.push(`P.II C${n}${'abcd'[j]}: luôn tính đúng`);
+  }
+  for (const q of Object.keys(ex.p3)) parts.push(`P.III C${Number(q) + 1}: toàn bộ điểm`);
+  return parts.join('; ');
+}
+
 function workbookRows(sourceRecords = getScopedRecords()) {
-  const summary = [['STT', 'Phien lam viec', 'Mon thi', 'Loai phieu', 'Phong', 'Lop', 'So bao danh', 'Ma de', 'Phan I dung', 'Diem Phan I', 'Diem Phan II', 'Huong_Phan_II', 'Phan III dung', 'Diem Phan III', 'Tong diem', 'Diem toi da', 'Trang thai', 'Canh bao SBD', 'Ghi chu']];
+  const summary = [['STT', 'Phien lam viec', 'Mon thi', 'Loai phieu', 'Phong', 'Lop', 'So bao danh', 'Ma de', 'Phan I dung', 'Diem Phan I', 'Diem Phan II', 'Huong_Phan_II', 'Phan III dung', 'Diem Phan III', 'Tong diem', 'Diem toi da', 'Trang thai', 'Canh bao SBD', 'Ghi chu', 'Ngoai le cham diem']];
   sourceRecords.forEach((r, i) => summary.push([
     i + 1, sessionName(r.sessionId), r.subject || getRecordSession(r)?.subject || '', FORM_TYPES[r.formType || getRecordSession(r)?.formType || 'BGD-TVL'], r.room || '', r.className || '', r.sbd || '', r.examCode || '',
     `${r.p1Correct ?? 0}/${r.p1Available ?? 0}`, r.p1Score ?? '', r.p2Score ?? '', r.p2Direction || '',
     `${r.p3Correct ?? 0}/${r.p3Available ?? 0}`, r.p3Score ?? '', r.score ?? '', r.maxScore ?? '',
     r.needsReview ? reviewStatusLabel(r) : (r.score == null ? 'Chua tinh' : 'Da cham'),
     (r.sbd && getRecordRosterSbdSet(r).size && !getRecordRosterSbdSet(r).has(normalizeSbd(r.sbd))) ? 'SBD không có trong danh sách' : '',
-    (r.warnings || []).join(' | ')
+    (r.warnings || []).join(' | '), getRecordExceptionSummary(r)
   ]));
   const maxP1 = Math.max(0, ...sourceRecords.map(r => getRecordConfig(r).p1));
   const maxP2 = Math.max(0, ...sourceRecords.map(r => getRecordConfig(r).p2));
@@ -2411,7 +2728,7 @@ function workbookRows(sourceRecords = getScopedRecords()) {
   const detailHeader = ['STT', 'Phien', 'Mon', 'LoaiPhieu', 'Phong', 'Lop', 'SBD', 'MaDe',
     ...Array.from({ length: maxP1 }, (_, i) => `P1_${i + 1}`),
     ...Array.from({ length: maxP2 }, (_, i) => ['a','b','c','d'].map(x => `P2_${i + 1}${x}`)).flat(),
-    ...Array.from({ length: maxP3 }, (_, i) => [`P3_${i + 1}_Cot1`, `P3_${i + 1}_Cot2`, `P3_${i + 1}_Cot3`, `P3_${i + 1}_Cot4`, `P3_${i + 1}_DauAm`, `P3_${i + 1}_ViTriPhay`, `P3_${i + 1}_DaDoc`, `P3_${i + 1}_DuDoan`, `P3_${i + 1}_DapAn`, `P3_${i + 1}_KetQua`]).flat(), 'Canh bao SBD', 'Ghi chu'];
+    ...Array.from({ length: maxP3 }, (_, i) => [`P3_${i + 1}_Cot1`, `P3_${i + 1}_Cot2`, `P3_${i + 1}_Cot3`, `P3_${i + 1}_Cot4`, `P3_${i + 1}_DauAm`, `P3_${i + 1}_ViTriPhay`, `P3_${i + 1}_DaDoc`, `P3_${i + 1}_DuDoan`, `P3_${i + 1}_DapAn`, `P3_${i + 1}_KetQua`]).flat(), 'Canh bao SBD', 'Ghi chu', 'Ngoai le cham diem'];
   const detail = [detailHeader];
   sourceRecords.forEach((r, i) => {
     const cfg = getRecordConfig(r);
@@ -2421,7 +2738,7 @@ function workbookRows(sourceRecords = getScopedRecords()) {
     for (let q = 0; q < maxP3; q++) {
       if (q >= cfg.p3) { row.push(...Array(10).fill('')); continue; }
       const detailP3 = r.p3Details?.[q];
-      const statusLabel = detailP3?.result === 'CORRECT' ? 'Dung' : detailP3?.result === 'WRONG' ? 'Sai' : detailP3?.result === 'NO_READ' ? 'Chua doc' : 'Chua nhap dap an';
+      const statusLabel = detailP3?.result === 'EXEMPT_FULL' ? 'Mien diem - toan bo diem' : detailP3?.result === 'CORRECT' ? 'Dung' : detailP3?.result === 'WRONG' ? 'Sai' : detailP3?.result === 'NO_READ' ? 'Chua doc' : 'Chua nhap dap an';
       const p3Meta = r.p3Meta?.[q] || {};
       const cols = p3Meta.tokensByColumn || p3Meta.digitsByColumn || [];
       row.push(cols[0] ?? '', cols[1] ?? '', cols[2] ?? '', cols[3] ?? '', p3Meta.signSelected ? '-' : '', p3Meta.decimalPosition ?? '', r.p3?.[q] || '', p3Meta.candidateAnswer || '', detailP3?.expectedRaw || '', statusLabel);
@@ -2429,6 +2746,7 @@ function workbookRows(sourceRecords = getScopedRecords()) {
     const rosterSet = getRecordRosterSbdSet(r);
     row.push((r.sbd && rosterSet.size && !rosterSet.has(normalizeSbd(r.sbd))) ? 'SBD không có trong danh sách' : '');
     row.push((r.warnings || []).join(' | '));
+    row.push(getRecordExceptionSummary(r));
     detail.push(row);
   });
   return { summary, detail };
@@ -2441,7 +2759,7 @@ function exportExcel() {
   const wb = XLSX.utils.book_new();
   const rows = workbookRows(exportRecords);
   const ws1 = XLSX.utils.aoa_to_sheet(rows.summary);
-  ws1['!cols'] = [6, 28, 22, 18, 12, 12, 16, 10, 14, 13, 13, 24, 14, 13, 12, 13, 16, 28, 58].map(wch => ({ wch }));
+  ws1['!cols'] = [6, 28, 22, 18, 12, 12, 16, 10, 14, 13, 13, 24, 14, 13, 12, 13, 16, 28, 58, 58].map(wch => ({ wch }));
   XLSX.utils.book_append_sheet(wb, ws1, 'Bang diem');
   const ws2 = XLSX.utils.aoa_to_sheet(rows.detail);
   ws2['!cols'] = rows.detail[0].map(() => ({ wch: 12 }));
@@ -2488,6 +2806,7 @@ function exportExcelByRoster() {
       if (match.needsReview) notes.push(reviewStatusLabel(match));
       if (match.warnings?.length) notes.push(...match.warnings);
     }
+    if (match && getRecordExceptionSummary(match)) notes.push(`Ngoại lệ: ${getRecordExceptionSummary(match)}`);
     rows.push([
       index + 1,
       student.sbd,
@@ -2622,6 +2941,14 @@ function wireEvents() {
   $('addCodeBtn').addEventListener('click', addExamCode);
   $('removeCodeBtn').addEventListener('click', removeExamCode);
   document.querySelectorAll('.key-tab').forEach(el => el.addEventListener('click', () => { keyTab = el.dataset.keytab; renderKeyEditor(); }));
+  $('toggleScoringExceptionsBtn').addEventListener('click', () => {
+    exceptionPanelOpen = !exceptionPanelOpen;
+    $('scoringExceptionsPanel').hidden = !exceptionPanelOpen;
+    $('toggleScoringExceptionsBtn').setAttribute('aria-expanded', String(exceptionPanelOpen));
+    $('toggleScoringExceptionsBtn').textContent = exceptionPanelOpen ? '－ Ẩn thiết lập ngoại lệ chấm điểm' : '＋ Thiết lập ngoại lệ chấm điểm';
+    if (exceptionPanelOpen) renderScoringExceptionEditor();
+  });
+  document.querySelectorAll('.exception-tab').forEach(el => el.addEventListener('click', () => { exceptionTab = el.dataset.exceptionTab; renderScoringExceptionEditor(); }));
   $('toggleManualAnswerBtn').addEventListener('click', openManualAnswerModal);
   $('closeManualAnswerBtn').addEventListener('click', () => closeManualAnswerModal(false));
   $('closeManualAnswerIconBtn').addEventListener('click', () => closeManualAnswerModal(false));

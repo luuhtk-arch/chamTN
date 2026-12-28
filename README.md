@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.018
+# Chấm TN V.1.1.019
 
 ## Tinh gọn giao diện
 
@@ -190,3 +190,24 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Đổi nhãn “Xuất theo SBD” thành “Xuất theo Họ tên, SBD” tại mục Kết quả.
 - Đồng bộ thông báo, tên mẫu Excel và tên tệp xuất liên quan.
 - Không thay đổi cấu trúc dữ liệu roster, thuật toán ghép SBD với kết quả hoặc thuật toán chấm.
+
+
+## V.1.1.019 – Ngoại lệ chấm điểm theo từng câu và mã đề
+
+- Bổ sung **Thiết lập ngoại lệ chấm điểm** trong màn hình Nhập đáp án thủ công. Ngoại lệ được lưu riêng theo từng mã đề trong từng phiên làm việc.
+- Phần I: hỗ trợ chấp nhận nhiều đáp án (học sinh chọn một phương án thuộc danh sách được chấp nhận) hoặc cho toàn bộ điểm câu.
+- Phần II: hỗ trợ luôn tính đúng từng ý a/b/c/d khi học sinh có tô Đúng hoặc Sai; ý bỏ trống không được cộng. Có thể cho toàn bộ điểm câu, không phụ thuộc bài làm.
+- Phần III: hỗ trợ cho toàn bộ điểm câu, kể cả khi học sinh tô sai hoặc bỏ trống.
+- Khi lưu đáp án/ngoại lệ, ứng dụng tính lại các phiếu đã chấm thuộc đúng phiên và mã đề; mã đề khác và phiên khác không bị ảnh hưởng.
+- Bổ sung sheet Excel tùy chọn `NgoaiLe` vào mẫu đáp án; nếu không có sheet này, cách nhập đáp án Excel cũ vẫn hoạt động.
+- Bổ sung ghi chú ngoại lệ vào file Excel kết quả. Các phiên cũ không có cấu hình ngoại lệ tiếp tục sử dụng cách chấm bình thường.
+- Không thay đổi bộ nhận dạng camera, scanner worker, thuật toán đọc SBD/mã đề/đáp án và công thức tính điểm cơ bản.
+
+## Kiểm thử ngoại lệ chấm điểm V.1.1.019
+
+- Phần I: kiểm tra chế độ bình thường, chấp nhận nhiều đáp án và cho toàn bộ điểm câu (kể cả bỏ trống).
+- Phần II: kiểm tra chế độ bình thường, ý được tính đúng khi có tô Đúng/Sai, ý bỏ trống không được cộng, và toàn bộ điểm câu khi bỏ trống.
+- Phần III: kiểm tra đối chiếu số bình thường và toàn bộ điểm câu khi bỏ trống.
+- Kiểm tra phiên/mã đề cũ không có ngoại lệ và kiểm tra tính cô lập ngoại lệ giữa các mã đề/phiên.
+- Kiểm tra nhập sheet Excel NgoaiLe, nhiều mã đề, gộp các ý ngoại lệ và đáp án được chấp nhận.
+- Kiểm tra cú pháp JavaScript/Worker/Service Worker, cấu trúc HTML/CSS, manifest và tính toàn vẹn gói ZIP.
