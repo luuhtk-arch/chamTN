@@ -1,4 +1,12 @@
-# Chấm TN V.1.1.026
+# Chấm TN V.1.1.027
+
+## Bản hiện tại – V.1.1.027: thay màu vòng tròn sai đáp án
+
+- Khi một ô được nhận diện hợp lệ nhưng đáp án khác khóa, vòng tròn tại chính ô được chọn đổi trực tiếp từ xanh sang đỏ; không còn vẽ thêm vòng đỏ lớn chồng bên ngoài.
+- Áp dụng đồng nhất cho Phần I, Phần II và các chữ số/dấu trong Phần III.
+- Ô hợp lệ và đúng đáp án vẫn màu xanh; ô không hợp lệ/tô nhiều ô/không chắc chắn/có dấu vết tẩy vẫn màu tím; các ô còn lại giữ màu trung tính.
+- Không thay đổi tọa độ, cách nhận diện ô, đáp án đọc được, cảnh báo, công thức chấm điểm, lưu ảnh JPEG 0,92, đặt tên ảnh hoặc xuất PDF.
+- Kiểm tra cú pháp và hồi quy bằng mẫu HTK/TVL: dữ liệu SBD, mã đề, đáp án, cảnh báo và ảnh đã nắn không đổi. Kiểm tra overlay xác nhận không còn vẽ vòng đỏ thứ hai chồng lên vòng xanh. Chưa thử nghiệm trực tiếp trên camera điện thoại.
 
 ## Bản hiện tại – V.1.1.026: trực quan hóa lỗi, đặt tên ảnh theo SBD và xuất PDF
 

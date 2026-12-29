@@ -1186,14 +1186,18 @@ function p3ColumnOverlayMode(meta, columnIndex) {
   return 'GAP';
 }
 
-function p3BubbleOverlayColor(meta, columnIndex, optionToken) {
+function p3BubbleOverlayColor(meta, columnIndex, optionToken, selectedColorOverride = null) {
   const mode = p3ColumnOverlayMode(meta, columnIndex);
   if (mode === 'UNUSED') return null;
   const token = meta?.tokensByColumn?.[columnIndex] ?? null;
   const candidate = meta?.candidateTokensByColumn?.[columnIndex] ?? null;
   if (mode === 'ANSWER') {
     const status = meta?.columnStatuses?.[columnIndex] || 'MARKED';
-    return token === optionToken ? (['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(status) ? '#8b35c9' : '#16834a') : '#aab5ae';
+    if (token !== optionToken) return '#aab5ae';
+    if (['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(status)) return '#8b35c9';
+    // A wrong but valid short answer changes the selected bubble's normal
+    // green ring to red. Do not draw a second, larger ring over the green one.
+    return selectedColorOverride || '#16834a';
   }
   if (mode === 'CANDIDATE') {
     return candidate === optionToken ? '#8b35c9' : '#aab5ae';
@@ -1532,13 +1536,6 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     ctx.beginPath(); ctx.arc(x * SX, y * SY, r, 0, Math.PI * 2);
     ctx.strokeStyle = color; ctx.lineWidth = 2.3; ctx.stroke();
   };
-  const drawWrongCircle = (x, y, r = 13.2) => {
-    // A red outer ring marks a recognized response that disagrees with the key.
-    ctx.save();
-    ctx.beginPath(); ctx.arc(x * SX, y * SY, r, 0, Math.PI * 2);
-    ctx.strokeStyle = '#d32f2f'; ctx.lineWidth = 3.1;
-    ctx.stroke(); ctx.restore();
-  };
   const candidateIndices = (group, status) => {
     const bubbles = Array.isArray(group?.bubbles) ? group.bubbles : [];
     if (!bubbles.length || !['DOUBLE', 'UNCERTAIN', 'RESIDUE'].includes(status)) return [];
@@ -1556,8 +1553,11 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   };
   // Only the selected bubble is green; other alternatives stay neutral.
   const isInvalidMarkStatus = status => ['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(status);
-  const statusColor = (group, optionIndex, status, selectedIndex = null) => {
-    if (selectedIndex === optionIndex) return isInvalidMarkStatus(status) ? '#8b35c9' : '#16834a';
+  const statusColor = (group, optionIndex, status, selectedIndex = null, selectedColorOverride = null) => {
+    if (selectedIndex === optionIndex) {
+      if (isInvalidMarkStatus(status)) return '#8b35c9';
+      return selectedColorOverride || '#16834a';
+    }
     if (candidateIndices(group, status).includes(optionIndex)) return '#8b35c9';
     return '#aab5ae';
   };
@@ -1590,52 +1590,50 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     const b = Math.floor(q / 10), r = q % 10;
     const group = scoreSingleGroup(gray, w, h, profile.p1X[b], profile.p1Y[r], offsets, 'p1', classifyChoice, profile);
     const selectedIndex = /^[ABCD]$/.test(String(p1[q] || '')) ? 'ABCD'.indexOf(p1[q]) : null;
-    for (let c = 0; c < 4; c++) drawBubble(profile.p1X[b][c], profile.p1Y[r], statusColor(group, c, p1Status[q], selectedIndex), 10);
     const expected = String(expectedKey?.p1?.[q] ?? '').trim().toUpperCase();
     const selected = String(p1[q] ?? '').toUpperCase();
-    if (selected && !isInvalidMarkStatus(p1Status[q]) && /^[ABCD]$/.test(expected) && selected !== expected) drawWrongCircle(profile.p1X[b]['ABCD'.indexOf(selected)], profile.p1Y[r]);
+    const wrongSelectedIndex = selected && !isInvalidMarkStatus(p1Status[q]) && /^[ABCD]$/.test(expected) && selected !== expected
+      ? selectedIndex : null;
+    for (let c = 0; c < 4; c++) {
+      const selectedColor = wrongSelectedIndex === c ? '#d32f2f' : null;
+      drawBubble(profile.p1X[b][c], profile.p1Y[r], statusColor(group, c, p1Status[q], selectedIndex, selectedColor), 10);
+    }
   }
   for (let q = 0; q < activeCounts.p2; q++) for (let r = 0; r < 4; r++) {
     const st = p2Status[q][r];
     const group = scoreSingleGroup(gray, w, h, profile.p2X[q], profile.p2Y[r], offsets, 'p2', classifyChoice, profile);
-    const selectedIndex = p2[q][r] == null ? null : (p2[q][r] ? 0 : 1);
-    for (let c = 0; c < 2; c++) drawBubble(profile.p2X[q][c], profile.p2Y[r], statusColor(group, c, st, selectedIndex), 10);
-  }
-  if (expectedKey) {
-    for (let q = 0; q < activeCounts.p2; q++) for (let r = 0; r < 4; r++) {
-      const expected = String(expectedKey.p2?.[q]?.[r] ?? '').trim().toUpperCase();
-      const got = p2[q]?.[r];
-      if (got == null || !['Đ', 'D', 'S', 'SAI', 'TRUE', 'FALSE', '1', '0'].includes(expected)) continue;
-      const correct = expectedTrue(expected);
-      if (got !== correct && !isInvalidMarkStatus(p2Status[q][r])) drawWrongCircle(profile.p2X[q][got ? 0 : 1], profile.p2Y[r]);
+    const got = p2[q]?.[r];
+    const expected = String(expectedKey?.p2?.[q]?.[r] ?? '').trim().toUpperCase();
+    const expectedValid = ['Đ', 'D', 'S', 'SAI', 'TRUE', 'FALSE', '1', '0'].includes(expected);
+    const wrong = got != null && expectedValid && !isInvalidMarkStatus(st) && got !== expectedTrue(expected);
+    const selectedIndex = got == null ? null : (got ? 0 : 1);
+    for (let c = 0; c < 2; c++) {
+      const selectedColor = wrong && selectedIndex === c ? '#d32f2f' : null;
+      drawBubble(profile.p2X[q][c], profile.p2Y[r], statusColor(group, c, st, selectedIndex, selectedColor), 10);
     }
   }
   for (let q = 0; q < activeCounts.p3; q++) {
     const meta = p3Meta[q];
+    const expected = parseComparable(expectedKey?.p3?.[q]);
+    const got = parseComparable(p3[q]);
+    const wrong = expected != null && got != null && !((meta?.columnStatuses || []).some(isInvalidMarkStatus)) && Math.abs(expected - got) > 1e-8;
+    const selectedTokens = meta?.tokensByColumn || [];
     for (let c = 0; c < 4; c++) {
       const mode = p3ColumnOverlayMode(meta, c);
       if (mode === 'UNUSED') continue;
+      const selectedToken = selectedTokens[c] == null ? null : String(selectedTokens[c]);
+      const selectedColor = wrong && selectedToken != null ? '#d32f2f' : null;
       for (let r = 0; r < 10; r++) {
-        const color = p3BubbleOverlayColor(meta, c, String(r));
+        const token = String(r);
+        const color = p3BubbleOverlayColor(meta, c, token, selectedToken === token ? selectedColor : null);
         drawBubble(profile.p3X[q][c], profile.p3Y[r], color || '#aab5ae', 9.5);
       }
       const specialY = c === 0 ? profile.p3MinusY : (c === 1 || c === 2 ? profile.p3CommaY : null);
       const specialToken = c === 0 ? '-' : (c === 1 || c === 2 ? ',' : null);
       if (specialY != null) {
-        const color = p3BubbleOverlayColor(meta, c, specialToken);
+        const color = p3BubbleOverlayColor(meta, c, specialToken, selectedToken === specialToken ? selectedColor : null);
         drawBubble(profile.p3X[q][c], specialY, color || '#aab5ae', 9.5);
       }
-    }
-    const expected = parseComparable(expectedKey?.p3?.[q]);
-    const got = parseComparable(p3[q]);
-    if (expected != null && got != null && !((meta?.columnStatuses || []).some(isInvalidMarkStatus)) && Math.abs(expected - got) > 1e-8) {
-      const tokens = meta?.tokensByColumn || [];
-      tokens.forEach((token, c) => {
-        if (token == null) return;
-        if (/^[0-9]$/.test(String(token))) drawWrongCircle(profile.p3X[q][c], profile.p3Y[Number(token)], 12.2);
-        else if (token === '-') drawWrongCircle(profile.p3X[q][c], profile.p3MinusY, 12.2);
-        else if (token === ',') drawWrongCircle(profile.p3X[q][c], profile.p3CommaY, 12.2);
-      });
     }
   }
   // Identity is rendered in the scored-summary area by app.js so it does not
