@@ -1305,7 +1305,7 @@ function normalizeActiveCounts(input = {}) {
   };
 }
 
-async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL', selectedCandidate = null, readSbd = true) {
+async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL', selectedCandidate = null, readSbd = true, onRecognized = null) {
   const scanStartedAt = performance.now();
   const perf = {};
   const profile = getTemplateProfile(formType);
@@ -1509,6 +1509,16 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)) } };
   const expectedKey = requestedAnswerKeys && requestedAnswerKeys[examCode] ? requestedAnswerKeys[examCode] : null;
 
+  // The recognition/scoring path is complete at this point. Publish the raw
+  // answers before optional overlay drawing and PNG/JPEG encoding so the main
+  // thread can calculate and show the score without waiting for those images.
+  perf.recognitionMs = performance.now() - scanStartedAt;
+  answers.diagnostics.performance = { ...perf };
+  if (typeof onRecognized === 'function') {
+    onRecognized({ valid: true, warnings: [...warnings], markerCount: best.markers.length,
+      fiducialCount: fiducials.length, orientation: best.angle, answers, perf: { ...perf } });
+  }
+
   const canvas = new OffscreenCanvas(w, h);
   const ctx = canvas.getContext('2d');
   ctx.putImageData(warped, 0, 0);
@@ -1620,7 +1630,7 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
 }
 
 self.onmessage = async (event) => {
-  const { id, type, bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, selectedCenter, readSbd = true, measureSharpness = false } = event.data || {};
+  const { id, type, bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, selectedCenter, readSbd = true, measureSharpness = false, streamRecognition = false } = event.data || {};
   try {
     if (!bitmap) throw new Error('Thiếu dữ liệu ảnh');
     if (type === 'quality') {
@@ -1632,9 +1642,10 @@ self.onmessage = async (event) => {
       bitmap.close?.();
       self.postMessage({ id, type, result });
     } else if (type === 'scan') {
-      const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, readSbd !== false);
+      const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, readSbd !== false,
+        streamRecognition ? partial => self.postMessage({ id, type, stage: 'recognized', result: partial }) : null);
       bitmap.close?.();
-      self.postMessage({ id, type, result });
+      self.postMessage({ id, type, stage: 'complete', result });
     } else {
       bitmap.close?.();
       throw new Error('Loại tác vụ không hợp lệ');

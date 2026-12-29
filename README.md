@@ -1,6 +1,16 @@
-# Chấm TN V.1.1.022
+# Chấm TN V.1.1.023
 
-## Bản hiện tại – V.1.1.022: rút ngắn thời gian ổn định camera
+## Bản hiện tại – V.1.1.023: hiển thị điểm sớm, hoàn thiện ảnh nền
+
+- Tách thông báo kết quả nhận dạng khỏi công đoạn vẽ overlay và mã hóa ảnh trong Worker. Với luồng camera, Worker gửi SBD, mã đề, đáp án và chẩn đoán ngay sau khi đọc xong; ứng dụng tính điểm và hiển thị banner kết quả trước khi tiếp tục hoàn thiện ảnh.
+- Lưu bản ghi điểm trước khi hoàn tất ảnh, sau khi trình duyệt đã có cơ hội vẽ kết quả ra màn hình. Nếu phần hậu xử lý ảnh lỗi, vẫn giữ bản ghi đã chấm và cố gắng lưu ảnh gốc.
+- Chụp camera: tạo JPEG gốc và ImageBitmap song song trên cùng khung hình đã cố định, thay vì chờ mã hóa JPEG xong mới tạo bitmap.
+- Luồng camera bỏ bước `recalculateAll()` sau mỗi phiếu; bản ghi vừa chấm đã được chấm một lần, bảng kết quả tổng thể cập nhật khi mở bước Kết quả. Luồng chấm ảnh hàng loạt và chỉnh sửa kết quả vẫn giữ cơ chế cập nhật hiện tại.
+- Bổ sung thời gian hiển thị điểm, nhận dạng, hoàn thiện ảnh trong Worker, chèn điểm lên ảnh, ghi IndexedDB và chuẩn bị khung hình camera.
+- Giữ nguyên thuật toán nhận diện, các điều kiện từ chối, cách đọc SBD/mã đề/đáp án, công thức tính điểm, điều kiện ổn định 500 ms, chu kỳ camera 280 ms và khóa chụp 5 giây.
+- Kiểm tra hồi quy trên Chromium: với phiếu BGD-HTK tổng hợp đã tô, Worker đọc đúng SBD `12345678`, mã đề `0101`, 40 đáp án Phần I theo mẫu A–B–C–D lặp và các đáp án Phần II đã tạo; kết quả mới trùng nội dung câu trả lời và cảnh báo của V.1.1.022. Hash ảnh overlay và ảnh đã nắn trùng khớp. Với mẫu BGD-TVL, kiểm tra hình học và ảnh đầu ra cũng trùng khớp trên phiếu mẫu trắng. Sự kiện `recognized` luôn đến trước `complete`. Đây là kiểm tra hồi quy trong Chromium, không phải kiểm thử camera điện thoại thực tế.
+
+## Bản trước – V.1.1.022: rút ngắn thời gian ổn định camera
 
 - Hạ thời gian ổn định tối thiểu từ 800 ms xuống 500 ms.
 - Giữ nguyên cửa sổ 3 lần kiểm tra, tối thiểu 2 lần phát hiện hợp lệ, chu kỳ lấy mẫu 280 ms, các điều kiện nhận diện/căn chỉnh, ngưỡng độ nét cuối và khóa chụp 5 giây.
