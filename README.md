@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.032
+# Chấm TN V.1.1.034
 
 ## Tinh gọn giao diện
 
@@ -234,7 +234,7 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Xác nhận lệnh từ chối nằm trước resultFromScan, putImage và records.push.
 
 
-## V.1.1.032 – Khôi phục nền V.1.1.020 và bổ sung xuất PDF ảnh đã chấm
+## V.1.1.034 – Khôi phục nền V.1.1.020 và bổ sung xuất PDF ảnh đã chấm
 
 - Khôi phục mã nguồn ứng dụng từ V.1.1.020; không kế thừa các thay đổi nhận dạng, camera, đánh dấu và lưu ảnh của các nhánh V.1.1.021–V.1.1.030.
 - Bổ sung nút **Xuất PDF ảnh đã chấm** tại Bước 3.
@@ -244,9 +244,24 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - PDF được tạo ngay trong trình duyệt, không cần thư viện bên ngoài hoặc kết nối mạng. Phiếu không còn ảnh được bỏ qua và thông báo số lượng.
 - Không thay đổi scanner.worker.js, thuật toán nhận dạng, điều kiện camera, cách tính điểm, dữ liệu phiên và cấu trúc lưu ảnh.
 
-## Kiểm tra V.1.1.032
+## Kiểm tra V.1.1.034
 
 - Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
 - Kiểm tra duy nhất ID `exportPdfBtn`, đối chiếu listener với giao diện.
 - Tạo PDF thử nghiệm nhiều trang từ ảnh JPEG; kiểm tra cấu trúc xref, số trang, kích thước A4 và giải mã ảnh nhúng.
 - Xác nhận các tệp `scanner.worker.js` và `styles.css` không thay đổi so với V.1.1.020.
+
+## V.1.1.034 – Giảm nhẹ cảnh báo dấu vết tẩy
+
+- Phần I/II: tăng nhẹ ngưỡng tín hiệu ô thứ hai để gắn `RESIDUE` từ 0,10 lên 0,11; vết rất mờ dưới ngưỡng này không tự động tạo cảnh báo vàng.
+- Phần III: tăng ngưỡng ô thứ hai trong nhánh tô rõ từ 0,095 lên 0,105.
+- Phần III: với chữ số đơn lẻ có độ đậm vừa phải, vẫn giữ đáp án đã chọn; chỉ gắn `RESIDUE` nếu ô ứng viên thứ hai có tín hiệu từ 0,085 trở lên. Trước đây nhánh này luôn gắn vàng dù không có tín hiệu ô thứ hai đáng kể.
+- Không thay đổi ngưỡng `DOUBLE`, cách chọn đáp án đã đọc được, điều kiện từ chối chấm, thuật toán nhận dạng hình học hoặc công thức tính điểm.
+- Giữ nguyên nút và chức năng xuất PDF ảnh đã chấm.
+
+## Kiểm tra V.1.1.034
+
+- Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
+- Kiểm thử trực tiếp hai hàm phân loại: tín hiệu phụ rất mờ không còn tạo cảnh báo vàng; dấu vết rõ hơn vẫn giữ `RESIDUE`; hai ô tô rõ vẫn giữ `DOUBLE`.
+- Kiểm tra duy nhất ID trong HTML và sự hiện diện của nút `exportPdfBtn`.
+- Xác nhận việc tạo PDF và giao diện lọc kết quả không bị thay đổi.

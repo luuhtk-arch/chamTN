@@ -954,7 +954,8 @@ function classifyChoice(scores) {
     status = 'DOUBLE';
   } else if (first.score >= 0.23 && first.score - second.score >= 0.11) {
     selected = first.i;
-    status = second.score >= 0.10 ? 'RESIDUE' : 'MARKED';
+    // Slightly less sensitive residue flag: ignore very faint secondary traces.
+    status = second.score >= 0.11 ? 'RESIDUE' : 'MARKED';
   } else if (first.score >= 0.11) {
     status = 'UNCERTAIN';
   }
@@ -963,9 +964,9 @@ function classifyChoice(scores) {
 
 function classifyDigitColumn(scores) {
   // Ten digits are alternatives in one column. Use both absolute ink and
-  // separation from the other nine bubbles. Pencil marks are often lighter
-  // than pen marks, so a clear, unique mid-strength mark is retained as
-  // RESIDUE (readable but flagged) instead of being discarded as no answer.
+  // separation from the other nine bubbles. A unique mid-strength mark is
+  // retained as an answer; it is flagged as RESIDUE only when a second bubble
+  // also carries a visible signal consistent with an erased previous choice.
   const ranked = scores.map((score, i) => ({ ...score, i })).sort((a, b) => b.score - a.score);
   const first = ranked[0] || { score: 0, i: -1, coverage: 0, mean: 0 };
   const second = ranked[1] || { score: 0, i: -1 };
@@ -984,11 +985,11 @@ function classifyDigitColumn(scores) {
     status = 'DOUBLE';
   } else if (first.score >= 0.17 && contrast >= 0.095 && margin >= 0.055) {
     selected = first.i;
-    status = second.score >= 0.095 ? 'RESIDUE' : 'MARKED';
+    status = second.score >= 0.105 ? 'RESIDUE' : 'MARKED';
   } else if (first.score >= 0.11 && contrast >= 0.065 && margin >= 0.04 && first.coverage >= 0.07) {
-    // Unique but lighter fill: keep its digit, mark orange for a quick review.
+    // Keep a single moderate-strength digit, but only flag erasure when a second bubble has a visible signal.
     selected = first.i;
-    status = 'RESIDUE';
+    status = second.score >= 0.085 ? 'RESIDUE' : 'MARKED';
   } else if (candidate != null) {
     status = 'UNCERTAIN';
   }
@@ -1018,13 +1019,26 @@ function scoreSingleGroup(gray, w, h, xs, y, offsets, zone = '', classifier = cl
 // column 3: comma-after-2-digits OR digit; column 4: digit only.
 function decodeShortAnswerColumns(columns) {
   const active = columns.map((col, i) => ({ ...col, index: i }));
-  const occupied = active.map((c, i) => c.token != null || c.candidateToken != null ? i : -1)
+  // Only confirmed tokens (token) define the answer that can be scored.
+  // Candidate tokens are displayed in yellow for review only and MUST NOT
+  // extend the answer, fill a gap, or contribute a digit to the score.
+  const confirmedOccupied = active.map((c, i) => c.token != null ? i : -1)
     .filter(i => i >= 0);
-  const lastSelected = occupied.length ? Math.max(...occupied) : -1;
+  const lastSelected = confirmedOccupied.length ? Math.max(...confirmedOccupied) : -1;
+  const candidateOccupied = active.map((c, i) => c.token != null || c.candidateToken != null ? i : -1)
+    .filter(i => i >= 0);
+  const candidateLastSelected = candidateOccupied.length ? Math.max(...candidateOccupied) : -1;
   const activeColumns = lastSelected >= 0 ? active.slice(0, lastSelected + 1) : [];
-  const hasGap = activeColumns.some(c => c.token == null && c.candidateToken == null);
-  const hasAmbiguous = active.some(c => ['DOUBLE', 'UNCERTAIN'].includes(c.status));
-  const hasResidue = active.some(c => c.status === 'RESIDUE');
+  const hasGap = activeColumns.some(c => c.token == null);
+  // Ambiguous/yellow candidates inside the confirmed answer span prevent
+  // automatic scoring. Candidates after the last confirmed token are
+  // warning-only; they remain visible in yellow but are excluded from score.
+  const hasAmbiguous = activeColumns.some(c => ['DOUBLE', 'UNCERTAIN'].includes(c.status));
+  const hasResidue = activeColumns.some(c => c.status === 'RESIDUE');
+  const warningOnlyColumns = active.map((c, i) =>
+    i > lastSelected && c.token == null && c.candidateToken != null &&
+    ['DOUBLE', 'UNCERTAIN', 'RESIDUE'].includes(c.status) ? i : -1
+  ).filter(i => i >= 0);
   const tokensByColumn = active.map(c => c.token ?? null);
   const candidateTokensByColumn = active.map(c => c.token ?? c.candidateToken ?? null);
 
@@ -1055,25 +1069,29 @@ function decodeShortAnswerColumns(columns) {
 
   let answer = '', invalidReason = '', candidateAnswer = '';
   if (hasAmbiguous) {
-    invalidReason = 'có cột chứa lựa chọn chưa rõ hoặc tô nhiều ô; cần xác nhận';
+    invalidReason = 'có cột trong chuỗi đáp án chứa lựa chọn chưa rõ hoặc tô nhiều ô; cần xác nhận';
   } else if (hasGap) {
-    invalidReason = 'có cột bị bỏ trống ở giữa dãy lựa chọn';
+    invalidReason = 'có cột bị bỏ trống ở giữa chuỗi đáp án đã xác nhận';
   } else if (lastSelected >= 0) {
     const tokens = activeColumns.map(c => c.token);
     const checked = validateTokens(tokens);
     if (checked.valid) answer = checked.answer;
     else invalidReason = checked.reason;
+  } else if (candidateLastSelected >= 0) {
+    invalidReason = 'chỉ có ô ứng viên màu vàng, chưa có chữ số được xác nhận để tính điểm';
   }
 
-  if (!answer && lastSelected >= 0) {
-    const candidateTokens = candidateTokensByColumn.slice(0, lastSelected + 1);
+  // Candidate answer is diagnostic only. It can help a teacher inspect an
+  // uncertain column, but it is never copied into `answer` or score inputs.
+  if (!answer && candidateLastSelected >= 0) {
+    const candidateTokens = candidateTokensByColumn.slice(0, candidateLastSelected + 1);
     const candidateChecked = validateTokens(candidateTokens);
     if (candidateChecked.valid) candidateAnswer = candidateChecked.answer + (hasAmbiguous ? '?' : '');
   }
 
   let status = 'EMPTY';
-  if (invalidReason) status = hasAmbiguous ? (active.some(c => c.status === 'DOUBLE') ? 'DOUBLE' : 'UNCERTAIN') : 'UNCERTAIN';
-  else if (hasResidue) status = 'RESIDUE';
+  if (invalidReason) status = hasAmbiguous ? (activeColumns.some(c => c.status === 'DOUBLE') ? 'DOUBLE' : 'UNCERTAIN') : 'UNCERTAIN';
+  else if (hasResidue || warningOnlyColumns.length) status = 'RESIDUE';
   else if (answer) status = 'MARKED';
 
   const digitsByColumn = active.map(c => c.token && /^[0-9]$/.test(c.token) ? c.token : null);
@@ -1085,7 +1103,8 @@ function decodeShortAnswerColumns(columns) {
     (c.token === '-' || c.token === ',' ? 'SPECIAL' : c.candidateToken === '-' || c.candidateToken === ',' ? c.status : c.status));
   const commaIndex = tokensByColumn.indexOf(',');
   return {
-    answer, candidateAnswer, status, invalidReason, lastSelected,
+    answer, candidateAnswer, status, invalidReason, lastSelected, candidateLastSelected,
+    warningOnlyColumns, yellowWarningOnly: warningOnlyColumns.length > 0,
     tokensByColumn, candidateTokensByColumn, columnStatuses: active.map(c => c.status),
     digits: digitsByColumn.filter(v => v != null).join(''),
     digitsByColumn, candidateDigitsByColumn, digitStatuses,
@@ -1359,7 +1378,12 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     p3.push(decoded.answer);
     p3Status.push(decoded.status);
     p3Meta.push(decoded);
-    if (decoded.status === 'RESIDUE') addWarning(warnings, `Phần III câu ${q + 1}: có dấu vết tẩy, cần rà soát.`);
+    if (decoded.status === 'RESIDUE') {
+      if (decoded.warningOnlyColumns?.length) {
+        const columnsText = decoded.warningOnlyColumns.map(i => i + 1).join(', ');
+        addWarning(warnings, `Phần III câu ${q + 1}: có ô ứng viên màu vàng ở cột ${columnsText}; chỉ để cảnh báo, không tham gia ghép đáp án hoặc tính điểm.`);
+      } else addWarning(warnings, `Phần III câu ${q + 1}: có dấu vết tẩy ở cột đã xác nhận, cần rà soát.`);
+    }
     if (decoded.status === 'DOUBLE' || decoded.status === 'UNCERTAIN') {
       addWarning(warnings, `Phần III câu ${q + 1}: ${decoded.invalidReason || 'cần xác nhận đáp án ngắn.'}`);
     }
