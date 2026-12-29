@@ -1191,9 +1191,14 @@ function p3BubbleOverlayColor(meta, columnIndex, optionToken) {
   if (mode === 'UNUSED') return null;
   const token = meta?.tokensByColumn?.[columnIndex] ?? null;
   const candidate = meta?.candidateTokensByColumn?.[columnIndex] ?? null;
-  if (mode === 'ANSWER') return token === optionToken ? '#16834a' : '#aab5ae';
-  if (mode === 'CANDIDATE') return candidate === optionToken ? '#e58a18' : '#aab5ae';
-  return '#d74343';
+  if (mode === 'ANSWER') {
+    const status = meta?.columnStatuses?.[columnIndex] || 'MARKED';
+    return token === optionToken ? (['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(status) ? '#8b35c9' : '#16834a') : '#aab5ae';
+  }
+  if (mode === 'CANDIDATE') {
+    return candidate === optionToken ? '#8b35c9' : '#aab5ae';
+  }
+  return '#aab5ae';
 }
 
 function analyzeBlur(gray, w, h) {
@@ -1527,12 +1532,20 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     ctx.beginPath(); ctx.arc(x * SX, y * SY, r, 0, Math.PI * 2);
     ctx.strokeStyle = color; ctx.lineWidth = 2.3; ctx.stroke();
   };
-  const drawWrongX = (x, y, r = 7.2) => {
+  const drawWrongCircle = (x, y, r = 13.2) => {
+    // A red outer ring marks a recognized response that disagrees with the key.
     ctx.save();
-    ctx.strokeStyle = '#8b35c9'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo((x - r) * SX, (y - r) * SY); ctx.lineTo((x + r) * SX, (y + r) * SY);
-    ctx.moveTo((x + r) * SX, (y - r) * SY); ctx.lineTo((x - r) * SX, (y + r) * SY);
+    ctx.beginPath(); ctx.arc(x * SX, y * SY, r, 0, Math.PI * 2);
+    ctx.strokeStyle = '#d32f2f'; ctx.lineWidth = 3.1;
     ctx.stroke(); ctx.restore();
+  };
+  const candidateIndices = (group, status) => {
+    const bubbles = Array.isArray(group?.bubbles) ? group.bubbles : [];
+    if (!bubbles.length || !['DOUBLE', 'UNCERTAIN', 'RESIDUE'].includes(status)) return [];
+    const ranked = bubbles.map((bubble, index) => ({ index, score: Number(bubble?.score) || 0 }))
+      .sort((a, b) => b.score - a.score);
+    if (status === 'DOUBLE') return ranked.slice(0, 2).filter(item => item.score >= 0.16).map(item => item.index);
+    return ranked[0]?.score >= 0.11 ? [ranked[0].index] : [];
   };
   const expectedTrue = value => ['Đ', 'D', 'TRUE', 'T', '1'].includes(String(value ?? '').trim().toUpperCase());
   const parseComparable = value => {
@@ -1542,8 +1555,12 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     return Number.isFinite(number) ? number : null;
   };
   // Only the selected bubble is green; other alternatives stay neutral.
-  const colorFor = status => status === 'RESIDUE' || status === 'UNCERTAIN' ? '#e58a18'
-    : status === 'MARKED' ? '#aab5ae' : '#d74343';
+  const isInvalidMarkStatus = status => ['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(status);
+  const statusColor = (group, optionIndex, status, selectedIndex = null) => {
+    if (selectedIndex === optionIndex) return isInvalidMarkStatus(status) ? '#8b35c9' : '#16834a';
+    if (candidateIndices(group, status).includes(optionIndex)) return '#8b35c9';
+    return '#aab5ae';
+  };
   // Light-blue square ticks show where the internal printed anchors were
   // detected and used for block-specific local correction.
   ctx.save();
@@ -1555,28 +1572,34 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   ctx.restore();
   if (readSbd) {
     for (let col = 0; col < sbdDigits.length; col++) {
+      const group = sbdDigits[col];
+      const selectedIndex = group.value == null ? null : Number(group.value);
       for (let digit = 0; digit < 10; digit++) {
-        const selected = sbdDigits[col].status === 'MARKED' && sbdDigits[col].value === String(digit);
-        drawBubble(profile.idX[col], profile.idY[digit], selected ? '#16834a' : colorFor(sbdDigits[col].status), 7.5);
+        drawBubble(profile.idX[col], profile.idY[digit], statusColor(group, digit, group.status, selectedIndex), 7.5);
       }
     }
   }
   for (let col = 0; col < codeDigits.length; col++) {
+    const group = codeDigits[col];
+    const selectedIndex = group.value == null ? null : Number(group.value);
     for (let digit = 0; digit < 10; digit++) {
-      const selected = codeDigits[col].status === 'MARKED' && codeDigits[col].value === String(digit);
-      drawBubble(profile.codeX[col], profile.idY[digit], selected ? '#16834a' : colorFor(codeDigits[col].status), 7.5);
+      drawBubble(profile.codeX[col], profile.idY[digit], statusColor(group, digit, group.status, selectedIndex), 7.5);
     }
   }
   for (let q = 0; q < activeCounts.p1; q++) {
     const b = Math.floor(q / 10), r = q % 10;
-    for (let c = 0; c < 4; c++) drawBubble(profile.p1X[b][c], profile.p1Y[r], p1Status[q] === 'MARKED' && p1[q] === 'ABCD'[c] ? '#16834a' : colorFor(p1Status[q]), 10);
+    const group = scoreSingleGroup(gray, w, h, profile.p1X[b], profile.p1Y[r], offsets, 'p1', classifyChoice, profile);
+    const selectedIndex = /^[ABCD]$/.test(String(p1[q] || '')) ? 'ABCD'.indexOf(p1[q]) : null;
+    for (let c = 0; c < 4; c++) drawBubble(profile.p1X[b][c], profile.p1Y[r], statusColor(group, c, p1Status[q], selectedIndex), 10);
     const expected = String(expectedKey?.p1?.[q] ?? '').trim().toUpperCase();
     const selected = String(p1[q] ?? '').toUpperCase();
-    if (selected && /^[ABCD]$/.test(expected) && selected !== expected) drawWrongX(profile.p1X[b]['ABCD'.indexOf(selected)], profile.p1Y[r]);
+    if (selected && !isInvalidMarkStatus(p1Status[q]) && /^[ABCD]$/.test(expected) && selected !== expected) drawWrongCircle(profile.p1X[b]['ABCD'.indexOf(selected)], profile.p1Y[r]);
   }
-  for (let q = 0; q < activeCounts.p2; q++) for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) {
+  for (let q = 0; q < activeCounts.p2; q++) for (let r = 0; r < 4; r++) {
     const st = p2Status[q][r];
-    drawBubble(profile.p2X[q][c], profile.p2Y[r], p2[q][r] != null && (p2[q][r] === (c === 0)) ? '#16834a' : colorFor(st), 10);
+    const group = scoreSingleGroup(gray, w, h, profile.p2X[q], profile.p2Y[r], offsets, 'p2', classifyChoice, profile);
+    const selectedIndex = p2[q][r] == null ? null : (p2[q][r] ? 0 : 1);
+    for (let c = 0; c < 2; c++) drawBubble(profile.p2X[q][c], profile.p2Y[r], statusColor(group, c, st, selectedIndex), 10);
   }
   if (expectedKey) {
     for (let q = 0; q < activeCounts.p2; q++) for (let r = 0; r < 4; r++) {
@@ -1584,7 +1607,7 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
       const got = p2[q]?.[r];
       if (got == null || !['Đ', 'D', 'S', 'SAI', 'TRUE', 'FALSE', '1', '0'].includes(expected)) continue;
       const correct = expectedTrue(expected);
-      if (got !== correct) drawWrongX(profile.p2X[q][got ? 0 : 1], profile.p2Y[r]);
+      if (got !== correct && !isInvalidMarkStatus(p2Status[q][r])) drawWrongCircle(profile.p2X[q][got ? 0 : 1], profile.p2Y[r]);
     }
   }
   for (let q = 0; q < activeCounts.p3; q++) {
@@ -1605,19 +1628,18 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     }
     const expected = parseComparable(expectedKey?.p3?.[q]);
     const got = parseComparable(p3[q]);
-    if (expected != null && got != null && Math.abs(expected - got) > 1e-8) {
+    if (expected != null && got != null && !((meta?.columnStatuses || []).some(isInvalidMarkStatus)) && Math.abs(expected - got) > 1e-8) {
       const tokens = meta?.tokensByColumn || [];
       tokens.forEach((token, c) => {
         if (token == null) return;
-        if (/^[0-9]$/.test(String(token))) drawWrongX(profile.p3X[q][c], profile.p3Y[Number(token)], 6.8);
-        else if (token === '-') drawWrongX(profile.p3X[q][c], profile.p3MinusY, 6.8);
-        else if (token === ',') drawWrongX(profile.p3X[q][c], profile.p3CommaY, 6.8);
+        if (/^[0-9]$/.test(String(token))) drawWrongCircle(profile.p3X[q][c], profile.p3Y[Number(token)], 12.2);
+        else if (token === '-') drawWrongCircle(profile.p3X[q][c], profile.p3MinusY, 12.2);
+        else if (token === ',') drawWrongCircle(profile.p3X[q][c], profile.p3CommaY, 12.2);
       });
     }
   }
-  ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(24, 12, 490, 42);
-  ctx.fillStyle = '#122033'; ctx.font = 'bold 20px sans-serif';
-  ctx.fillText(`SBD: ${sbd}   Mã đề: ${examCode}`, 36, 40);
+  // Identity is rendered in the scored-summary area by app.js so it does not
+  // obscure the printed form title on the worker's intermediate overlay.
   const encodeStart = performance.now();
   const overlayBlob = await canvas.convertToBlob({ type: 'image/png' });
   const warpedCanvas = new OffscreenCanvas(w, h);

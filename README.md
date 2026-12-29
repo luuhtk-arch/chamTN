@@ -1,6 +1,19 @@
-# Chấm TN V.1.1.025
+# Chấm TN V.1.1.026
 
-## Bản hiện tại – V.1.1.025: ảnh đánh dấu JPEG 0,92 (nhánh dựa trên V.1.1.023)
+## Bản hiện tại – V.1.1.026: trực quan hóa lỗi, đặt tên ảnh theo SBD và xuất PDF
+
+- Vị trí điểm BGD-HTK: thêm dải ở mép trên ảnh; dòng đầu hiển thị SBD và mã đề, dòng tiếp theo là tổng điểm và điểm từng phần. Không che tiêu đề phiếu. BGD-TVL tiếp tục dùng ô Điểm in sẵn ở góc trên trái.
+- Đáp án đã đọc được nhưng sai khóa được khoanh vòng tròn đỏ, thay cho dấu X cũ.
+- Các ô không hợp lệ/mơ hồ hoặc có dấu vết tẩy (DOUBLE, UNCERTAIN, RESIDUE) được đánh dấu bằng vòng tròn tím; ô trống thông thường giữ màu trung tính. Đáp án đúng, hợp lệ vẫn có vòng xanh.
+- Tên lưu metadata ảnh và tên khi xuất bộ ảnh bắt đầu bằng SBD, sau đó là phiên, môn và Phòng hoặc Lớp theo chế độ phân loại, kèm mã đề nếu đọc được. Tên tệp vẫn sử dụng phần mở rộng đúng theo MIME ảnh; tên trùng được thêm hậu tố lượt.
+- Bổ sung nút **PDF ảnh đã chấm** tại bước Kết quả. Ứng dụng gom ảnh thuộc phạm vi lọc hiện tại (tất cả, phiên, môn, phòng hoặc lớp) thành một PDF nhiều trang A4, một phiếu mỗi trang, sắp theo thời gian chấm. Ảnh thiếu được bỏ qua và báo số lượng.
+- PDF được tạo trực tiếp từ JPEG nhúng; ảnh phiếu được giữ tỷ lệ, căn giữa trang A4. Không cần thư viện PDF bên ngoài.
+- Giữ nguyên nhánh JPEG 0,92 từ V.1.1.025; ảnh PNG/JPEG cũ vẫn được đọc, xem và xuất. Không sử dụng WebP.
+- Không thay đổi thuật toán nhận dạng, tọa độ đọc đáp án, điều kiện từ chối chấm hoặc công thức tính điểm.
+- Kiểm thử Chromium: kết quả nhận dạng/đáp án, cảnh báo và ảnh đã nắn trùng V.1.1.025 trên mẫu HTK/TVL; HTK đọc SBD `12345678`, mã đề `0101`, số lượng đáp án 40/8/6. Đã kiểm tra trực quan ảnh overlay, vị trí điểm và tạo PDF A4 hai trang từ hai ảnh mẫu. Chưa kiểm thử trực tiếp trên điện thoại.
+
+
+## Bản trước – V.1.1.025: ảnh đánh dấu JPEG 0,92 (nhánh dựa trên V.1.1.023)
 
 - Phát triển trực tiếp từ V.1.1.023, không lấy thay đổi WebP của V.1.1.024; không sử dụng WebP.
 - Worker tiếp tục tạo ảnh đánh dấu PNG tạm thời không mất dữ liệu. Sau khi chèn tổng điểm và điểm từng phần, `app.js` mã hóa ảnh cuối đúng một lần thành JPEG với chất lượng 0,92.

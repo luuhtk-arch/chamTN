@@ -728,7 +728,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.025');
+    worker = new Worker('./scanner.worker.js?v=1.1.026');
     worker.onmessage = (event) => {
       const { id, result, error, type, stage } = event.data || {};
       const pending = workerPending.get(id);
@@ -863,17 +863,24 @@ async function addScoreSummaryOverlay(sourceBlob, record) {
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bitmap, 0, alreadyHasBanner ? bannerHeight : 0, width, baseHeight, 0, bannerHeight, width, baseHeight);
       ctx.save();
-      ctx.fillStyle = '#fffafa';
+      ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, width, bannerHeight);
+      // Keep identity on the first line and put the score directly below it
+      // in the added upper-left band; preserve the printed form title below.
+      const cardX = 18 * scale, cardY = 8 * scale;
+      const cardW = 620 * scale, cardH = 108 * scale;
+      ctx.fillStyle = '#fffafa';
+      ctx.fillRect(cardX, cardY, cardW, cardH);
       ctx.strokeStyle = 'rgba(198,40,40,.65)';
       ctx.lineWidth = Math.max(1, 1.5 * scale);
-      ctx.strokeRect(8 * scale, 8 * scale, width - 16 * scale, bannerHeight - 16 * scale);
-      ctx.fillStyle = red;
-      ctx.textAlign = 'center';
+      ctx.strokeRect(cardX, cardY, cardW, cardH);
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      fitText('TỔNG ĐIỂM', width / 2, 28 * scale, width - 44 * scale, 16 * scale, 900);
-      fitText(total, width / 2, 63 * scale, width - 44 * scale, 34 * scale, 900);
-      fitText(`PHẦN I: ${p1}     PHẦN II: ${p2}     PHẦN III: ${p3}`, width / 2, 101 * scale, width - 34 * scale, 15 * scale, 850);
+      ctx.fillStyle = '#122033';
+      fitText(`SBD: ${record.sbd || '—'}   Mã đề: ${record.examCode || '—'}`, cardX + 16 * scale, cardY + 24 * scale, cardW - 32 * scale, 17 * scale, 850);
+      ctx.fillStyle = red;
+      fitText(`TỔNG ĐIỂM: ${total}`, cardX + 16 * scale, cardY + 75 * scale, 250 * scale, 26 * scale, 900);
+      fitText(`I: ${p1}   II: ${p2}   III: ${p3}`, cardX + 285 * scale, cardY + 75 * scale, cardW - 300 * scale, 14 * scale, 850);
       ctx.restore();
     } else {
       // Original BGD-TVL score box in the upper-left of the answer sheet.
@@ -1834,6 +1841,7 @@ function resultFromScan(scan, id, filename, context = {}) {
   const record = {
     id, filename, createdAt: new Date().toISOString(), sessionId: context.sessionId || activeSessionId, subject: context.subject || config.subject, formType: context.formType || activeFormType || 'BGD-TVL',
     room: String(context.room || ''), className: String(context.className || ''),
+    classificationMode: context.classificationMode === 'class' ? 'class' : (context.classificationMode === 'room' ? 'room' : (context.className && !context.room ? 'class' : 'room')),
     sbd: answers.sbd || '', sbdRequired: context.sbdRequired !== false, examCode: answers.examCode || '', scanValid: !!scan.valid,
     p1: answers.p1 || Array(40).fill(null), p1Status: answers.p1Status || [],
     p2: answers.p2 || Array.from({ length: 8 }, () => Array(4).fill(null)), p2Status: answers.p2Status || [],
@@ -2001,9 +2009,9 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
           ? (previousRecord.sbdRequired !== undefined ? previousRecord.sbdRequired !== false : !!previousRecord.sbd)
           : true);
     const makeRecordContext = () => options.preserveContext && previousRecord
-      ? { room: previousRecord.room, className: previousRecord.className, formType, sbdRequired: readSbd,
+      ? { room: previousRecord.room, className: previousRecord.className, classificationMode: previousRecord.classificationMode || (previousRecord.className && !previousRecord.room ? 'class' : 'room'), formType, sbdRequired: readSbd,
           sessionId: sessionIdForScan, subject: scanSubject }
-      : { room: $('scanRoom')?.value.trim() || '', className: $('scanClass')?.value.trim() || '', formType,
+      : { room: $('scanRoom')?.value.trim() || '', className: $('scanClass')?.value.trim() || '', classificationMode: scanGroupMode, formType,
           sessionId: sessionIdForScan, subject: scanSubject, sbdRequired: readSbd };
     // Camera context is frozen with the captured frame; image-file workflows
     // retain their prior behavior and read room/class context after scanning.
@@ -2030,6 +2038,7 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
 
         const record = resultFromScan(partialScan, id, filename || 'phieu.jpg', earlyContext);
         if (options.cameraCapture && options.readSbd === false) record.sbd = '';
+        record.filename = recordImageBaseName(record);
         const scanRoster = sessionForScan?.rosterSbd || rosterSbd;
         const scanKeySet = sessionForScan?.answerKeys || scanKeys;
         applyIdentityReviewStatus(record, record.warnings, scanRoster,
@@ -2099,6 +2108,7 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
 
     const context = earlyRecord ? earlyContext : makeRecordContext();
     const record = earlyRecord || resultFromScan(scan, id, filename || 'phieu.jpg', context);
+    record.filename = recordImageBaseName(record);
     if (!earlyRecord) {
       if (options.cameraCapture && options.readSbd === false) record.sbd = '';
       const scanRoster = sessionForScan?.rosterSbd || rosterSbd;
@@ -2112,7 +2122,7 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
     const overlayBlob = await addScoreSummaryOverlay(baseOverlayBlob, record);
     options.overlayMs = performance.now() - overlayStart;
     const dbStart = performance.now();
-    await putImage(id, originalBlob, overlayBlob, scan.warpedBlob || null, filename || 'phieu.jpg', formType);
+    await putImage(id, originalBlob, overlayBlob, scan.warpedBlob || null, record.filename, formType);
     options.dbSaveMs = performance.now() - dbStart;
 
     if (!earlyRecord) {
@@ -2166,7 +2176,7 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
       // Recognition and scoring are already complete. Preserve that result if
       // optional annotation/encoding failed; at minimum persist the original.
       try {
-        await putImage(earlyRecord.id, originalBlob, originalBlob, null, filename || 'phieu.jpg', earlyRecord.formType || 'BGD-TVL');
+        await putImage(earlyRecord.id, originalBlob, originalBlob, null, earlyRecord.filename || recordImageBaseName(earlyRecord), earlyRecord.formType || 'BGD-TVL');
         await renderLastScan(earlyRecord, originalBlob);
         updateScanCounters();
       } catch (saveError) { console.warn('Không lưu được ảnh gốc của phiếu:', saveError); }
@@ -2204,7 +2214,7 @@ async function navigateLastScan(direction) {
     const image = await getImage(next.id);
     const baseBlob = image?.overlay || image?.warped || image?.original || null;
     const blob = await addScoreSummaryOverlay(baseBlob, next);
-    if (image && blob && blob !== baseBlob) await putImage(next.id, image.original, blob, image.warped, image.filename, next.formType || image.formType || 'BGD-TVL');
+    if (image && blob && blob !== baseBlob) await putImage(next.id, image.original, blob, image.warped, next.filename || recordImageBaseName(next), next.formType || image.formType || 'BGD-TVL');
     await renderLastScan(next, blob);
   } catch (error) {
     console.error(error);
@@ -2806,7 +2816,7 @@ async function viewScannedImage(recordId) {
     const baseBlob = item?.overlay || item?.warped || item?.original;
     if (!baseBlob) { toast('Phiếu này không còn ảnh lưu trong bộ nhớ.'); return; }
     const blob = await addScoreSummaryOverlay(baseBlob, record);
-    if (item && blob !== baseBlob) await putImage(recordId, item.original, blob, item.warped, item.filename, record.formType || item.formType || 'BGD-TVL');
+    if (item && blob !== baseBlob) await putImage(recordId, item.original, blob, item.warped, record.filename || recordImageBaseName(record), record.formType || item.formType || 'BGD-TVL');
     const view = $('resultImageModal');
     const img = $('resultImagePreview');
     const title = $('resultImageTitle');
@@ -2902,6 +2912,7 @@ async function saveEditedRecord() {
   document.querySelectorAll('[data-edit-p3]').forEach(el => { record.p3[Number(el.dataset.editP3)] = el.value.trim(); });
   record.manualEdited = true;
   record.scanValid = true;
+  record.filename = recordImageBaseName(record);
   record.baseWarnings = (record.baseWarnings || []).filter(w => !/cần xác nhận lại|cần xác nhận Đúng\/Sai|cần xác nhận đáp án ngắn|Số báo danh|Mã đề|Phần I câu|Phần II câu|Phần III câu/.test(w));
   recalculateAll();
   try {
@@ -2909,7 +2920,7 @@ async function saveEditedRecord() {
     const baseBlob = item?.overlay || item?.warped || item?.original || null;
     if (item && baseBlob) {
       const updatedOverlay = await addScoreSummaryOverlay(baseBlob, record);
-      await putImage(record.id, item.original, updatedOverlay, item.warped, item.filename, record.formType || item.formType || 'BGD-TVL');
+      await putImage(record.id, item.original, updatedOverlay, item.warped, record.filename || recordImageBaseName(record), record.formType || item.formType || 'BGD-TVL');
       await renderLastScan(record, updatedOverlay);
     }
   } catch (error) {
@@ -3050,6 +3061,26 @@ function exportExcelByRoster() {
   toast(`Đã xuất ${exportRoster.length} dòng theo Danh sách Họ tên, SBD.`);
 }
 
+function safeFilenamePart(value, fallback = 'chua-gan') {
+  const cleaned = String(value ?? '').normalize('NFC').trim()
+    .replace(/[<>:\"/\\|?*\u0000-\u001f]/g, '-')
+    .replace(/\s+/g, '_').replace(/_+/g, '_').replace(/^[-_.]+|[-_.]+$/g, '')
+    .slice(0, 64);
+  return cleaned || fallback;
+}
+
+function recordImageBaseName(record) {
+  const sbd = normalizeSbd(record?.sbd) || 'khong-ro';
+  const session = safeFilenamePart(sessionName(record?.sessionId), 'phien-cu');
+  const subject = safeFilenamePart(record?.subject || getRecordSession(record)?.subject, 'chua-ro-mon');
+  const mode = record?.classificationMode || (record?.className && !record?.room ? 'class' : 'room');
+  const group = mode === 'class'
+    ? `Lop-${safeFilenamePart(record?.className, 'chua-gan')}`
+    : `Phong-${safeFilenamePart(record?.room, 'chua-gan')}`;
+  const code = /^\d{4}$/.test(String(record?.examCode || '')) ? `_${record.examCode}` : '';
+  return `${sbd}_Phien-${session}_Mon-${subject}_${group}${code}`;
+}
+
 async function exportImages(mode = 'both') {
   if (!window.JSZip) { toast('Không tải được thư viện ZIP.'); return; }
   const exportRecords = getScopedRecords();
@@ -3059,30 +3090,143 @@ async function exportImages(mode = 'both') {
     const folderOriginal = zip.folder('anh_goc');
     const folderOverlay = zip.folder('anh_da_cham');
     let count = 0;
+    const filenameUse = new Map();
     for (const record of exportRecords) {
       const item = await getImage(record.id);
       if (!item) continue;
       const formType = record.formType || getRecordSession(record)?.formType || 'BGD-TVL';
       const formOriginal = folderOriginal.folder(formType);
       const formOverlay = folderOverlay.folder(formType);
-      const base = `${String(count + 1).padStart(4, '0')}_${formType}_SES-${normalizeText(sessionName(record.sessionId))}_M-${normalizeText(record.subject || '')}_P-${normalizeText(record.room || 'chua-gan')}_L-${normalizeText(record.className || 'chua-gan')}_SBD-${record.sbd || 'khong-ro'}_MD-${record.examCode || '????'}`;
+      const rawBase = recordImageBaseName(record);
+      const useCount = (filenameUse.get(rawBase) || 0) + 1;
+      filenameUse.set(rawBase, useCount);
+      const base = useCount === 1 ? rawBase : `${rawBase}_Lan${useCount}`;
       if ((mode === 'both' || mode === 'original') && item.original) formOriginal.file(`${base}.${extensionFor(item.original.type)}`, item.original);
       if (mode === 'both' || mode === 'overlay') {
         const sourceOverlay = item.overlay || item.warped || item.original;
         if (sourceOverlay) {
           const withScore = await addScoreSummaryOverlay(sourceOverlay, record);
           formOverlay.file(`${base}.${extensionFor(withScore.type || 'image/png')}`, withScore);
-          if (withScore !== item.overlay && item.overlay) await putImage(record.id, item.original, withScore, item.warped, item.filename, formType);
+          if (withScore !== item.overlay && item.overlay) await putImage(record.id, item.original, withScore, item.warped, record.filename || recordImageBaseName(record), formType);
         }
       }
       count++;
     }
-    zip.file('README.txt', `Bo anh phieu TLTN\nLoai phieu: ${[...new Set(exportRecords.map(r => r.formType || 'BGD-TVL'))].join(', ')}\nPhien: ${[...new Set(exportRecords.map(r => sessionName(r.sessionId)))].join(', ')}\nMon: ${[...new Set(exportRecords.map(r => r.subject || ''))].join(', ')}\nSo phieu trong pham vi xuat: ${exportRecords.length}\nPhan loai xuat: ${currentScopeLabel()}\nThu muc anh_goc: anh chup goc.\nThu muc anh_da_cham: anh da can chinh va ve vong mau de doi soat.\n`);
+    zip.file('README.txt', `Bo anh phieu TLTN\nLoai phieu: ${[...new Set(exportRecords.map(r => r.formType || 'BGD-TVL'))].join(', ')}\nPhien: ${[...new Set(exportRecords.map(r => sessionName(r.sessionId)))].join(', ')}\nMon: ${[...new Set(exportRecords.map(r => r.subject || ''))].join(', ')}\nSo phieu trong pham vi xuat: ${exportRecords.length}\nPhan loai xuat: ${currentScopeLabel()}\nThu muc anh_goc: anh chup goc.\nThu muc anh_da_cham: anh da can chinh va ve vong mau de doi soat.\nTen tep bat dau bang SBD, tiep theo la phien, mon va Phong/Lop theo phan loai; ma de duoc them neu doc duoc.\n`);
     const blob = await zip.generateAsync({ type: 'blob' });
     downloadBlob(blob, `Bo_anh_TLTN_${mode}_${currentScopeLabel()}_${Date.now()}.zip`);
     toast(`Đã đóng gói ${count} bộ ảnh theo phạm vi đang chọn.`);
   } catch (err) {
     console.error(err); toast('Không xuất được bộ ảnh: ' + err.message);
+  }
+}
+
+function pdfAscii(value) {
+  return new TextEncoder().encode(String(value));
+}
+
+function concatPdfBytes(parts) {
+  const total = parts.reduce((sum, part) => sum + part.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out;
+}
+
+function buildImagePdf(pages) {
+  const pageWidth = 595.28, pageHeight = 841.89, margin = 18;
+  const objectCount = 2 + pages.length * 3;
+  const objects = new Array(objectCount + 1);
+  const pageRefs = pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
+  objects[1] = pdfAscii('<< /Type /Catalog /Pages 2 0 R >>');
+  objects[2] = pdfAscii(`<< /Type /Pages /Kids [${pageRefs}] /Count ${pages.length} >>`);
+
+  pages.forEach((page, i) => {
+    const pageObject = 3 + i * 3, imageObject = pageObject + 1, contentObject = pageObject + 2;
+    const scale = Math.min((pageWidth - margin * 2) / page.width, (pageHeight - margin * 2) / page.height);
+    const drawWidth = page.width * scale, drawHeight = page.height * scale;
+    const x = (pageWidth - drawWidth) / 2, y = (pageHeight - drawHeight) / 2;
+    const content = `q\n${drawWidth.toFixed(3)} 0 0 ${drawHeight.toFixed(3)} ${x.toFixed(3)} ${y.toFixed(3)} cm\n/Im0 Do\nQ\n`;
+    objects[pageObject] = pdfAscii(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 ${imageObject} 0 R >> >> /Contents ${contentObject} 0 R >>`);
+    const imageHeader = pdfAscii(`<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.bytes.length} >>\nstream\n`);
+    objects[imageObject] = concatPdfBytes([imageHeader, page.bytes, pdfAscii('\nendstream')]);
+    const contentBytes = pdfAscii(content);
+    objects[contentObject] = concatPdfBytes([pdfAscii(`<< /Length ${contentBytes.length} >>\nstream\n`), contentBytes, pdfAscii('endstream')]);
+  });
+
+  const header = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52, 10, 37, 226, 227, 207, 211, 10]);
+  const chunks = [header];
+  const offsets = new Array(objectCount + 1).fill(0);
+  let byteOffset = header.length;
+  for (let objectNumber = 1; objectNumber <= objectCount; objectNumber++) {
+    offsets[objectNumber] = byteOffset;
+    const objectChunk = concatPdfBytes([
+      pdfAscii(`${objectNumber} 0 obj\n`), objects[objectNumber], pdfAscii('\nendobj\n')
+    ]);
+    chunks.push(objectChunk);
+    byteOffset += objectChunk.length;
+  }
+  const xrefOffset = byteOffset;
+  let xref = `xref\n0 ${objectCount + 1}\n0000000000 65535 f \n`;
+  for (let objectNumber = 1; objectNumber <= objectCount; objectNumber++) {
+    xref += `${String(offsets[objectNumber]).padStart(10, '0')} 00000 n \n`;
+  }
+  xref += `trailer\n<< /Size ${objectCount + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  chunks.push(pdfAscii(xref));
+  return new Blob([concatPdfBytes(chunks)], { type: 'application/pdf' });
+}
+
+async function blobAsJpegPage(blob) {
+  if (!blob) throw new Error('Thiếu dữ liệu ảnh.');
+  let jpeg = blob;
+  if (blob.type !== 'image/jpeg') {
+    const bitmap = await createImageBitmap(blob);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width; canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Không tạo được canvas để chuyển ảnh PDF.');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0);
+      jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+      if (!jpeg || jpeg.type !== 'image/jpeg') throw new Error('Trình duyệt không mã hóa được JPEG cho PDF.');
+    } finally { bitmap.close?.(); }
+  }
+  const bitmap = await createImageBitmap(jpeg);
+  const page = { width: bitmap.width, height: bitmap.height, bytes: new Uint8Array(await jpeg.arrayBuffer()) };
+  bitmap.close?.();
+  return page;
+}
+
+async function exportMarkedPdf() {
+  const exportRecords = getScopedRecords().slice().sort((a, b) => (Date.parse(a.createdAt || '') || 0) - (Date.parse(b.createdAt || '') || 0));
+  if (!exportRecords.length) { toast('Phạm vi đang chọn chưa có phiếu để xuất.'); return; }
+  const button = $('exportMarkedPdfBtn');
+  const originalLabel = button?.textContent || '↓ Xuất PDF ảnh đã chấm';
+  if (button) button.disabled = true;
+  const pages = [];
+  let missing = 0;
+  try {
+    for (let i = 0; i < exportRecords.length; i++) {
+      const record = exportRecords[i];
+      const item = await getImage(record.id);
+      const source = item?.overlay || item?.warped || item?.original;
+      if (!source) { missing++; continue; }
+      const scored = await addScoreSummaryOverlay(source, record);
+      pages.push(await blobAsJpegPage(scored || source));
+      if (button) button.textContent = `Đang tạo PDF ${i + 1}/${exportRecords.length}…`;
+      if (i % 4 === 3) await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    if (!pages.length) { toast('Không tìm thấy ảnh đã lưu trong phạm vi đang chọn.'); return; }
+    const pdf = buildImagePdf(pages);
+    const day = new Date().toISOString().slice(0, 10);
+    downloadBlob(pdf, `Anh_da_cham_${currentScopeLabel()}_${day}.pdf`);
+    toast(`Đã xuất ${pages.length} trang ảnh vào một file PDF${missing ? ` · bỏ qua ${missing} phiếu thiếu ảnh` : ''}.`);
+  } catch (error) {
+    console.error('Xuất PDF ảnh đã chấm thất bại:', error);
+    toast('Không xuất được PDF: ' + (error?.message || 'Lỗi không xác định.'));
+  } finally {
+    if (button) { button.disabled = false; button.textContent = originalLabel; }
   }
 }
 
@@ -3216,6 +3360,7 @@ function wireEvents() {
   $('exportExcelBtn').addEventListener('click', exportExcel);
   $('exportRosterExcelBtn').addEventListener('click', exportExcelByRoster);
   $('exportImagesBtn').addEventListener('click', () => exportImages('both'));
+  $('exportMarkedPdfBtn').addEventListener('click', exportMarkedPdf);
   $('exportOriginalsBtn').addEventListener('click', () => exportImages('original'));
   $('exportOverlaysBtn').addEventListener('click', () => exportImages('overlay'));
   $('clearResultsBtn').addEventListener('click', clearResults);
