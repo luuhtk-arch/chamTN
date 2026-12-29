@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.034
+# Chấm TN V.1.1.035
 
 ## Tinh gọn giao diện
 
@@ -265,3 +265,20 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Kiểm thử trực tiếp hai hàm phân loại: tín hiệu phụ rất mờ không còn tạo cảnh báo vàng; dấu vết rõ hơn vẫn giữ `RESIDUE`; hai ô tô rõ vẫn giữ `DOUBLE`.
 - Kiểm tra duy nhất ID trong HTML và sự hiện diện của nút `exportPdfBtn`.
 - Xác nhận việc tạo PDF và giao diện lọc kết quả không bị thay đổi.
+
+
+## V.1.1.035 – Mẫu danh sách và bảng tổng hợp điểm theo PDF tham chiếu
+
+- Mẫu Excel danh sách tại Bước 1 đổi thứ tự cột thành `STT`, `Họ và tên`, `SBD`, theo mẫu tham chiếu; bộ đọc vẫn tương thích các mẫu cũ có thêm Lớp, Điểm, Ghi chú.
+- Bổ sung bảng tổng hợp PDF tại Bước 3 theo bố cục mẫu: đơn vị, tiêu đề môn/phiên, phạm vi phòng/lớp, số thí sinh, điểm tối đa, bảng `STT – Họ và tên – SBD – Mã đề – Phần I – Phần II – Phần III – Tổng`, cách tính, ghi chú rà soát và khu vực giám khảo ký tên.
+- Bảng PDF được sắp theo thứ tự danh sách đã nạp ở Bước 1; thí sinh chưa có phiếu vẫn có dòng và để trống điểm. Phiếu có cảnh báo được đánh dấu `*` ở tổng điểm và liệt kê lý do phía cuối.
+- Nút `Xuất theo Họ tên, SBD` xuất Excel theo cùng cấu trúc bảng tổng hợp và kèm sheet ghi chú. Nút `Bảng tổng hợp PDF` xuất PDF A4 nhiều trang khi danh sách vượt 30 thí sinh.
+- Không thay đổi thuật toán nhận dạng, camera, tính điểm, dữ liệu lưu trữ, ảnh chấm hoặc chức năng PDF ảnh đã chấm.
+
+## Kiểm tra V.1.1.035
+
+- Kiểm tra cú pháp `app.js` và `sw.js`, JSON manifest, ID giao diện không trùng và listener cho nút bảng tổng hợp PDF.
+- Kiểm tra bộ đọc header `STT`, `Họ và tên`, `SBD` và tính tương thích alias `Số thứ tự`, `Họ tên`, `SBD`.
+- Kiểm tra hàm ghép bảng tổng hợp: giữ thứ tự roster, nối kết quả theo SBD, thêm dấu `*` và ghi chú; giữ dòng trống điểm đối với học sinh chưa có phiếu.
+- Kiểm tra bộ dựng trang A4 và xuất PDF bằng PDF 1.4, một ảnh bảng trên mỗi trang; kiểm tra PDF bằng trình đọc và render lại trang.
+- Không thay đổi `scanner.worker.js` so với V.1.1.034.

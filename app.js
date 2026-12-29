@@ -1347,9 +1347,9 @@ function normalizeRosterEntries(source) {
     if (!sbd || seen.has(sbd)) continue;
     seen.add(sbd);
     out.push({
-      stt: Number(item.stt ?? item.STT) || out.length + 1,
+      stt: Number(item.stt ?? item.STT ?? item['Số thứ tự']) || out.length + 1,
       sbd,
-      name: String(item.name ?? item.hoTen ?? item['Họ tên'] ?? '').trim(),
+      name: String(item.name ?? item.hoTen ?? item['Họ tên'] ?? item['Họ và tên'] ?? '').trim(),
       className: String(item.className ?? item.lop ?? item['Lớp'] ?? '').trim(),
       score: item.score ?? item.diem ?? item['Điểm'] ?? '',
       note: String(item.note ?? item.ghiChu ?? item['Ghi chú'] ?? '').trim()
@@ -1373,30 +1373,32 @@ function renderRosterSummary() {
   const el = $('rosterSummary');
   if (!el) return;
   el.textContent = rosterEntries.length
-    ? `Đã nạp ${rosterEntries.length} thí sinh (SBD, họ tên, lớp...)`
-    : 'Chưa nạp Danh sách Họ tên, SBD · Không bắt buộc';
+    ? `Đã nạp ${rosterEntries.length} thí sinh (Họ và tên, SBD...)`
+    : 'Chưa nạp Danh sách Họ và tên, SBD · Không bắt buộc';
 }
 
 function downloadRosterTemplate() {
   if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
   const wb = XLSX.utils.book_new();
+  // Match the supplied score-sheet roster order: STT, Họ và tên, SBD.
   const ws = XLSX.utils.aoa_to_sheet([
-    ['Số thứ tự', 'SBD', 'Họ tên', 'Lớp', 'Điểm', 'Ghi chú'],
-    [1, '', '', '', '', '']
+    ['STT', 'Họ và tên', 'SBD'],
+    [1, '', '']
   ]);
-  ws['!cols'] = [{ wch: 12 }, { wch: 14 }, { wch: 28 }, { wch: 14 }, { wch: 12 }, { wch: 34 }];
+  ws['!cols'] = [{ wch: 10 }, { wch: 32 }, { wch: 16 }];
   ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-  XLSX.utils.book_append_sheet(wb, ws, 'HoTen_SBD');
+  XLSX.utils.book_append_sheet(wb, ws, 'Danh_sach');
   const guide = XLSX.utils.aoa_to_sheet([
-    ['HƯỚNG DẪN DANH SÁCH HỌ TÊN, SBD'],
-    ['Số thứ tự: có thể để trống, ứng dụng tự đánh số khi xuất.'],
+    ['HƯỚNG DẪN DANH SÁCH HỌ VÀ TÊN, SBD'],
+    ['Cấu trúc theo mẫu: STT | Họ và tên | SBD.'],
+    ['STT: có thể để trống; ứng dụng tự đánh số theo thứ tự dòng.'],
+    ['Họ và tên: nên nhập đầy đủ để hiển thị trên bảng tổng hợp điểm; có thể để trống.'],
     ['SBD: bắt buộc; tối đa 8 chữ số. SBD ngắn sẽ tự thêm số 0 ở đầu.'],
-    ['Họ tên, Lớp, Điểm, Ghi chú: không bắt buộc. Điểm sẽ được điền theo kết quả chấm khi xuất file điểm.'],
-    ['Có thể chỉ nhập SBD nếu không cần các thông tin khác.']
+    ['Có thể nạp lại các mẫu cũ có cột Số thứ tự, SBD, Họ tên, Lớp, Điểm, Ghi chú; ứng dụng vẫn tương thích.']
   ]);
-  guide['!cols'] = [{ wch: 105 }];
+  guide['!cols'] = [{ wch: 120 }];
   XLSX.utils.book_append_sheet(wb, guide, 'HuongDan');
-  XLSX.writeFile(wb, 'Mau_Danh_sach_Ho_ten_SBD.xlsx');
+  XLSX.writeFile(wb, 'Mau_Danh_sach_STT_Ho_va_ten_SBD.xlsx');
 }
 
 async function importRosterExcel(file) {
@@ -1453,9 +1455,9 @@ async function importRosterExcel(file) {
     if (!rosterEntries.length) { toast('Không tìm thấy SBD hợp lệ. Hãy dùng cột SBD; tối đa 8 chữ số.'); return; }
     rosterSbd = rosterEntries.map(x => x.sbd);
     saveState(); renderRosterSummary(); recalculateAll();
-    toast(`Đã nạp ${rosterEntries.length} thí sinh trong Danh sách Họ tên, SBD.`);
+    toast(`Đã nạp ${rosterEntries.length} thí sinh trong Danh sách Họ và tên, SBD.`);
   } catch (err) {
-    console.error(err); toast('Không đọc được Danh sách Họ tên, SBD: ' + err.message);
+    console.error(err); toast('Không đọc được Danh sách Họ và tên, SBD: ' + err.message);
   }
 }
 
@@ -1463,7 +1465,7 @@ function clearRoster() {
   rosterSbd = [];
   rosterEntries = [];
   saveState(); renderRosterSummary(); recalculateAll();
-  toast('Đã xóa Danh sách Họ tên, SBD.');
+  toast('Đã xóa Danh sách Họ và tên, SBD.');
 }
 
 function normalizeTF(value) {
@@ -2808,62 +2810,311 @@ function exportExcel() {
   XLSX.writeFile(wb, `Bang_diem_${currentScopeLabel()}_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
-function exportExcelByRoster() {
-  if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
-  const scopedRecords = getScopedRecords();
+function resolveRosterReportContext(scopedRecords = getScopedRecords()) {
+  if (!scopedRecords.length) throw new Error('Phạm vi đang chọn chưa có kết quả để lập bảng tổng hợp.');
   const scopeMode = $('resultScopeMode')?.value || 'all';
   const scopeValue = $('resultScopeValue')?.value || '__all__';
-  let rosterOwner = null;
-  if (scopeMode === 'session' && scopeValue !== '__all__') rosterOwner = sessions.find(session => session.id === scopeValue) || null;
-  if (!rosterOwner) {
-    const sessionIds = [...new Set(scopedRecords.map(record => record.sessionId).filter(Boolean))];
-    if (sessionIds.length === 1) rosterOwner = sessions.find(session => session.id === sessionIds[0]) || null;
+  let session = null;
+  if (scopeMode === 'session' && scopeValue !== '__all__') {
+    session = sessions.find(item => item.id === scopeValue) || null;
   }
-  if (!rosterOwner) rosterOwner = getActiveSession();
-  const exportRoster = getSessionRosterEntries(rosterOwner);
-  if (!exportRoster.length) {
-    toast('Phiên trong phạm vi xuất chưa có Danh sách Họ tên, SBD. Hãy nạp danh sách ở Bước 1 (không bắt buộc).');
-    return;
+  const sessionIds = [...new Set(scopedRecords.map(record => record.sessionId).filter(Boolean))];
+  if (!session && sessionIds.length === 1) session = sessions.find(item => item.id === sessionIds[0]) || null;
+  if (!session && sessionIds.length > 1) {
+    throw new Error('Phạm vi có nhiều phiên làm việc. Hãy chọn một phiên cụ thể để bảng tổng hợp ghép đúng danh sách học sinh.');
   }
-  const rosterSessionId = rosterOwner?.id || activeSessionId;
-  const rosterScopeRecords = scopedRecords.filter(record => record.sessionId === rosterSessionId);
+  if (!session) session = getActiveSession();
+  if (!session) throw new Error('Không xác định được phiên làm việc của danh sách.');
+  const roster = getSessionRosterEntries(session);
+  if (!roster.length) throw new Error('Phiên này chưa có danh sách Họ và tên, SBD. Hãy nạp danh sách tại Bước 1.');
+  const sessionRecords = scopedRecords.filter(record => !record.sessionId || record.sessionId === session.id);
   const bySbd = new Map();
-  rosterScopeRecords.forEach((record, index) => {
+  sessionRecords.forEach((record, index) => {
     const sbd = normalizeSbd(record.sbd);
     if (!sbd) return;
-    const prev = bySbd.get(sbd);
-    // Keep the most recent record in the current result scope.
-    if (!prev || index >= prev.index) bySbd.set(sbd, { record, index });
+    const previous = bySbd.get(sbd);
+    if (!previous || index >= previous.index) bySbd.set(sbd, { record, index });
   });
-  const rows = [['Số thứ tự', 'SBD', 'Họ tên', 'Lớp', 'Điểm', 'Ghi chú']];
-  exportRoster.forEach((student, index) => {
-    const match = bySbd.get(student.sbd)?.record || null;
-    const notes = [];
-    if (student.note) notes.push(student.note);
-    if (!match) notes.push('Chưa có phiếu trong phạm vi xuất');
-    else {
-      const hasScore = match.score != null && String(match.score).trim() !== '' && Number.isFinite(Number(match.score));
-      if (!hasScore) notes.push('Chưa có điểm');
-      if (match.needsReview) notes.push(reviewStatusLabel(match));
-      if (match.warnings?.length) notes.push(...match.warnings);
+  const cfg = session.config || getRecordConfig(sessionRecords[0] || {});
+  const point1 = Number(cfg.p1Point ?? 0.25);
+  const point2 = Number(cfg.p2Point ?? 1);
+  const point3 = Number(cfg.p3Point ?? 0.25);
+  const maxP1 = Number(cfg.p1 || 0) * point1;
+  const maxP2 = Number(cfg.p2 || 0) * point2;
+  const maxP3 = Number(cfg.p3 || 0) * point3;
+  const maxTotal = maxP1 + maxP2 + maxP3;
+  const rows = roster.map((student, index) => {
+    const record = bySbd.get(student.sbd)?.record || null;
+    const hasScore = !!record && record.score != null && Number.isFinite(Number(record.score));
+    const needsMark = !!record && (!!record.needsReview || !!record.warnings?.length);
+    return {
+      stt: index + 1, student, record,
+      examCode: record?.examCode || '',
+      p1: hasScore && Number.isFinite(Number(record.p1Score)) ? Number(record.p1Score) : null,
+      p2: hasScore && Number.isFinite(Number(record.p2Score)) ? Number(record.p2Score) : null,
+      p3: hasScore && Number.isFinite(Number(record.p3Score)) ? Number(record.p3Score) : null,
+      total: hasScore ? Number(record.score) : null,
+      marked: needsMark || !!student.note,
+      notes: [
+        ...(!record ? ['Chưa có phiếu trong phạm vi xuất'] : []),
+        ...(record?.needsReview ? [reviewStatusLabel(record)] : []),
+        ...(record?.warnings || []),
+        ...(student.note ? [student.note] : [])
+      ]
+    };
+  });
+  const roomValues = [...new Set(sessionRecords.map(record => String(record.room || '').trim()).filter(Boolean))];
+  const classValues = [...new Set(sessionRecords.map(record => String(record.className || '').trim()).filter(Boolean))];
+  let groupLabel = 'Phạm vi kết quả';
+  if (scopeMode === 'room' && scopeValue !== '__all__') groupLabel = `Phòng thi ${scopeValue}`;
+  else if (scopeMode === 'class' && scopeValue !== '__all__') groupLabel = `Lớp ${scopeValue}`;
+  else if (roomValues.length === 1) groupLabel = `Phòng thi ${roomValues[0]}`;
+  else if (classValues.length === 1) groupLabel = `Lớp ${classValues[0]}`;
+  else if (roomValues.length > 1) groupLabel = 'Nhiều phòng thi';
+  else if (classValues.length > 1) groupLabel = 'Nhiều lớp';
+  const subject = session.subject || cfg.subject || 'Môn học';
+  const gradeSource = `${session.name || ''} ${classValues.join(' ')}`;
+  const gradeMatch = gradeSource.match(/\b(?:lớp\s*)?(10|11|12)(?=[A-Z]?\d|\b)/i);
+  const grade = gradeMatch ? ` ${gradeMatch[1]}` : '';
+  return {
+    session, cfg, roster, rows, sessionRecords, subject, groupLabel,
+    schoolLine: 'TRƯỜNG THPT HUỲNH THÚC KHÁNG – TỔ TOÁN',
+    title: `BẢNG TỔNG HỢP ĐIỂM TRẮC NGHIỆM ${String(subject).toUpperCase()}${grade}`,
+    subtitle: session.name || `Kết quả môn ${subject}`,
+    maxP1, maxP2, maxP3, maxTotal,
+    point1, point2, point3
+  };
+}
+
+function reportNumber(value) {
+  if (value == null || value === '' || !Number.isFinite(Number(value))) return '';
+  return Number(value).toFixed(2).replace('.', ',');
+}
+
+function reportMetaLines(data) {
+  const lines = [];
+  data.rows.forEach(row => {
+    if (row.marked || !row.record) {
+      const reason = row.notes.filter(Boolean).join('; ') || 'Chưa có phiếu trong phạm vi xuất.';
+      lines.push(`SBD ${row.student.sbd}: ${reason}`);
     }
-    if (match && getRecordExceptionSummary(match)) notes.push(`Ngoại lệ: ${getRecordExceptionSummary(match)}`);
-    rows.push([
-      index + 1,
-      student.sbd,
-      student.name || '',
-      student.className || match?.className || '',
-      match && match.score != null && String(match.score).trim() !== '' && Number.isFinite(Number(match.score)) ? Number(match.score) : '',
-      notes.join(' | ')
-    ]);
   });
+  const rosterSet = new Set(data.roster.map(student => student.sbd));
+  data.sessionRecords.forEach(record => {
+    const sbd = normalizeSbd(record.sbd);
+    if (sbd && !rosterSet.has(sbd)) lines.push(`SBD ${sbd}: có phiếu trong phạm vi xuất nhưng không có trong danh sách đã nạp.`);
+  });
+  return lines;
+}
+
+function exportExcelByRoster() {
+  if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
+  let data;
+  try { data = resolveRosterReportContext(getScopedRecords()); }
+  catch (error) { toast(error.message); return; }
+  const headers = [
+    'STT', 'Họ và tên', 'SBD', 'Mã đề',
+    `Phần I (${reportNumber(data.maxP1)} đ)`,
+    `Phần II (${reportNumber(data.maxP2)} đ)`,
+    `Phần III (${reportNumber(data.maxP3)} đ)`,
+    `Tổng (${reportNumber(data.maxTotal)} đ)`
+  ];
+  const rows = [
+    [data.schoolLine],
+    [data.title],
+    [data.subtitle],
+    [`${data.groupLabel} – ${data.rows.length} thí sinh – Điểm trắc nghiệm tối đa: ${reportNumber(data.maxTotal)}`],
+    [], headers
+  ];
+  data.rows.forEach(row => rows.push([
+    row.stt, row.student.name || '', row.student.sbd, row.examCode,
+    reportNumber(row.p1), reportNumber(row.p2), reportNumber(row.p3),
+    row.total == null ? '' : `${reportNumber(row.total)}${row.marked ? '*' : ''}`
+  ]));
+  rows.push([], [
+    `Cách tính: Phần I: ${reportNumber(data.point1)} đ/câu đúng. Phần II: mỗi câu đúng 1, 2, 3, 4 ý lần lượt ${reportNumber(0.1 * data.point2)}; ${reportNumber(0.25 * data.point2)}; ${reportNumber(0.5 * data.point2)}; ${reportNumber(data.point2)} đ. Phần III: ${reportNumber(data.point3)} đ/câu đúng.`
+  ]);
+  const notes = reportMetaLines(data);
+  if (notes.length) rows.push(['(*) Ghi chú rà soát'], ...notes.map(line => [line]));
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols'] = [{ wch: 12 }, { wch: 14 }, { wch: 28 }, { wch: 14 }, { wch: 12 }, { wch: 58 }];
-  ws['!freeze'] = { xSplit: 0, ySplit: 1 };
-  XLSX.utils.book_append_sheet(wb, ws, 'Diem theo danh sach');
-  XLSX.writeFile(wb, `Bang_diem_theo_Danh_sach_Ho_ten_SBD_${currentScopeLabel()}_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  toast(`Đã xuất ${exportRoster.length} dòng theo Danh sách Họ tên, SBD.`);
+  ws['!cols'] = [
+    { wch: 7 }, { wch: 30 }, { wch: 14 }, { wch: 10 },
+    { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 13 }
+  ];
+  ws['!freeze'] = { xSplit: 0, ySplit: 6 };
+  ws['!merges'] = [0, 1, 2, 3].map(r => ({ s: { r, c: 0 }, e: { r, c: 7 } }));
+  ws['!autofilter'] = { ref: `A6:H${6 + data.rows.length}` };
+  XLSX.utils.book_append_sheet(wb, ws, 'Bang tong hop diem');
+  const guide = XLSX.utils.aoa_to_sheet([
+    ['GHI CHÚ'],
+    ['Bảng điểm được sắp xếp theo thứ tự Danh sách Họ và tên, SBD đã nạp tại Bước 1.'],
+    ['Dấu * sau tổng điểm biểu thị phiếu có cảnh báo hoặc cần rà soát.'],
+    ['Các thí sinh chưa có phiếu trong phạm vi xuất để trống điểm.'],
+    ['Công thức tính điểm được ghi ở cuối sheet Bảng tổng hợp điểm.'],
+    ...notes.map(line => [line])
+  ]);
+  guide['!cols'] = [{ wch: 120 }];
+  XLSX.utils.book_append_sheet(wb, guide, 'Ghi chu');
+  XLSX.writeFile(wb, `Bang_tong_hop_diem_${normalizeText(data.session.name)}_${currentScopeLabel()}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  toast(`Đã xuất bảng tổng hợp ${data.rows.length} thí sinh theo mẫu.`);
+}
+
+function wrapCanvasText(ctx, text, maxWidth) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > maxWidth) { lines.push(line); line = word; }
+    else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function fitCanvasText(ctx, text, maxWidth) {
+  let value = String(text ?? '');
+  if (ctx.measureText(value).width <= maxWidth) return value;
+  while (value.length > 1 && ctx.measureText(`${value}…`).width > maxWidth) value = value.slice(0, -1);
+  return `${value}…`;
+}
+
+function drawRosterReportPage(data, pageRows, pageIndex, pageCount, includeFooter) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1654; canvas.height = 2339;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('Không tạo được trang PDF bảng tổng hợp.');
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const left = 82, right = canvas.width - 82, width = right - left;
+  const serif = '"Times New Roman", "Liberation Serif", serif';
+  let y = 92;
+  ctx.textAlign = 'center'; ctx.fillStyle = '#111111';
+  ctx.font = `bold 27px ${serif}`; ctx.fillText(fitCanvasText(ctx, data.schoolLine, width - 40), canvas.width / 2, y); y += 48;
+  ctx.font = `bold 36px ${serif}`; ctx.fillText(fitCanvasText(ctx, data.title, width - 40), canvas.width / 2, y); y += 43;
+  ctx.font = `25px ${serif}`; ctx.fillText(fitCanvasText(ctx, data.subtitle, width - 60), canvas.width / 2, y); y += 40;
+  ctx.font = `bold 25px ${serif}`;
+  ctx.fillText(`${data.groupLabel} – ${data.rows.length} thí sinh – Điểm trắc nghiệm tối đa: ${reportNumber(data.maxTotal)}`, canvas.width / 2, y);
+  if (pageCount > 1) {
+    ctx.textAlign = 'right'; ctx.font = `18px ${serif}`;
+    ctx.fillText(`Trang ${pageIndex + 1}/${pageCount}`, right, 45);
+  }
+  y += 42;
+
+  const headers = [
+    ['STT'], ['Họ và tên'], ['SBD'], ['Mã đề'],
+    ['Phần I', `(${reportNumber(data.maxP1)} đ)`],
+    ['Phần II', `(${reportNumber(data.maxP2)} đ)`],
+    ['Phần III', `(${reportNumber(data.maxP3)} đ)`],
+    ['Tổng', `(${reportNumber(data.maxTotal)} đ)`]
+  ];
+  const colWidths = [70, 438, 205, 120, 157, 157, 157, 186];
+  const totalWidth = colWidths.reduce((a, b) => a + b, 0);
+  const scale = width / totalWidth;
+  const cols = colWidths.map(v => v * scale);
+  const tableLeft = left;
+  const headerH = 76;
+  const rowH = pageRows.length > 30 ? 40 : 43;
+  ctx.lineWidth = 1.5; ctx.strokeStyle = '#222222';
+  let x = tableLeft;
+  ctx.fillStyle = '#e8e8e8'; ctx.fillRect(tableLeft, y, width, headerH);
+  headers.forEach((parts, i) => {
+    const w = cols[i];
+    ctx.strokeRect(x, y, w, headerH);
+    ctx.fillStyle = '#111111'; ctx.textAlign = 'center'; ctx.font = `bold 21px ${serif}`;
+    if (parts.length === 1) ctx.fillText(parts[0], x + w / 2, y + 46);
+    else {
+      ctx.fillText(parts[0], x + w / 2, y + 30);
+      ctx.fillText(parts[1], x + w / 2, y + 57);
+    }
+    x += w;
+  });
+  y += headerH;
+  for (const row of pageRows) {
+    x = tableLeft;
+    const values = [
+      String(row.stt), row.student.name || '', row.student.sbd || '', row.examCode || '',
+      reportNumber(row.p1), reportNumber(row.p2), reportNumber(row.p3),
+      row.total == null ? '' : `${reportNumber(row.total)}${row.marked ? '*' : ''}`
+    ];
+    values.forEach((value, i) => {
+      const w = cols[i];
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, w, rowH);
+      ctx.strokeRect(x, y, w, rowH);
+      ctx.fillStyle = '#111111';
+      ctx.font = `${i === 7 ? 'bold ' : ''}22px ${serif}`;
+      ctx.textAlign = i === 1 ? 'left' : 'center';
+      const maxW = w - (i === 1 ? 16 : 8);
+      const text = fitCanvasText(ctx, value, maxW);
+      ctx.fillText(text, i === 1 ? x + 8 : x + w / 2, y + 28);
+      x += w;
+    });
+    y += rowH;
+  }
+
+  if (includeFooter) {
+    y += 20;
+    ctx.textAlign = 'left'; ctx.fillStyle = '#111111';
+    ctx.font = `19px ${serif}`;
+    const formula = `Cách tính: Phần I: ${reportNumber(data.point1)} đ/câu đúng. Phần II: mỗi câu đúng 1, 2, 3, 4 ý lần lượt ${reportNumber(0.1 * data.point2)}; ${reportNumber(0.25 * data.point2)}; ${reportNumber(0.5 * data.point2)}; ${reportNumber(data.point2)} đ. Phần III: ${reportNumber(data.point3)} đ/câu đúng.`;
+    const formulaLines = wrapCanvasText(ctx, formula, width);
+    for (const line of formulaLines.slice(0, 3)) { ctx.fillText(line, left, y); y += 27; }
+    const notes = reportMetaLines(data);
+    if (notes.length) {
+      ctx.font = `18px ${serif}`;
+      const visibleNotes = notes.slice(0, 5);
+      if (notes.length > visibleNotes.length) visibleNotes.push(`Còn ${notes.length - visibleNotes.length} trường hợp cần rà soát khác.`);
+      for (const note of visibleNotes) {
+        for (const line of wrapCanvasText(ctx, `(*) ${note}`, width).slice(0, 2)) { ctx.fillText(line, left, y); y += 24; }
+      }
+    }
+    const signX = right - 430;
+    const signY = Math.min(Math.max(y + 30, 1940), 2090);
+    ctx.textAlign = 'center'; ctx.font = `24px ${serif}`;
+    ctx.fillText('GIÁM KHẢO', signX + 200, signY);
+    ctx.beginPath(); ctx.moveTo(signX + 45, signY + 135); ctx.lineTo(signX + 355, signY + 135); ctx.strokeStyle = '#333333'; ctx.lineWidth = 1.3; ctx.stroke();
+    ctx.font = `22px ${serif}`; ctx.fillText('Họ và tên', signX + 200, signY + 169);
+  }
+  return canvas;
+}
+
+async function canvasToPdfJpeg(canvas, quality = 0.96) {
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob(value => value ? resolve(value) : reject(new Error('Không mã hóa được trang bảng tổng hợp.')), 'image/jpeg', quality);
+  });
+  if (blob.type !== 'image/jpeg') throw new Error('Trình duyệt không hỗ trợ JPEG để tạo PDF.');
+  return { width: canvas.width, height: canvas.height, bytes: new Uint8Array(await blob.arrayBuffer()) };
+}
+
+async function exportRosterScorePdf() {
+  const button = $('exportRosterPdfBtn');
+  if (button?.disabled) return;
+  let data;
+  try { data = resolveRosterReportContext(getScopedRecords()); }
+  catch (error) { toast(error.message); return; }
+  const originalLabel = button?.textContent || '↓ Bảng tổng hợp PDF';
+  if (button) { button.disabled = true; button.textContent = 'Đang tạo bảng PDF…'; }
+  try {
+    const perPage = 30;
+    const pageCount = Math.max(1, Math.ceil(data.rows.length / perPage));
+    const pages = [];
+    for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+      const pageRows = data.rows.slice(pageIndex * perPage, (pageIndex + 1) * perPage);
+      const canvas = drawRosterReportPage(data, pageRows, pageIndex, pageCount, pageIndex === pageCount - 1);
+      pages.push(await canvasToPdfJpeg(canvas, 0.97));
+      if (button) button.textContent = `Đang tạo PDF ${pageIndex + 1}/${pageCount}…`;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    const pdf = buildMarkedImagesPdf(pages);
+    const filename = `Bang_tong_hop_diem_${normalizeText(data.session.name)}_${currentScopeLabel()}_${new Date().toISOString().slice(0, 10)}.pdf`;
+    downloadBlob(pdf, filename);
+    toast(`Đã xuất bảng tổng hợp ${data.rows.length} thí sinh thành PDF ${pageCount} trang.`);
+  } catch (error) {
+    console.error(error);
+    toast('Không xuất được bảng tổng hợp PDF: ' + (error?.message || 'Lỗi không xác định'));
+  } finally {
+    if (button) { button.disabled = false; button.textContent = originalLabel; }
+  }
 }
 
 async function exportImages(mode = 'both') {
@@ -3165,6 +3416,7 @@ function wireEvents() {
   $('rescanSavedBtn').addEventListener('click', rescanSavedImages);
   $('exportExcelBtn').addEventListener('click', exportExcel);
   $('exportRosterExcelBtn').addEventListener('click', exportExcelByRoster);
+  $('exportRosterPdfBtn').addEventListener('click', exportRosterScorePdf);
   $('exportImagesBtn').addEventListener('click', () => exportImages('both'));
   $('exportOriginalsBtn').addEventListener('click', () => exportImages('original'));
   $('exportOverlaysBtn').addEventListener('click', () => exportImages('overlay'));
