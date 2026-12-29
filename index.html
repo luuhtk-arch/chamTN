@@ -12,17 +12,17 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.030</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.030">
+  <title>Chấm TN · V.1.1.020</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.020">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.1.030"></script>
+  <script defer src="app.js?v=1.1.020"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/icon-192.png" alt="Logo Chấm TN" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.030</i></b><small>Copyright @ by TVL</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.020</i></b><small>Copyright @ by TVL</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -161,7 +161,6 @@
             <div class="quality-item"><span>Nhận diện mốc</span><b id="markerQuality">Chưa có</b></div>
             <div class="quality-item"><span>Độ nét</span><b id="sharpnessQuality">Chưa có</b></div>
             <div class="quality-item"><span>Căn chỉnh</span><b id="alignQuality">Chưa có</b></div>
-            <div class="quality-item"><span>Thời gian nhận diện</span><b id="recognitionPerf">Chưa có</b></div>
             <div class="divider"></div>
           </div>
           <div class="panel-kicker">PHIẾU VỪA CHẤM</div>
@@ -186,7 +185,7 @@
         <div class="summary-card alert-summary"><small>CẦN RÀ SOÁT</small><strong id="sumReview">0</strong><span>Phiếu có cảnh báo</span></div>
       </div>
       <div class="panel results-panel">
-        <div class="results-toolbar"><div><div class="panel-kicker">DANH SÁCH BÀI CHẤM</div><h3>Kết quả từng thí sinh</h3></div><div class="result-actions"><input id="resultSearch" class="control search-control" type="search" placeholder="Tìm SBD / mã đề / phòng / lớp"><label class="scope-field"><span>Phạm vi</span><select id="resultScopeMode" class="control scope-control" aria-label="Phạm vi kết quả"><option value="all">Tất cả phiếu</option><option value="session">Theo phiên làm việc</option><option value="subject">Theo môn thi</option><option value="room">Theo phòng thi</option><option value="class">Theo lớp</option></select></label><label class="scope-field"><span>Phòng / lớp</span><select id="resultScopeValue" class="control scope-control" aria-label="Chọn phòng hoặc lớp" disabled><option value="__all__">Tất cả</option></select></label><button id="exportExcelBtn" class="button button-primary" type="button">↓ Xuất Excel</button><button id="exportRosterExcelBtn" class="button button-quiet" type="button">↓ Xuất theo Họ tên, SBD</button><button id="exportImagesBtn" class="button button-quiet" type="button">↓ Xuất bộ ảnh</button><button id="exportMarkedPdfBtn" class="button button-quiet" type="button">↓ PDF ảnh đã chấm</button></div></div>
+        <div class="results-toolbar"><div><div class="panel-kicker">DANH SÁCH BÀI CHẤM</div><h3>Kết quả từng thí sinh</h3></div><div class="result-actions"><input id="resultSearch" class="control search-control" type="search" placeholder="Tìm SBD / mã đề / phòng / lớp"><label class="scope-field"><span>Phạm vi</span><select id="resultScopeMode" class="control scope-control" aria-label="Phạm vi kết quả"><option value="all">Tất cả phiếu</option><option value="session">Theo phiên làm việc</option><option value="subject">Theo môn thi</option><option value="room">Theo phòng thi</option><option value="class">Theo lớp</option></select></label><label class="scope-field"><span>Phòng / lớp</span><select id="resultScopeValue" class="control scope-control" aria-label="Chọn phòng hoặc lớp" disabled><option value="__all__">Tất cả</option></select></label><button id="exportExcelBtn" class="button button-primary" type="button">↓ Xuất Excel</button><button id="exportRosterExcelBtn" class="button button-quiet" type="button">↓ Xuất theo Họ tên, SBD</button><button id="exportImagesBtn" class="button button-quiet" type="button">↓ Xuất bộ ảnh</button></div></div>
         <div class="table-wrap"><table class="results-table"><thead><tr><th scope="col">SBD</th><th scope="col">Điểm</th><th scope="col">Trạng thái</th><th scope="col">Ảnh</th></tr></thead><tbody id="resultsBody"><tr><td colspan="4" class="table-empty">Chưa có dữ liệu. Hãy chấm ảnh ở Bước 2.</td></tr></tbody></table></div>
         <div class="table-foot"><span id="tableFootText">Kết quả được lưu trên trình duyệt hiện tại.</span><button id="clearResultsBtn" class="text-button danger-text" type="button">Xóa kết quả phiên này</button></div>
       </div>
@@ -315,6 +314,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <div class="help-modal" id="helpModal" aria-hidden="true"><div class="help-card"><button id="closeHelpBtn" class="icon-btn" type="button">×</button><div class="eyebrow">HƯỚNG DẪN NHANH</div><section class="help-templates" aria-label="Tải mẫu phiếu"><div class="help-templates-heading">TẢI MẪU PHIẾU TRẮC NGHIỆM</div><div class="help-template-actions"><a class="button button-primary help-template-link" href="./assets/phieu-BGD-HTK.pdf" download="Phieu-BGD-HTK.pdf">↓ Tải phiếu BGD-HTK</a><a class="button button-quiet help-template-link" href="./assets/phieu-BGD-TVL.pdf" download="Phieu-BGD-TVL.pdf">↓ Tải phiếu BGD-TVL</a></div></section><h3>Quy trình chấm phiếu</h3><ol><li>Chọn môn, số câu và nhập đáp án theo từng mã đề hoặc nạp file Excel.</li><li>Chọn một cách phân loại: Phòng thi hoặc Lớp; nhập tên phòng/lớp, giữ điện thoại và phiếu theo chiều dọc, mở camera và canh các ô vuông đen ngoài phiếu vào 4 ô viền trong suốt. Ô nào khớp sẽ chuyển xanh lá chuối. App dùng trực tiếp hướng hình ảnh do điện thoại cung cấp, không xoay hoặc ép hướng.</li><li>Khi xác nhận đủ 4/4 góc, đủ mốc và ảnh rõ, app tự chấm nếu bật “Tự động”. Nếu phát hiện nhiều phiếu gần tương đương, chạm chọn đúng phiếu trước khi chấm. Phiếu thiếu góc sẽ không được chấm. Có thể tắt để chụp thủ công. Sau khi chấm, app phát âm báo và chờ phiếu kế tiếp.</li><li>Kiểm tra cảnh báo trên ảnh đã chấm: vòng xanh là lựa chọn đúng; vòng đỏ là lựa chọn sai; vòng vàng kèm “~” là đã chọn ô đậm nhất nhưng còn dấu vết tẩy; các ô nghi tô nhiều lựa chọn được khoanh đỏ kèm “!” và không tự chọn; vòng tím kèm “?” là chưa đủ căn cứ nhận dạng. Nhấn vào dòng kết quả để sửa SBD, mã đề hoặc câu trả lời.</li><li>Xuất Excel và bộ ảnh gốc/ảnh đã chấm để lưu trữ, đối soát.</li></ol><p class="help-foot">Ảnh và đáp án được xử lý trong trình duyệt. Không gửi ảnh lên máy chủ của ứng dụng.</p></div></div>
+  <div class="help-modal" id="helpModal" aria-hidden="true"><div class="help-card"><button id="closeHelpBtn" class="icon-btn" type="button">×</button><div class="eyebrow">HƯỚNG DẪN NHANH</div><section class="help-templates" aria-label="Tải mẫu phiếu"><div class="help-templates-heading">TẢI MẪU PHIẾU TRẮC NGHIỆM</div><div class="help-template-actions"><a class="button button-primary help-template-link" href="./assets/phieu-BGD-HTK.pdf" download="Phieu-BGD-HTK.pdf">↓ Tải phiếu BGD-HTK</a><a class="button button-quiet help-template-link" href="./assets/phieu-BGD-TVL.pdf" download="Phieu-BGD-TVL.pdf">↓ Tải phiếu BGD-TVL</a></div></section><h3>Quy trình chấm phiếu</h3><ol><li>Chọn môn, số câu và nhập đáp án theo từng mã đề hoặc nạp file Excel.</li><li>Chọn một cách phân loại: Phòng thi hoặc Lớp; nhập tên phòng/lớp, giữ điện thoại và phiếu theo chiều dọc, mở camera và canh các ô vuông đen ngoài phiếu vào 4 ô viền trong suốt. Ô nào khớp sẽ chuyển xanh lá chuối. App dùng trực tiếp hướng hình ảnh do điện thoại cung cấp, không xoay hoặc ép hướng.</li><li>Khi xác nhận đủ 4/4 góc, đủ mốc và ảnh rõ, app tự chấm nếu bật “Tự động”. Nếu phát hiện nhiều phiếu gần tương đương, chạm chọn đúng phiếu trước khi chấm. Phiếu thiếu góc sẽ không được chấm. Có thể tắt để chụp thủ công. Sau khi chấm, app phát âm báo và chờ phiếu kế tiếp.</li><li>Kiểm tra các cảnh báo màu cam/đỏ; nhấn vào dòng kết quả để sửa SBD, mã đề hoặc câu trả lời.</li><li>Xuất Excel và bộ ảnh gốc/ảnh đã chấm để lưu trữ, đối soát.</li></ol><p class="help-foot">Ảnh và đáp án được xử lý trong trình duyệt. Không gửi ảnh lên máy chủ của ứng dụng.</p></div></div>
 </body>
 </html>

@@ -108,13 +108,13 @@ let manualAnswerDraftSnapshot = null;
 let manualAnswerDraftActive = false;
 let sessionDetailsOpenId = null;
 // Shared stability gate: inspect 3 consecutive camera samples, accept at least
-// 2 valid detections spanning 800 ms. Polling targets 280 ms between starts;
-// if a worker pass runs longer, the next pass begins as soon as it is free.
-const CAMERA_STABILITY_WINDOW = 4;
+// 2 valid detections spanning 800 ms. A 400 ms sampling interval gives the
+// 3-sample window enough time while remaining responsive on mobile devices.
+const CAMERA_STABILITY_WINDOW = 3;
 const CAMERA_STABILITY_MIN_VALID = 2;
 const CAMERA_STABILITY_MIN_AGE_MS = 800;
 const CAMERA_STABILITY_MOTION_PX = 4.2;
-const CAMERA_QUALITY_INTERVAL_MS = 280;
+const CAMERA_QUALITY_INTERVAL_MS = 400;
 const CAMERA_POST_SCAN_COOLDOWN_MS = 5000;
 let cameraStabilitySamples = [];
 let cameraStableReady = false;
@@ -125,8 +125,6 @@ let cameraPostScanReadyAt = 0;
 let cameraCandidates = [];
 let selectedCameraCandidateCenter = null;
 let latestCameraCandidate = null;
-let cameraQualityFrameCounter = 0;
-let lastCameraPerfSummary = 'Chưa có';
 
 function makeSessionId() {
   return `SES-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
@@ -411,9 +409,9 @@ function updateHTKStabilityGate(result) {
     && span >= CAMERA_STABILITY_MIN_AGE_MS;
 
   if (cameraStableReady) {
-    return { ready: true, reason: `Phiếu ổn định · đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · ${validSamples.length}/4 lần kiểm tra đạt · sẵn sàng chụp`, guideFit };
+    return { ready: true, reason: `Phiếu ổn định · đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · ${validSamples.length}/3 lần kiểm tra đạt · sẵn sàng chụp`, guideFit };
   }
-  return { ready: false, reason: `Đã nhận đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · đang giữ ổn định (${validSamples.length}/4 lần kiểm tra)`, guideFit };
+  return { ready: false, reason: `Đã nhận đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · đang giữ ổn định (${validSamples.length}/3 lần kiểm tra)`, guideFit };
 }
 
 function showWorkflowModal(id) {
@@ -728,31 +726,14 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.030');
+    worker = new Worker('./scanner.worker.js?v=1.1.020');
     worker.onmessage = (event) => {
-      const { id, result, error, type, stage } = event.data || {};
+      const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
       if (!pending) return;
-      if (error) {
-        workerPending.delete(id);
-        pending.reject(new Error(error));
-        return;
-      }
-      // A camera scan first publishes the decoded answers, then completes
-      // optional image annotation/encoding and sends its final result.
-      if (stage === 'recognized') {
-        try {
-          const callbackResult = pending.onStage?.(result);
-          if (callbackResult && typeof callbackResult.catch === 'function') {
-            callbackResult.catch(err => console.warn('Không cập nhật được kết quả nhận dạng sớm:', err));
-          }
-        } catch (err) {
-          console.warn('Không cập nhật được kết quả nhận dạng sớm:', err);
-        }
-        return;
-      }
       workerPending.delete(id);
-      pending.resolve({ type, result });
+      if (error) pending.reject(new Error(error));
+      else pending.resolve({ type, result });
     };
     worker.onerror = (event) => {
       console.error('Scanner worker error:', event.message);
@@ -766,12 +747,12 @@ function initWorker() {
   }
 }
 
-function askWorker(type, bitmap, extra = {}, onStage = null) {
+function askWorker(type, bitmap, extra = {}) {
   initWorker();
   const id = ++workerSeq;
   return new Promise((resolve, reject) => {
-    workerPending.set(id, { resolve, reject, onStage });
-    worker.postMessage({ id, type, bitmap, streamRecognition: typeof onStage === 'function', ...extra }, [bitmap]);
+    workerPending.set(id, { resolve, reject });
+    worker.postMessage({ id, type, bitmap, ...extra }, [bitmap]);
   }).then(v => v.result);
 }
 
@@ -863,24 +844,17 @@ async function addScoreSummaryOverlay(sourceBlob, record) {
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bitmap, 0, alreadyHasBanner ? bannerHeight : 0, width, baseHeight, 0, bannerHeight, width, baseHeight);
       ctx.save();
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, width, bannerHeight);
-      // Keep identity on the first line and put the score directly below it
-      // in the added upper-left band; preserve the printed form title below.
-      const cardX = 18 * scale, cardY = 8 * scale;
-      const cardW = 620 * scale, cardH = 108 * scale;
       ctx.fillStyle = '#fffafa';
-      ctx.fillRect(cardX, cardY, cardW, cardH);
+      ctx.fillRect(0, 0, width, bannerHeight);
       ctx.strokeStyle = 'rgba(198,40,40,.65)';
       ctx.lineWidth = Math.max(1, 1.5 * scale);
-      ctx.strokeRect(cardX, cardY, cardW, cardH);
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#122033';
-      fitText(`SBD: ${record.sbd || '—'}   Mã đề: ${record.examCode || '—'}`, cardX + 16 * scale, cardY + 24 * scale, cardW - 32 * scale, 17 * scale, 850);
+      ctx.strokeRect(8 * scale, 8 * scale, width - 16 * scale, bannerHeight - 16 * scale);
       ctx.fillStyle = red;
-      fitText(`TỔNG ĐIỂM: ${total}`, cardX + 16 * scale, cardY + 75 * scale, 250 * scale, 26 * scale, 900);
-      fitText(`I: ${p1}   II: ${p2}   III: ${p3}`, cardX + 285 * scale, cardY + 75 * scale, cardW - 300 * scale, 14 * scale, 850);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      fitText('TỔNG ĐIỂM', width / 2, 28 * scale, width - 44 * scale, 16 * scale, 900);
+      fitText(total, width / 2, 63 * scale, width - 44 * scale, 34 * scale, 900);
+      fitText(`PHẦN I: ${p1}     PHẦN II: ${p2}     PHẦN III: ${p3}`, width / 2, 101 * scale, width - 34 * scale, 15 * scale, 850);
       ctx.restore();
     } else {
       // Original BGD-TVL score box in the upper-left of the answer sheet.
@@ -904,13 +878,8 @@ async function addScoreSummaryOverlay(sourceBlob, record) {
       fitText(`I: ${p1}   II: ${p2}   III: ${p3}`, cx, y + 68 * sy, boxW - 12 * sx, 10.5 * sy, 800);
       ctx.restore();
     }
-    // The Worker supplies a lossless PNG as an intermediate drawing surface.
-    // Encode the final score overlay only once as JPEG to reduce IndexedDB/export
-    // size without WebP. Keep the original PNG as a compatibility fallback.
-    const jpegOutput = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-    if (jpegOutput && jpegOutput.type === 'image/jpeg') return jpegOutput;
-    const pngFallback = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    return pngFallback || sourceBlob;
+    const output = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    return output || sourceBlob;
   } catch (error) {
     console.warn('Không thể chèn điểm lên ảnh phiếu:', error);
     return sourceBlob;
@@ -1642,50 +1611,18 @@ function parseDecimal(value) {
   return Number.isFinite(number) ? number : null;
 }
 
-function collectRecordMarkStatuses(record) {
-  const statuses = [];
-  for (const state of record?.idStates?.sbd || []) statuses.push(String(state || '').toUpperCase());
-  for (const state of record?.idStates?.code || []) statuses.push(String(state || '').toUpperCase());
-  for (const state of record?.p1Status || []) statuses.push(String(state || '').toUpperCase());
-  for (const row of record?.p2Status || []) for (const state of row || []) statuses.push(String(state || '').toUpperCase());
-  for (const state of record?.p3Status || []) statuses.push(String(state || '').toUpperCase());
-  for (const meta of record?.p3Meta || []) for (const state of meta?.columnStatuses || []) statuses.push(String(state || '').toUpperCase());
-  return statuses.filter(state => ['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(state));
-}
-
-function addMarkStatusWarnings(record, warnings) {
-  const addState = (label, status) => {
-    if (status === 'RESIDUE') addWarningUnique(warnings, `${label}: có dấu vết tẩy; ứng dụng đã chọn ô đậm nhất và tạm tính theo lựa chọn đó, cần rà soát.`);
-    else if (status === 'DOUBLE') addWarningUnique(warnings, `${label}: có nhiều ô được tô rõ; không tự động chọn đáp án, cần giáo viên xác nhận.`);
-    else if (status === 'UNCERTAIN') addWarningUnique(warnings, `${label}: độ đậm/hình dạng nét chưa đủ tin cậy; chưa tự động chọn đáp án.`);
-  };
-  (record?.idStates?.sbd || []).forEach((status, i) => addState(`SBD cột ${i + 1}`, String(status || '').toUpperCase()));
-  (record?.idStates?.code || []).forEach((status, i) => addState(`Mã đề cột ${i + 1}`, String(status || '').toUpperCase()));
-  (record?.p1Status || []).forEach((status, i) => addState(`Phần I câu ${i + 1}`, String(status || '').toUpperCase()));
-  (record?.p2Status || []).forEach((row, q) => (row || []).forEach((status, part) => addState(`Phần II câu ${q + 1}${'abcd'[part]}`, String(status || '').toUpperCase())));
-  (record?.p3Status || []).forEach((status, i) => addState(`Phần III câu ${i + 1}`, String(status || '').toUpperCase()));
-}
-
 function applyIdentityReviewStatus(record, warnings, _sessionRoster, codeProblem) {
-  // Review now includes ink ambiguity and erasure traces as well as code issues.
+  // Keep review focused on an invalid/missing exam code. Duplicate-sheet
+  // fingerprinting/signature checks have been removed as requested.
   const reasons = [];
-  const states = collectRecordMarkStatuses(record);
   if (codeProblem) reasons.push('wrong-code');
-  if (states.includes('DOUBLE')) reasons.push('multiple-marks');
-  if (states.includes('UNCERTAIN')) reasons.push('uncertain-marks');
-  if (states.includes('RESIDUE')) reasons.push('erasure-residue');
   record.reviewReasons = reasons;
   record.needsReview = reasons.length > 0;
   record.reviewReason = reasons[0] || '';
 }
 
 function reviewStatusLabel(record) {
-  const labels = {
-    'wrong-code': 'Sai mã đề',
-    'multiple-marks': 'Tô nhiều ô',
-    'uncertain-marks': 'Chưa rõ lựa chọn',
-    'erasure-residue': 'Có dấu vết tẩy'
-  };
+  const labels = { 'wrong-code': 'Sai mã đề' };
   const reasons = Array.isArray(record.reviewReasons) && record.reviewReasons.length
     ? record.reviewReasons : (record.reviewReason ? [record.reviewReason] : []);
   return reasons.map(reason => labels[reason]).filter(Boolean).join(' · ') || (record.score == null ? 'Chưa tính' : 'Đã chấm');
@@ -1697,12 +1634,7 @@ function scoreRecord(record, addRuntimeWarnings = true) {
   const keys = session?.answerKeys || answerKeys;
   const sessionRoster = session?.rosterSbd || [];
   const subject = record.subject || session?.subject || cfg.subject;
-  const warnings = [...(record.baseWarnings || [])].filter(w =>
-    !/(?:Số báo danh sai định dạng|Số báo danh không có trong danh sách|Trùng số báo danh)/i.test(String(w))
-    && !/^(?:SBD|Mã đề) cột \d+:/i.test(String(w))
-    && !/^Phần (?:I|II|III) câu \d+/i.test(String(w))
-  );
-  addMarkStatusWarnings(record, warnings);
+  const warnings = [...(record.baseWarnings || [])].filter(w => !/(?:Số báo danh sai định dạng|Số báo danh không có trong danh sách|Trùng số báo danh)/i.test(String(w)));
   const rawCode = String(record.examCode ?? '').trim();
   // Missing, malformed or unconfigured exam codes are the only code-related
   // condition that triggers the review status.
@@ -1878,7 +1810,6 @@ function resultFromScan(scan, id, filename, context = {}) {
   const record = {
     id, filename, createdAt: new Date().toISOString(), sessionId: context.sessionId || activeSessionId, subject: context.subject || config.subject, formType: context.formType || activeFormType || 'BGD-TVL',
     room: String(context.room || ''), className: String(context.className || ''),
-    classificationMode: context.classificationMode === 'class' ? 'class' : (context.classificationMode === 'room' ? 'room' : (context.className && !context.room ? 'class' : 'room')),
     sbd: answers.sbd || '', sbdRequired: context.sbdRequired !== false, examCode: answers.examCode || '', scanValid: !!scan.valid,
     p1: answers.p1 || Array(40).fill(null), p1Status: answers.p1Status || [],
     p2: answers.p2 || Array.from({ length: 8 }, () => Array(4).fill(null)), p2Status: answers.p2Status || [],
@@ -1886,7 +1817,6 @@ function resultFromScan(scan, id, filename, context = {}) {
     p3: Array.from({ length: 6 }, (_, q) => String(answers.p3?.[q] ?? '').trim()),
     p3Status: answers.p3Status || [],
     p3Meta: Array.from({ length: 6 }, (_, q) => answers.p3Meta?.[q] || null),
-    idStates: answers.idStates || { sbd: [], code: [] },
     diagnostics: answers.diagnostics || {},
     baseWarnings: [...(scan.warnings || [])], warnings: [],
     manualEdited: false
@@ -1962,7 +1892,7 @@ function hasAnyScoringKeyData(key, exceptionRaw) {
 }
 
 function getScanRefusalMessage(scan, answerKeyMap, exceptionMap, readSbd = true) {
-  if (!scan?.valid) return scan?.warnings?.[0] || 'Chưa nhận diện được phiếu đầy đủ 4 góc. Kiểm tra và quét lại!';
+  if (!scan?.valid) return 'Chưa nhận diện được phiếu đầy đủ 4 góc. Kiểm tra và quét lại!';
   const answers = scan.answers || {};
   const states = answers.idStates || {};
   const codeReadable = isReadableIdentityDigits(answers.examCode, 4, states.code || []);
@@ -2015,20 +1945,11 @@ function loadScanSbdPreference() {
   } catch (_) { toggle.checked = true; }
 }
 
-function waitForNextPaint() {
-  return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-}
-
 async function processPhoto(bitmap, originalBlob, filename, options = {}) {
   if (scanBusy) { bitmap.close?.(); toast('Đang xử lý phiếu trước.'); return null; }
   scanBusy = true;
   hideCameraResultBanner();
-  const processStartedAt = performance.now();
   $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đang căn chỉnh và đọc ô…</span>';
-  let earlyRecord = null;
-  let earlyRefusal = '';
-  let earlyStagePromise = null;
-  let earlyScoreVisibleMs = null;
   try {
     const id = options.id || recordId();
     const previousRecord = records.find(r => r.id === id);
@@ -2046,189 +1967,57 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
       : (options.preserveContext && previousRecord
           ? (previousRecord.sbdRequired !== undefined ? previousRecord.sbdRequired !== false : !!previousRecord.sbd)
           : true);
-    const makeRecordContext = () => options.preserveContext && previousRecord
-      ? { room: previousRecord.room, className: previousRecord.className, classificationMode: previousRecord.classificationMode || (previousRecord.className && !previousRecord.room ? 'class' : 'room'), formType, sbdRequired: readSbd,
-          sessionId: sessionIdForScan, subject: scanSubject }
-      : { room: $('scanRoom')?.value.trim() || '', className: $('scanClass')?.value.trim() || '', classificationMode: scanGroupMode, formType,
-          sessionId: sessionIdForScan, subject: scanSubject, sbdRequired: readSbd };
-    // Camera context is frozen with the captured frame; image-file workflows
-    // retain their prior behavior and read room/class context after scanning.
-    const earlyContext = options.cameraCapture ? makeRecordContext() : null;
-    const publishRecognized = options.cameraCapture ? partialScan => {
-      earlyStagePromise = (async () => {
-        // The worker calls this immediately after answer reading, before drawing
-        // or encoding either diagnostic image. Only a fully valid scan enters
-        // this early-publish path; the ordinary refusal checks remain unchanged.
-        const refusal = getScanRefusalMessage(
-          partialScan,
-          scanKeys,
-          sessionForScan?.scoringExceptions || scoringExceptions,
-          readSbd
-        );
-        if (refusal) {
-          earlyRefusal = refusal;
-          lastCameraIdentityRejected = true;
-          showCameraIdentityError(refusal);
-          $('qualityStatus').classList.remove('good');
-          $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${escapeHtml(refusal)} · chưa lưu kết quả</span>`;
-          return;
-        }
-
-        const record = resultFromScan(partialScan, id, filename || 'phieu.jpg', earlyContext);
-        if (options.cameraCapture && options.readSbd === false) record.sbd = '';
-        record.filename = recordImageBaseName(record);
-        const scanRoster = sessionForScan?.rosterSbd || rosterSbd;
-        const scanKeySet = sessionForScan?.answerKeys || scanKeys;
-        applyIdentityReviewStatus(record, record.warnings, scanRoster,
-          !/^\d{4}$/.test(String(record.examCode || '')) || !Object.prototype.hasOwnProperty.call(scanKeySet, normalizeCode(record.examCode)));
-
-        const previousIndex = records.findIndex(item => item.id === id);
-        if (previousIndex >= 0) records[previousIndex] = record;
-        else records.push(record);
-        earlyRecord = record;
-
-        // Publish the actual score immediately. Persistence and image work are
-        // deliberately moved after two paint frames so the browser can render it.
-        $('qualityStatus').classList.add('good');
-        $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đã đọc xong · đang hoàn thiện ảnh phiếu…</span>';
-        renderLastScan(record, null, true);
-        showCameraResultBanner(record);
-        playBeep();
-        toast(record.score == null
-          ? (record.needsReview ? `Đã đọc phiếu ${record.sbd || ''}; cần kiểm tra thông tin.` : 'Đã đọc phiếu; chưa đủ dữ liệu để tính điểm.')
-          : `Đã chấm ${record.sbd || 'chưa rõ SBD'} · ${record.score.toFixed(2)} điểm${record.needsReview ? ` · ${reviewStatusLabel(record)}` : ''}.`);
-        await waitForNextPaint();
-        earlyScoreVisibleMs = performance.now() - processStartedAt;
-        cameraPostScanReadyAt = Date.now() + CAMERA_POST_SCAN_COOLDOWN_MS;
-        saveState();
-        updateScanCounters();
-        if ($('recognitionPerf')) {
-          const recognitionMs = Math.round(partialScan.perf?.recognitionMs ?? earlyScoreVisibleMs);
-          $('recognitionPerf').textContent = `Điểm đã hiện ${Math.round(earlyScoreVisibleMs)} ms · nhận dạng ${recognitionMs} ms · đang hoàn thiện ảnh…`;
-        }
-
-      })();
-      return earlyStagePromise;
-    } : null;
-
-    const scan = await askWorker('scan', bitmap, {
-      ...(Number.isInteger(options.orientation) ? { orientation: options.orientation } : {}),
-      ...(options.selectedCandidate?.corners?.length === 4 ? { selectedCandidate: options.selectedCandidate } : {}),
-      activeCounts: { p1: scanConfig.p1, p2: scanConfig.p2, p3: scanConfig.p3 },
-      answerKeys: clone(scanKeys), formType, readSbd
-    }, publishRecognized);
-    if (earlyStagePromise) await earlyStagePromise;
-
+    const scan = await askWorker('scan', bitmap, { ...(Number.isInteger(options.orientation) ? { orientation: options.orientation } : {}), ...(options.selectedCandidate?.corners?.length === 4 ? { selectedCandidate: options.selectedCandidate } : {}), activeCounts: { p1: scanConfig.p1, p2: scanConfig.p2, p3: scanConfig.p3 }, answerKeys: clone(scanKeys), formType, readSbd });
     const sbdRequired = readSbd;
-    const refusalMessage = earlyRefusal || getScanRefusalMessage(
+    const refusalMessage = getScanRefusalMessage(
       scan,
       scanKeys,
       sessionForScan?.scoringExceptions || scoringExceptions,
       sbdRequired
     );
-    if (refusalMessage && scan?.perf && $('recognitionPerf')) {
-      const p = scan.perf;
-      const roiText = Number.isFinite(p.candidateFrameAreaRatio) ? ` · ROI ${Math.round(p.candidateFrameAreaRatio * 100)}%` : '';
-      const sharpText = Number.isFinite(p.captureSharpness) ? ` · nét ${Math.round(p.captureSharpness)}/16` : '';
-      $('recognitionPerf').textContent = `Từ chối sau ${Math.round(p.totalMs || 0)} ms${roiText}${sharpText} · ngưỡng ${Math.round(p.thresholdMapMs || 0)} · thành phần ${Math.round(p.componentsMs || 0)} · ghép ${Math.round(p.candidateSearchMs || 0)} · nắn ${Math.round(p.warpMs || 0)} · đọc ${Math.round(p.answerReadMs || 0)} · mã hóa ${Math.round(p.encodeMs || 0)} ms`;
-    }
     if (refusalMessage) {
       if (options.cameraCapture) {
         lastCameraIdentityRejected = true;
-        if (!earlyRefusal) showCameraIdentityError(refusalMessage);
+        showCameraIdentityError(refusalMessage);
         $('qualityStatus').classList.remove('good');
         $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${escapeHtml(refusalMessage)} · chưa lưu kết quả</span>`;
       } else {
         toast(refusalMessage, 5200);
       }
+      // Reject before creating a record or persisting original/warped/annotated images.
       return null;
     }
-
-    const context = earlyRecord ? earlyContext : makeRecordContext();
-    const record = earlyRecord || resultFromScan(scan, id, filename || 'phieu.jpg', context);
-    record.filename = recordImageBaseName(record);
-    if (!earlyRecord) {
-      if (options.cameraCapture && options.readSbd === false) record.sbd = '';
-      const scanRoster = sessionForScan?.rosterSbd || rosterSbd;
-      const scanKeySet = sessionForScan?.answerKeys || scanKeys;
-      applyIdentityReviewStatus(record, record.warnings, scanRoster,
-        !/^\d{4}$/.test(String(record.examCode || '')) || !Object.prototype.hasOwnProperty.call(scanKeySet, normalizeCode(record.examCode)));
-    }
-
+    const context = options.preserveContext && previousRecord
+      ? { room: previousRecord.room, className: previousRecord.className, formType, sbdRequired: readSbd,
+          sessionId: sessionIdForScan, subject: scanSubject }
+      : { room: $('scanRoom')?.value.trim() || '', className: $('scanClass')?.value.trim() || '', formType,
+          sessionId: sessionIdForScan, subject: scanSubject, sbdRequired: readSbd };
+    const record = resultFromScan(scan, id, filename || 'phieu.jpg', context);
+    if (options.cameraCapture && options.readSbd === false) record.sbd = '';
+    const scanRoster = sessionForScan?.rosterSbd || rosterSbd;
+    const scanKeySet = sessionForScan?.answerKeys || scanKeys;
+    applyIdentityReviewStatus(record, record.warnings, scanRoster, !/^\d{4}$/.test(String(record.examCode || '')) || !Object.prototype.hasOwnProperty.call(scanKeySet, normalizeCode(record.examCode)));
     const baseOverlayBlob = scan.overlayBlob || scan.warpedBlob || originalBlob;
-    const overlayStart = performance.now();
     const overlayBlob = await addScoreSummaryOverlay(baseOverlayBlob, record);
-    options.overlayMs = performance.now() - overlayStart;
-    const dbStart = performance.now();
-    await putImage(id, originalBlob, overlayBlob, scan.warpedBlob || null, record.filename, formType);
-    options.dbSaveMs = performance.now() - dbStart;
-
-    if (!earlyRecord) {
-      const previousIndex = records.findIndex(item => item.id === id);
-      if (previousIndex >= 0) records[previousIndex] = record;
-      else records.push(record);
-      recalculateAll();
-    } else {
-      // A camera record is already scored and persisted before this point.
-      // Do not rescore every stored sheet or rebuild the results table here.
-      if (scan?.perf) {
-        record.diagnostics ||= {};
-        record.diagnostics.performance = { ...(record.diagnostics.performance || {}), ...scan.perf };
-      }
-      updateScanCounters();
-      // Persist the completed timing diagnostics after image work, not before
-      // the score has been painted on screen.
-      saveState();
-    }
-    await renderLastScan(records.find(item => item.id === id) || record, overlayBlob);
+    await putImage(id, originalBlob, overlayBlob, scan.warpedBlob || null, filename || 'phieu.jpg', formType);
+    const previousIndex = records.findIndex(r => r.id === id);
+    if (previousIndex >= 0) records[previousIndex] = record;
+    else records.push(record);
+    recalculateAll(); updateScanCounters(); await renderLastScan(records.find(r => r.id === id) || record, overlayBlob);
     $('qualityStatus').classList.add('good');
-    $('qualityStatus').innerHTML = options.cameraCapture
-      ? '<span class="status-dot"></span><span>Đã chấm xong · tạm khóa chụp 5 giây</span>'
-      : '<span class="status-dot"></span><span>Đã chấm xong</span>';
-    if (!earlyRecord) {
-      showCameraResultBanner(record);
-      playBeep();
-      toast(record.score == null
-        ? (record.needsReview ? `Đã lưu ảnh ${filename || ''}; kiểm tra thông tin phiếu.` : `Đã lưu ảnh ${filename || ''}; chưa đủ dữ liệu để tính điểm.`)
-        : `Đã chấm ${record.sbd || 'chưa rõ SBD'} · ${record.score.toFixed(2)} điểm${record.needsReview ? ` · ${reviewStatusLabel(record)}` : ''}.`);
-    }
-    if (scan?.perf && $('recognitionPerf')) {
-      const p = scan.perf;
-      const recognitionMs = Math.round(p.recognitionMs ?? p.totalMs ?? 0);
-      const workerPostReadMs = Math.max(0, Math.round((p.totalMs || 0) - (p.recognitionMs || p.totalMs || 0)));
-      const cp = options.capturePerf || {};
-      const captureText = Number.isFinite(cp.parallelPrepMs)
-        ? ` · chép khung ${Math.round(cp.frameCopyMs || 0)} ms · chuẩn bị song song ${Math.round(cp.parallelPrepMs)} ms (JPEG ${Math.round(cp.jpegEncodeMs || 0)} / bitmap ${Math.round(cp.bitmapCreateMs || 0)})`
-        : '';
-      const roiText = Number.isFinite(p.candidateFrameAreaRatio) ? ` · ROI ${Math.round(p.candidateFrameAreaRatio * 100)}%` : '';
-      const sharpText = Number.isFinite(p.captureSharpness) ? ` · nét ${Math.round(p.captureSharpness)}/16` : '';
-      $('recognitionPerf').textContent = `Điểm ${Math.round(earlyScoreVisibleMs ?? (performance.now() - processStartedAt))} ms · nhận dạng ${recognitionMs} ms · Worker tổng ${Math.round(p.totalMs || 0)} ms (vẽ+mã hóa sau đọc ${workerPostReadMs} ms) · ghi điểm ${Math.round(options.overlayMs || 0)} ms · lưu ảnh ${Math.round(options.dbSaveMs || 0)} ms${captureText}${roiText}${sharpText} · ngưỡng ${Math.round(p.thresholdMapMs || 0)} · thành phần ${Math.round(p.componentsMs || 0)} · ghép ${Math.round(p.candidateSearchMs || 0)} · nắn ${Math.round(p.warpMs || 0)} · đọc ${Math.round(p.answerReadMs || 0)} · encode ${Math.round(p.encodeMs || 0)} ms`;
-    }
+    $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đã chấm xong</span>';
+    showCameraResultBanner(record);
+    playBeep();
+    toast(record.score == null ? (record.needsReview ? `Đã lưu ảnh ${filename || ''}; kiểm tra thông tin phiếu.` : `Đã lưu ảnh ${filename || ''}; chưa đủ dữ liệu để tính điểm.`) : `Đã chấm ${record.sbd || 'chưa rõ SBD'} · ${record.score.toFixed(2)} điểm${record.needsReview ? ` · ${reviewStatusLabel(record)}` : ''}.`);
     return record;
   } catch (err) {
     console.error(err);
-    if (earlyStagePromise) {
-      try { await earlyStagePromise; } catch (_) { /* Preserve the original scan/worker error. */ }
-    }
-    if (earlyRecord) {
-      // Recognition and scoring are already complete. Preserve that result if
-      // optional annotation/encoding failed; at minimum persist the original.
-      try {
-        await putImage(earlyRecord.id, originalBlob, originalBlob, null, earlyRecord.filename || recordImageBaseName(earlyRecord), earlyRecord.formType || 'BGD-TVL');
-        await renderLastScan(earlyRecord, originalBlob);
-        updateScanCounters();
-      } catch (saveError) { console.warn('Không lưu được ảnh gốc của phiếu:', saveError); }
-      $('qualityStatus').classList.add('good');
-      $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đã có điểm · ảnh chi tiết chưa hoàn thiện</span>';
-      if ($('recognitionPerf')) $('recognitionPerf').textContent = `Điểm ${Math.round(earlyScoreVisibleMs ?? (performance.now() - processStartedAt))} ms · hậu xử lý ảnh gặp lỗi`;
-      toast('Phiếu đã được chấm; phần ảnh đánh dấu chưa hoàn tất.');
-      return earlyRecord;
-    }
     toast('Không xử lý được ảnh: ' + err.message);
     $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Lỗi xử lý ảnh</span>';
     return null;
   } finally { scanBusy = false; }
 }
+
 function recordsForLastScanPreview(record) {
   const sessionId = record?.sessionId || activeSessionId;
   return records
@@ -2252,7 +2041,7 @@ async function navigateLastScan(direction) {
     const image = await getImage(next.id);
     const baseBlob = image?.overlay || image?.warped || image?.original || null;
     const blob = await addScoreSummaryOverlay(baseBlob, next);
-    if (image && blob && blob !== baseBlob) await putImage(next.id, image.original, blob, image.warped, next.filename || recordImageBaseName(next), next.formType || image.formType || 'BGD-TVL');
+    if (image && blob && blob !== baseBlob) await putImage(next.id, image.original, blob, image.warped, image.filename, next.formType || image.formType || 'BGD-TVL');
     await renderLastScan(next, blob);
   } catch (error) {
     console.error(error);
@@ -2260,7 +2049,7 @@ async function navigateLastScan(direction) {
   }
 }
 
-async function renderLastScan(record, blob, imagePending = false) {
+async function renderLastScan(record, blob) {
   const host = $('lastScanCard');
   if (!record) {
     lastScanRecordId = null;
@@ -2282,7 +2071,7 @@ async function renderLastScan(record, blob, imagePending = false) {
     : '—';
   const imageMarkup = url
     ? `<img alt="Ảnh phiếu đã chấm" src="${url}" data-object-url="${url}">`
-    : `<div class="last-scan-no-image">${imagePending ? 'Đang hoàn thiện ảnh phiếu…' : 'Không còn ảnh lưu cho phiếu này'}</div>`;
+    : '<div class="last-scan-no-image">Không còn ảnh lưu cho phiếu này</div>';
 
   host.innerHTML = `
     <div class="last-scan-nav" aria-label="Điều hướng phiếu đã chấm">
@@ -2329,13 +2118,7 @@ function updateQualityUI(result) {
   $('captureBtn').disabled = !cameraStream || !result.ok || scanBusy || captureCooldownActive;
   const expectedMarkers = Number(result.expectedFiducials) || (result.formType === 'BGD-HTK' ? 10 : 8);
   $('markerQuality').textContent = result.fiducialCount ? `${result.fiducialCount}/${expectedMarkers} mốc ngoài · ${result.formLabel || FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : result.markerCount ? `${result.markerCount} ứng viên · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : `Chưa thấy mốc · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}`;
-  if (Number.isFinite(result.sharpness)) $('sharpnessQuality').textContent = `${result.sharpness} · ảnh xem trước`;
-  if (result.perf) {
-    const p = result.perf;
-    lastCameraPerfSummary = `Tổng ${Math.round(p.totalMs || 0)} ms · ảnh ${Math.round(p.resizeMs || 0)} · xám ${Math.round(p.grayscaleMs || 0)} · ngưỡng ${Math.round(p.thresholdMapMs || 0)} · vùng đen ${Math.round(p.componentsMs || 0)} · ghép góc ${Math.round(p.candidateSearchMs || 0)} ms`;
-    const perfEl = $('recognitionPerf');
-    if (perfEl) perfEl.textContent = lastCameraPerfSummary;
-  }
+  $('sharpnessQuality').textContent = result.sharpness ? `${result.sharpness} · ảnh xem trước` : 'Chưa có';
   const matched = Number(result.matchedCornerCount ?? (result.selectedCandidate ? 4 : 0));
   $('alignQuality').textContent = `${matched}/4 góc · ${guideFit.count}/4 ô trong vùng`;
   // Camera input remains in the native orientation supplied by the device.
@@ -2492,8 +2275,6 @@ async function startCamera() {
     $('captureBtn').disabled = true;
     try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); } catch (_) {}
     autoLocked = false; stableSince = 0; badQualityFrames = 0;
-    cameraQualityFrameCounter = 0; lastCameraPerfSummary = 'Đang đo…';
-    if ($('recognitionPerf')) $('recognitionPerf').textContent = lastCameraPerfSummary;
     cameraPostScanReadyAt = 0; autoCaptureBlockedUntil = 0;
     resetHTKStability();
     clearTimeout(qualityTimer);
@@ -2507,17 +2288,12 @@ async function startCamera() {
 
 async function pollCameraQuality() {
   if (!cameraStream || !$('cameraVideo').videoWidth) return;
-  const pollStartedAt = performance.now();
-  if (qualityBusy || scanBusy) { qualityTimer = setTimeout(pollCameraQuality, 140); return; }
+  if (qualityBusy || scanBusy) { qualityTimer = setTimeout(pollCameraQuality, 90); return; }
   qualityBusy = true;
   try {
     const bitmap = await createImageBitmap($('cameraVideo'));
     const formType = getActiveFormType();
-    // Sharpness is informational in live preview, so calculate it every fourth
-    // sample rather than spending CPU on every geometry frame.
-    cameraQualityFrameCounter++;
-    const measureSharpness = cameraQualityFrameCounter % 4 === 0;
-    const result = await askWorker('quality', bitmap, { formType, measureSharpness,
+    const result = await askWorker('quality', bitmap, { formType,
       ...(selectedCameraCandidateCenter ? { selectedCenter: selectedCameraCandidateCenter } : {}) });
 
     const gate = updateHTKStabilityGate(result);
@@ -2560,12 +2336,7 @@ async function pollCameraQuality() {
     console.warn('Quality loop:', err);
   } finally {
     qualityBusy = false;
-    if (cameraStream) {
-      // Target 280 ms between poll starts, not 280 ms after completion. On
-      // slower phones this schedules the next pass as soon as the worker frees.
-      const elapsed = performance.now() - pollStartedAt;
-      qualityTimer = setTimeout(pollCameraQuality, Math.max(25, CAMERA_QUALITY_INTERVAL_MS - elapsed));
-    }
+    if (cameraStream) qualityTimer = setTimeout(pollCameraQuality, CAMERA_QUALITY_INTERVAL_MS);
   }
 }
 
@@ -2600,49 +2371,49 @@ async function captureAndScan(fromAuto = false) {
   if (cooldownRemaining > 0) { toast(`Camera tạm khóa · vui lòng chờ ${Math.ceil(cooldownRemaining / 1000)} giây.`); return; }
   if (retryRemaining > 0) { toast(`Vui lòng chờ ${Math.ceil(retryRemaining / 1000)} giây rồi thử lại.`); return; }
   if (!cameraStableReady) {
-    toast('Phiếu chưa ổn định đủ 2/4 lần kiểm tra trong ít nhất 800 ms. Hãy giữ máy và phiếu yên thêm một chút.');
+    toast('Phiếu chưa ổn định đủ 2/3 lần kiểm tra trong ít nhất 800 ms. Hãy giữ máy và phiếu yên thêm một chút.');
     return;
   }
   const video = $('cameraVideo');
   const canvas = $('cameraCanvas');
-  // Freeze one native-resolution frame. JPEG persistence and the scan bitmap
-  // are independent reads of this immutable canvas, so prepare them in parallel.
-  const captureStartedAt = performance.now();
+  // Copy the native video pixels 1:1. No rotate, flip, crop or portrait canvas.
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
   const ctx = canvas.getContext('2d', { alpha: false });
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  const frameCopyMs = performance.now() - captureStartedAt;
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.94));
+  if (!blob) { toast('Không tạo được ảnh từ camera.'); return; }
   const candidateForScan = latestCameraCandidate?.corners?.length === 4
     ? { corners: latestCameraCandidate.corners.map(point => ({ x: point.x, y: point.y })) } : null;
   if (!candidateForScan) { toast('Chưa xác nhận được đủ 4 góc của phiếu. Chọn phiếu hoặc căn chỉnh lại.'); return; }
 
-  // Start both asynchronous reads before waiting for either one.
-  const prepStartedAt = performance.now();
-  let jpegEncodeMs = 0, bitmapCreateMs = 0;
-  const blobPromise = new Promise(resolve => {
-    const started = performance.now();
-    canvas.toBlob(blob => { jpegEncodeMs = performance.now() - started; resolve(blob); }, 'image/jpeg', 0.94);
-  });
-  const bitmapPromise = (async () => {
-    const started = performance.now();
-    const result = await createImageBitmap(canvas);
-    bitmapCreateMs = performance.now() - started;
-    return result;
-  })();
-  const [blob, bitmap] = await Promise.all([blobPromise, bitmapPromise]);
-  const capturePerf = {
-    frameCopyMs,
-    jpegEncodeMs,
-    bitmapCreateMs,
-    parallelPrepMs: performance.now() - prepStartedAt
+  const selectedCenter = {
+    x: latestCameraCandidate.center?.x ?? candidateForScan.corners.reduce((sum, point) => sum + point.x, 0) / 4,
+    y: latestCameraCandidate.center?.y ?? candidateForScan.corners.reduce((sum, point) => sum + point.y, 0) / 4,
+    corners: candidateForScan.corners
   };
-  if (!blob) { bitmap.close?.(); toast('Không tạo được ảnh từ camera.'); return; }
+  const qualityBitmap = await createImageBitmap(canvas);
+  const finalQuality = await askWorker('captureQuality', qualityBitmap, {
+    formType: getActiveFormType(), selectedCenter
+  });
+  const finalGuideFit = getGuideCornerContainment(finalQuality.selectedCandidate);
+  if (!finalQuality.ok || finalGuideFit.count < 3) {
+    const finalReason = !finalQuality.ok
+      ? (finalQuality.reason || 'Ảnh chụp chưa đạt chất lượng')
+      : `Chỉ có ${finalGuideFit.count}/4 ô vuông góc nằm trong vùng căn chỉnh · cần ít nhất 3/4. Hãy đặt phiếu đúng khung.`;
+    autoLocked = false;
+    autoCaptureBlockedUntil = Date.now() + 1200;
+    resetHTKStability();
+    $('captureBtn').disabled = true;
+    $('qualityStatus').classList.remove('good');
+    $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${escapeHtml(finalReason)}</span>`;
+    $('sharpnessQuality').textContent = `${finalQuality.sharpness || 0} · ảnh chụp cuối`;
+    toast(finalReason, 4200);
+    return;
+  }
 
-  // The final captured bitmap is validated and scanned in one worker task.
-  // This removes the previous full 720px captureQuality geometry pass; the
-  // scan worker rechecks 4 corners, fiducials and sharpness before reading.
+  const bitmap = await createImageBitmap(canvas);
   selectedCameraCandidateCenter = null;
   latestCameraCandidate = null;
   cameraCandidates = [];
@@ -2652,7 +2423,7 @@ async function captureAndScan(fromAuto = false) {
   lastCameraIdentityRejected = false;
   const scannedRecord = await processPhoto(bitmap, blob, `camera_${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, {
     orientation: 0, selectedCandidate: candidateForScan, cameraCapture: true,
-    readSbd: $('scanSbdMode')?.checked !== false, capturePerf
+    readSbd: $('scanSbdMode')?.checked !== false
   });
   autoLocked = true;
   stableSince = 0;
@@ -2667,15 +2438,12 @@ async function captureAndScan(fromAuto = false) {
     return;
   }
   if (scannedRecord) {
-    if (!cameraPostScanReadyAt || cameraPostScanReadyAt <= 0) cameraPostScanReadyAt = Date.now() + CAMERA_POST_SCAN_COOLDOWN_MS;
+    cameraPostScanReadyAt = Date.now() + CAMERA_POST_SCAN_COOLDOWN_MS;
     autoCaptureBlockedUntil = 0;
     autoLocked = true;
     $('captureBtn').disabled = true;
     $('qualityStatus').classList.add('good');
-    const cooldownLeft = Math.max(0, cameraPostScanReadyAt - Date.now());
-    $('qualityStatus').innerHTML = cooldownLeft > 0
-      ? `<span class="status-dot"></span><span>Đã chấm xong · tạm khóa chụp ${Math.ceil(cooldownLeft / 1000)} giây</span>`
-      : '<span class="status-dot"></span><span>Đã chấm xong · có thể quét phiếu tiếp theo</span>';
+    $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đã chấm xong · tạm khóa chụp 5 giây</span>';
   } else {
     autoLocked = false;
     autoCaptureBlockedUntil = Date.now() + 1400;
@@ -2854,7 +2622,7 @@ async function viewScannedImage(recordId) {
     const baseBlob = item?.overlay || item?.warped || item?.original;
     if (!baseBlob) { toast('Phiếu này không còn ảnh lưu trong bộ nhớ.'); return; }
     const blob = await addScoreSummaryOverlay(baseBlob, record);
-    if (item && blob !== baseBlob) await putImage(recordId, item.original, blob, item.warped, record.filename || recordImageBaseName(record), record.formType || item.formType || 'BGD-TVL');
+    if (item && blob !== baseBlob) await putImage(recordId, item.original, blob, item.warped, item.filename, record.formType || item.formType || 'BGD-TVL');
     const view = $('resultImageModal');
     const img = $('resultImagePreview');
     const title = $('resultImageTitle');
@@ -2863,16 +2631,8 @@ async function viewScannedImage(recordId) {
     resultImageObjectUrl = URL.createObjectURL(blob);
     img.src = resultImageObjectUrl;
     title.textContent = `Ảnh đã chấm · ${FORM_TYPES[record.formType || 'BGD-TVL']} · SBD ${record.sbd || 'chưa rõ'} · Mã đề ${record.examCode || 'chưa rõ'}`;
-    const baseImageNote = item?.overlay
-      ? `Điểm: ${record.score == null ? 'chưa tính' : `${record.score.toFixed(2)}/${Number(record.maxScore ?? 10).toFixed(2)}`} · Chú giải: xanh = đúng; đỏ = sai; vàng (~) = chọn ô đậm nhất nhưng có dấu vết tẩy; đỏ (!) = nhiều ô tô rõ, chưa chọn; tím (?) = chưa đủ căn cứ.`
+    note.textContent = item?.overlay ? `Điểm: ${record.score == null ? 'chưa tính' : `${record.score.toFixed(2)}/${Number(record.maxScore ?? 10).toFixed(2)}`} · Ảnh có lớp đánh dấu nhận dạng.`
       : item?.warped ? 'Không có ảnh overlay; đang hiển thị ảnh đã căn chỉnh.' : 'Không có ảnh overlay; đang hiển thị ảnh gốc.';
-    const markDetails = Array.isArray(record.diagnostics?.markReviewDetails) ? record.diagnostics.markReviewDetails : [];
-    const detailLines = markDetails.slice(0, 12).map(d =>
-      `${d.label}: ${d.status} · đậm ${Number(d.top || 0).toFixed(3)}/${Number(d.second || 0).toFixed(3)} · tỷ lệ ${Number(d.scoreRatio || 0).toFixed(2)} · phủ ${Number(d.coverageRatio || 0).toFixed(2)} · nét ${Number(d.textureDensityRatio || 0).toFixed(2)}`
-    );
-    note.textContent = detailLines.length
-      ? `${baseImageNote}\nChỉ số rà soát (tối đa 12 vị trí):\n${detailLines.join('\n')}`
-      : baseImageNote;
     view.classList.add('show');
     view.setAttribute('aria-hidden', 'false');
   } catch (error) {
@@ -2925,7 +2685,7 @@ function openEdit(id) {
       const expectedText = String(recordKey?.p3?.[q] ?? '').trim() || 'CHƯA NHẬP';
       const detail = record.p3Details?.[q];
       const matchText = detail?.result === 'CORRECT' ? 'KHỚP' : detail?.result === 'WRONG' ? 'SAI' : detail?.result === 'NO_READ' ? 'CHƯA ĐỌC' : 'THIẾU ĐÁP ÁN';
-      const meta = record.p3Meta?.[q] || {}; const cols = meta.candidateTokensByColumn || meta.tokensByColumn || meta.candidateDigitsByColumn || meta.digitsByColumn || []; const states = meta.columnStatuses || meta.digitStatuses || []; const colRead = cols.map((v, i) => v == null ? '·' : states[i] === 'RESIDUE' ? `${v}~` : ['UNCERTAIN', 'DOUBLE'].includes(states[i]) ? `${v}?` : v).join(' | '); const guessText = meta.candidateAnswer ? ` · Dự đoán: ${escapeHtml(meta.candidateAnswer)}` : '';
+      const meta = record.p3Meta?.[q] || {}; const cols = meta.candidateTokensByColumn || meta.tokensByColumn || meta.candidateDigitsByColumn || meta.digitsByColumn || []; const states = meta.columnStatuses || meta.digitStatuses || []; const colRead = cols.map((v, i) => v == null ? '·' : ['UNCERTAIN', 'DOUBLE'].includes(states[i]) ? `${v}?` : v).join(' | '); const guessText = meta.candidateAnswer ? ` · Dự đoán: ${escapeHtml(meta.candidateAnswer)}` : '';
       html += `<label>Câu ${q + 1}<small class="p3-audit">Bốn cột lựa chọn: [${escapeHtml(colRead || '—')}]${guessText} · Đáp án: ${escapeHtml(expectedText)} · Đọc: ${escapeHtml(record.p3?.[q] || '—')} · ${matchText}</small><input data-edit-p3="${q}" maxlength="4" value="${escapeHtml(record.p3?.[q] || '')}" inputmode="decimal"></label>`;
     }
     html += '</div></div>';
@@ -2943,12 +2703,6 @@ async function saveEditedRecord() {
   const record = records.find(r => r.id === currentEditId);
   if (!record) return;
   const recordConfig = getRecordConfig(record);
-  const previous = {
-    sbd: record.sbd, examCode: record.examCode,
-    p1: [...(record.p1 || [])],
-    p2: (record.p2 || []).map(row => [...(row || [])]),
-    p3: [...(record.p3 || [])]
-  };
   record.sbd = normalizeSbd($('editSbd').value);
   record.examCode = $('editCode').value.trim();
   record.room = $('editRoom').value.trim();
@@ -2962,24 +2716,8 @@ async function saveEditedRecord() {
   });
   record.p3 = Array(6).fill('');
   document.querySelectorAll('[data-edit-p3]').forEach(el => { record.p3[Number(el.dataset.editP3)] = el.value.trim(); });
-  record.idStates = record.idStates || { sbd: [], code: [] };
-  if (record.sbd !== previous.sbd) record.idStates.sbd = Array(8).fill('MANUAL');
-  if (record.examCode !== previous.examCode) record.idStates.code = Array(4).fill('MANUAL');
-  record.p1Status = record.p1Status || [];
-  record.p2Status = record.p2Status || [];
-  record.p3Status = record.p3Status || [];
-  for (let q = 0; q < record.p1.length; q++) if (String(record.p1[q] ?? '') !== String(previous.p1[q] ?? '')) record.p1Status[q] = 'MANUAL';
-  for (let q = 0; q < record.p2.length; q++) for (let j = 0; j < 4; j++) if (record.p2[q]?.[j] !== previous.p2[q]?.[j]) {
-    record.p2Status[q] = record.p2Status[q] || [];
-    record.p2Status[q][j] = 'MANUAL';
-  }
-  for (let q = 0; q < record.p3.length; q++) if (String(record.p3[q] ?? '') !== String(previous.p3[q] ?? '')) {
-    record.p3Status[q] = 'MANUAL';
-    if (record.p3Meta[q]) record.p3Meta[q].columnStatuses = (record.p3Meta[q].columnStatuses || []).map(() => 'MANUAL');
-  }
   record.manualEdited = true;
   record.scanValid = true;
-  record.filename = recordImageBaseName(record);
   record.baseWarnings = (record.baseWarnings || []).filter(w => !/cần xác nhận lại|cần xác nhận Đúng\/Sai|cần xác nhận đáp án ngắn|Số báo danh|Mã đề|Phần I câu|Phần II câu|Phần III câu/.test(w));
   recalculateAll();
   try {
@@ -2987,7 +2725,7 @@ async function saveEditedRecord() {
     const baseBlob = item?.overlay || item?.warped || item?.original || null;
     if (item && baseBlob) {
       const updatedOverlay = await addScoreSummaryOverlay(baseBlob, record);
-      await putImage(record.id, item.original, updatedOverlay, item.warped, record.filename || recordImageBaseName(record), record.formType || item.formType || 'BGD-TVL');
+      await putImage(record.id, item.original, updatedOverlay, item.warped, item.filename, record.formType || item.formType || 'BGD-TVL');
       await renderLastScan(record, updatedOverlay);
     }
   } catch (error) {
@@ -3128,26 +2866,6 @@ function exportExcelByRoster() {
   toast(`Đã xuất ${exportRoster.length} dòng theo Danh sách Họ tên, SBD.`);
 }
 
-function safeFilenamePart(value, fallback = 'chua-gan') {
-  const cleaned = String(value ?? '').normalize('NFC').trim()
-    .replace(/[<>:\"/\\|?*\u0000-\u001f]/g, '-')
-    .replace(/\s+/g, '_').replace(/_+/g, '_').replace(/^[-_.]+|[-_.]+$/g, '')
-    .slice(0, 64);
-  return cleaned || fallback;
-}
-
-function recordImageBaseName(record) {
-  const sbd = normalizeSbd(record?.sbd) || 'khong-ro';
-  const session = safeFilenamePart(sessionName(record?.sessionId), 'phien-cu');
-  const subject = safeFilenamePart(record?.subject || getRecordSession(record)?.subject, 'chua-ro-mon');
-  const mode = record?.classificationMode || (record?.className && !record?.room ? 'class' : 'room');
-  const group = mode === 'class'
-    ? `Lop-${safeFilenamePart(record?.className, 'chua-gan')}`
-    : `Phong-${safeFilenamePart(record?.room, 'chua-gan')}`;
-  const code = /^\d{4}$/.test(String(record?.examCode || '')) ? `_${record.examCode}` : '';
-  return `${sbd}_Phien-${session}_Mon-${subject}_${group}${code}`;
-}
-
 async function exportImages(mode = 'both') {
   if (!window.JSZip) { toast('Không tải được thư viện ZIP.'); return; }
   const exportRecords = getScopedRecords();
@@ -3157,143 +2875,30 @@ async function exportImages(mode = 'both') {
     const folderOriginal = zip.folder('anh_goc');
     const folderOverlay = zip.folder('anh_da_cham');
     let count = 0;
-    const filenameUse = new Map();
     for (const record of exportRecords) {
       const item = await getImage(record.id);
       if (!item) continue;
       const formType = record.formType || getRecordSession(record)?.formType || 'BGD-TVL';
       const formOriginal = folderOriginal.folder(formType);
       const formOverlay = folderOverlay.folder(formType);
-      const rawBase = recordImageBaseName(record);
-      const useCount = (filenameUse.get(rawBase) || 0) + 1;
-      filenameUse.set(rawBase, useCount);
-      const base = useCount === 1 ? rawBase : `${rawBase}_Lan${useCount}`;
+      const base = `${String(count + 1).padStart(4, '0')}_${formType}_SES-${normalizeText(sessionName(record.sessionId))}_M-${normalizeText(record.subject || '')}_P-${normalizeText(record.room || 'chua-gan')}_L-${normalizeText(record.className || 'chua-gan')}_SBD-${record.sbd || 'khong-ro'}_MD-${record.examCode || '????'}`;
       if ((mode === 'both' || mode === 'original') && item.original) formOriginal.file(`${base}.${extensionFor(item.original.type)}`, item.original);
       if (mode === 'both' || mode === 'overlay') {
         const sourceOverlay = item.overlay || item.warped || item.original;
         if (sourceOverlay) {
           const withScore = await addScoreSummaryOverlay(sourceOverlay, record);
           formOverlay.file(`${base}.${extensionFor(withScore.type || 'image/png')}`, withScore);
-          if (withScore !== item.overlay && item.overlay) await putImage(record.id, item.original, withScore, item.warped, record.filename || recordImageBaseName(record), formType);
+          if (withScore !== item.overlay && item.overlay) await putImage(record.id, item.original, withScore, item.warped, item.filename, formType);
         }
       }
       count++;
     }
-    zip.file('README.txt', `Bo anh phieu TLTN\nLoai phieu: ${[...new Set(exportRecords.map(r => r.formType || 'BGD-TVL'))].join(', ')}\nPhien: ${[...new Set(exportRecords.map(r => sessionName(r.sessionId)))].join(', ')}\nMon: ${[...new Set(exportRecords.map(r => r.subject || ''))].join(', ')}\nSo phieu trong pham vi xuat: ${exportRecords.length}\nPhan loai xuat: ${currentScopeLabel()}\nThu muc anh_goc: anh chup goc.\nThu muc anh_da_cham: anh da can chinh va ve vong mau de doi soat.\nTen tep bat dau bang SBD, tiep theo la phien, mon va Phong/Lop theo phan loai; ma de duoc them neu doc duoc.\n`);
+    zip.file('README.txt', `Bo anh phieu TLTN\nLoai phieu: ${[...new Set(exportRecords.map(r => r.formType || 'BGD-TVL'))].join(', ')}\nPhien: ${[...new Set(exportRecords.map(r => sessionName(r.sessionId)))].join(', ')}\nMon: ${[...new Set(exportRecords.map(r => r.subject || ''))].join(', ')}\nSo phieu trong pham vi xuat: ${exportRecords.length}\nPhan loai xuat: ${currentScopeLabel()}\nThu muc anh_goc: anh chup goc.\nThu muc anh_da_cham: anh da can chinh va ve vong mau de doi soat.\n`);
     const blob = await zip.generateAsync({ type: 'blob' });
     downloadBlob(blob, `Bo_anh_TLTN_${mode}_${currentScopeLabel()}_${Date.now()}.zip`);
     toast(`Đã đóng gói ${count} bộ ảnh theo phạm vi đang chọn.`);
   } catch (err) {
     console.error(err); toast('Không xuất được bộ ảnh: ' + err.message);
-  }
-}
-
-function pdfAscii(value) {
-  return new TextEncoder().encode(String(value));
-}
-
-function concatPdfBytes(parts) {
-  const total = parts.reduce((sum, part) => sum + part.length, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) { out.set(part, offset); offset += part.length; }
-  return out;
-}
-
-function buildImagePdf(pages) {
-  const pageWidth = 595.28, pageHeight = 841.89, margin = 18;
-  const objectCount = 2 + pages.length * 3;
-  const objects = new Array(objectCount + 1);
-  const pageRefs = pages.map((_, i) => `${3 + i * 3} 0 R`).join(' ');
-  objects[1] = pdfAscii('<< /Type /Catalog /Pages 2 0 R >>');
-  objects[2] = pdfAscii(`<< /Type /Pages /Kids [${pageRefs}] /Count ${pages.length} >>`);
-
-  pages.forEach((page, i) => {
-    const pageObject = 3 + i * 3, imageObject = pageObject + 1, contentObject = pageObject + 2;
-    const scale = Math.min((pageWidth - margin * 2) / page.width, (pageHeight - margin * 2) / page.height);
-    const drawWidth = page.width * scale, drawHeight = page.height * scale;
-    const x = (pageWidth - drawWidth) / 2, y = (pageHeight - drawHeight) / 2;
-    const content = `q\n${drawWidth.toFixed(3)} 0 0 ${drawHeight.toFixed(3)} ${x.toFixed(3)} ${y.toFixed(3)} cm\n/Im0 Do\nQ\n`;
-    objects[pageObject] = pdfAscii(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 ${imageObject} 0 R >> >> /Contents ${contentObject} 0 R >>`);
-    const imageHeader = pdfAscii(`<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.bytes.length} >>\nstream\n`);
-    objects[imageObject] = concatPdfBytes([imageHeader, page.bytes, pdfAscii('\nendstream')]);
-    const contentBytes = pdfAscii(content);
-    objects[contentObject] = concatPdfBytes([pdfAscii(`<< /Length ${contentBytes.length} >>\nstream\n`), contentBytes, pdfAscii('endstream')]);
-  });
-
-  const header = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52, 10, 37, 226, 227, 207, 211, 10]);
-  const chunks = [header];
-  const offsets = new Array(objectCount + 1).fill(0);
-  let byteOffset = header.length;
-  for (let objectNumber = 1; objectNumber <= objectCount; objectNumber++) {
-    offsets[objectNumber] = byteOffset;
-    const objectChunk = concatPdfBytes([
-      pdfAscii(`${objectNumber} 0 obj\n`), objects[objectNumber], pdfAscii('\nendobj\n')
-    ]);
-    chunks.push(objectChunk);
-    byteOffset += objectChunk.length;
-  }
-  const xrefOffset = byteOffset;
-  let xref = `xref\n0 ${objectCount + 1}\n0000000000 65535 f \n`;
-  for (let objectNumber = 1; objectNumber <= objectCount; objectNumber++) {
-    xref += `${String(offsets[objectNumber]).padStart(10, '0')} 00000 n \n`;
-  }
-  xref += `trailer\n<< /Size ${objectCount + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
-  chunks.push(pdfAscii(xref));
-  return new Blob([concatPdfBytes(chunks)], { type: 'application/pdf' });
-}
-
-async function blobAsJpegPage(blob) {
-  if (!blob) throw new Error('Thiếu dữ liệu ảnh.');
-  let jpeg = blob;
-  if (blob.type !== 'image/jpeg') {
-    const bitmap = await createImageBitmap(blob);
-    try {
-      const canvas = document.createElement('canvas');
-      canvas.width = bitmap.width; canvas.height = bitmap.height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Không tạo được canvas để chuyển ảnh PDF.');
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bitmap, 0, 0);
-      jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
-      if (!jpeg || jpeg.type !== 'image/jpeg') throw new Error('Trình duyệt không mã hóa được JPEG cho PDF.');
-    } finally { bitmap.close?.(); }
-  }
-  const bitmap = await createImageBitmap(jpeg);
-  const page = { width: bitmap.width, height: bitmap.height, bytes: new Uint8Array(await jpeg.arrayBuffer()) };
-  bitmap.close?.();
-  return page;
-}
-
-async function exportMarkedPdf() {
-  const exportRecords = getScopedRecords().slice().sort((a, b) => (Date.parse(a.createdAt || '') || 0) - (Date.parse(b.createdAt || '') || 0));
-  if (!exportRecords.length) { toast('Phạm vi đang chọn chưa có phiếu để xuất.'); return; }
-  const button = $('exportMarkedPdfBtn');
-  const originalLabel = button?.textContent || '↓ Xuất PDF ảnh đã chấm';
-  if (button) button.disabled = true;
-  const pages = [];
-  let missing = 0;
-  try {
-    for (let i = 0; i < exportRecords.length; i++) {
-      const record = exportRecords[i];
-      const item = await getImage(record.id);
-      const source = item?.overlay || item?.warped || item?.original;
-      if (!source) { missing++; continue; }
-      const scored = await addScoreSummaryOverlay(source, record);
-      pages.push(await blobAsJpegPage(scored || source));
-      if (button) button.textContent = `Đang tạo PDF ${i + 1}/${exportRecords.length}…`;
-      if (i % 4 === 3) await new Promise(resolve => setTimeout(resolve, 0));
-    }
-    if (!pages.length) { toast('Không tìm thấy ảnh đã lưu trong phạm vi đang chọn.'); return; }
-    const pdf = buildImagePdf(pages);
-    const day = new Date().toISOString().slice(0, 10);
-    downloadBlob(pdf, `Anh_da_cham_${currentScopeLabel()}_${day}.pdf`);
-    toast(`Đã xuất ${pages.length} trang ảnh vào một file PDF${missing ? ` · bỏ qua ${missing} phiếu thiếu ảnh` : ''}.`);
-  } catch (error) {
-    console.error('Xuất PDF ảnh đã chấm thất bại:', error);
-    toast('Không xuất được PDF: ' + (error?.message || 'Lỗi không xác định.'));
-  } finally {
-    if (button) { button.disabled = false; button.textContent = originalLabel; }
   }
 }
 
@@ -3427,7 +3032,6 @@ function wireEvents() {
   $('exportExcelBtn').addEventListener('click', exportExcel);
   $('exportRosterExcelBtn').addEventListener('click', exportExcelByRoster);
   $('exportImagesBtn').addEventListener('click', () => exportImages('both'));
-  $('exportMarkedPdfBtn').addEventListener('click', exportMarkedPdf);
   $('exportOriginalsBtn').addEventListener('click', () => exportImages('original'));
   $('exportOverlaysBtn').addEventListener('click', () => exportImages('overlay'));
   $('clearResultsBtn').addEventListener('click', clearResults);

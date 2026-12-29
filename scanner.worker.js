@@ -105,7 +105,7 @@ function median(a) {
   return s[Math.floor(s.length / 2)];
 }
 
-function makeRotatedData(bitmap, angle, maxWidth, readPixels = true) {
+function makeRotatedData(bitmap, angle, maxWidth) {
   const swap = angle === 90 || angle === 270;
   const rawW = swap ? bitmap.height : bitmap.width;
   const rawH = swap ? bitmap.width : bitmap.height;
@@ -128,7 +128,7 @@ function makeRotatedData(bitmap, angle, maxWidth, readPixels = true) {
     ctx.drawImage(bitmap, 0, 0, h, w);
   }
   ctx.restore();
-  return { canvas, image: readPixels ? ctx.getImageData(0, 0, w, h) : null, w, h };
+  return { canvas, image: ctx.getImageData(0, 0, w, h), w, h };
 }
 
 function grayscale(imageData) {
@@ -140,36 +140,22 @@ function grayscale(imageData) {
   return g;
 }
 
-// Reuse camera-preselection scratch buffers between worker messages. The
-// threshold map and connected-component labels are consumed synchronously, so
-// they can be safely overwritten by the next quality/scan request.
-let adaptiveIntegralScratch = new Uint32Array(0);
-let adaptiveThresholdScratch = new Uint8Array(0);
-let componentSeenScratch = new Uint8Array(0);
-let componentQueueScratch = new Int32Array(0);
-
 // Build a local illumination threshold for camera preselection. A summed-area
 // table gives a local mean cheaply; the threshold follows shadows/highlights
 // without changing the fixed-threshold scanner used by the answer-reading path.
 function buildAdaptiveThresholdMap(gray, w, h, baseThreshold = 105) {
   const stride = w + 1;
-  const integralSize = (w + 1) * (h + 1);
-  if (adaptiveIntegralScratch.length < integralSize) adaptiveIntegralScratch = new Uint32Array(integralSize);
-  const integral = adaptiveIntegralScratch;
-  integral.fill(0, 0, w + 1);
+  const integral = new Uint32Array((w + 1) * (h + 1));
   for (let y = 1; y <= h; y++) {
     let rowSum = 0;
     const src = (y - 1) * w;
     const row = y * stride, prev = (y - 1) * stride;
-    integral[row] = 0;
     for (let x = 1; x <= w; x++) {
       rowSum += gray[src + x - 1];
       integral[row + x] = integral[prev + x] + rowSum;
     }
   }
-  const mapSize = w * h;
-  if (adaptiveThresholdScratch.length < mapSize) adaptiveThresholdScratch = new Uint8Array(mapSize);
-  const map = adaptiveThresholdScratch;
+  const map = new Uint8Array(w * h);
   const radius = clamp(Math.round(Math.min(w, h) * 0.025), 8, 22);
   const minThreshold = Math.max(8, baseThreshold - 95);
   const maxThreshold = Math.min(210, baseThreshold + 60);
@@ -192,11 +178,8 @@ function buildAdaptiveThresholdMap(gray, w, h, baseThreshold = 105) {
 function connectedSquareComponents(gray, w, h, threshold, minSide, maxSide, minRatio = 0.74, maxRatio = 1.28, minDensity = 0.68) {
   const n = w * h;
   const isDark = (index) => gray[index] < (typeof threshold === 'number' ? threshold : threshold[index]);
-  if (componentSeenScratch.length < n) componentSeenScratch = new Uint8Array(n);
-  else componentSeenScratch.fill(0, 0, n);
-  if (componentQueueScratch.length < n) componentQueueScratch = new Int32Array(n);
-  const seen = componentSeenScratch;
-  const queue = componentQueueScratch;
+  const seen = new Uint8Array(n);
+  const queue = new Int32Array(n);
   const out = [];
   for (let start = 0; start < n; start++) {
     if (seen[start] || !isDark(start)) continue;
@@ -554,28 +537,22 @@ function preselectionSettings(w, profile) {
   };
 }
 
-function findPreselectionComponents(gray, w, h, profile = getTemplateProfile(), perf = null) {
+function findPreselectionComponents(gray, w, h, profile = getTemplateProfile()) {
   const settings = preselectionSettings(w, profile);
-  const thresholdStart = performance.now();
   const thresholdMap = buildAdaptiveThresholdMap(gray, w, h, settings.baseThreshold);
-  if (perf) perf.thresholdMapMs = performance.now() - thresholdStart;
-  const componentsStart = performance.now();
-  const components = connectedSquareComponents(gray, w, h, thresholdMap, settings.minSide, settings.maxSide,
+  return connectedSquareComponents(gray, w, h, thresholdMap, settings.minSide, settings.maxSide,
     settings.minRatio, settings.maxRatio, settings.minDensity);
-  if (perf) perf.componentsMs = performance.now() - componentsStart;
-  return components;
 }
 
-function findSheetCandidates(imageData, profile = getTemplateProfile(), suppliedGray = null, suppliedComponents = null, perf = null) {
-  const candidateStart = performance.now();
+function findSheetCandidates(imageData, profile = getTemplateProfile(), suppliedGray = null, suppliedComponents = null) {
   const w = imageData.width, h = imageData.height;
   const gray = suppliedGray || grayscale(imageData);
-  const components = suppliedComponents || findPreselectionComponents(gray, w, h, profile, perf);
+  const components = suppliedComponents || findPreselectionComponents(gray, w, h, profile);
   // Stage 1: keep a bounded pool of square-like components. Stage 2 below
   // applies cheap size/quad/ratio tests before attempting perspective support
   // matching, which avoids expensive homography work for implausible groups.
   const pool = components.slice().sort((a, b) => b.w - a.w).slice(0, 24);
-  if (pool.length < 4) { if (perf) perf.candidateSearchMs = performance.now() - candidateStart; return []; }
+  if (pool.length < 4) return [];
 
   const targets = profile.outerMarkers;
   const nonCornerCount = targets.filter(m => m[2] == null).length;
@@ -660,7 +637,6 @@ function findSheetCandidates(imageData, profile = getTemplateProfile(), supplied
   }
   // Keep this diagnostic on the local array for the camera status message.
   unique.rectangleRejectedCount = rectangleRejectedCount;
-  if (perf) perf.candidateSearchMs = performance.now() - candidateStart;
   return unique;
 }
 
@@ -685,57 +661,34 @@ function chooseSheetCandidate(candidates, selectedCenter = null) {
   return { selected: ambiguous ? null : first, ambiguous };
 }
 
-function warpToTemplate(input, pairs, profile = getTemplateProfile(), sourceFrame = null) {
+function warpToTemplate(input, pairs, profile = getTemplateProfile()) {
   const outW = profile.form.outW, outH = profile.form.outH;
   const SX = outW / profile.form.w, SY = outH / profile.form.h;
   const sourceNormalized = pairs.map(p => [p.templateX * SX / outW, p.templateY * SY / outH]);
-  const sourceOffsetX = Number(sourceFrame?.x) || 0, sourceOffsetY = Number(sourceFrame?.y) || 0;
-  const sourceWidth = Number(sourceFrame?.width) || input.width, sourceHeight = Number(sourceFrame?.height) || input.height;
-  const destinationNormalized = pairs.map(p => [(p.x + sourceOffsetX) / sourceWidth, (p.y + sourceOffsetY) / sourceHeight]);
+  const destinationNormalized = pairs.map(p => [p.x / input.width, p.y / input.height]);
   const H = homographyFromMany(sourceNormalized, destinationNormalized);
   const src = input.data, inW = input.width, inH = input.height;
   const out = new ImageData(outW, outH);
   const dst = out.data;
-  // Perspective mapping is a rational function of x for each output row.
-  // Increment its numerator and denominator across the row instead of
-  // recalculating six multiplications for every pixel. Bilinear RGB writes
-  // are unrolled to keep the 1.7M-pixel warp loop light on mobile CPUs.
-  const stepX = H[0] / outW, stepY = H[3] / outW, stepDen = H[6] / outW;
   for (let y = 0; y < outH; y++) {
     const yn = y / outH;
-    let numeratorX = H[1] * yn + H[2];
-    let numeratorY = H[4] * yn + H[5];
-    let denominator = H[7] * yn + 1;
-    let di = y * outW * 4;
-    for (let x = 0; x < outW; x++, di += 4) {
-      if (denominator <= 1e-9) {
-        dst[di] = dst[di + 1] = dst[di + 2] = 255; dst[di + 3] = 255;
-      } else {
-        const sx = (numeratorX / denominator) * sourceWidth - sourceOffsetX;
-        const sy = (numeratorY / denominator) * sourceHeight - sourceOffsetY;
-        if (sx < 0 || sy < 0 || sx >= inW - 1 || sy >= inH - 1) {
-          dst[di] = dst[di + 1] = dst[di + 2] = 255; dst[di + 3] = 255;
-        } else {
-          const x0 = sx | 0, y0 = sy | 0;
-          const dx = sx - x0, dy = sy - y0;
-          const i00 = (y0 * inW + x0) * 4, i10 = i00 + 4;
-          const i01 = i00 + inW * 4, i11 = i01 + 4;
-          const topWeight = 1 - dy, leftWeight = 1 - dx;
-          const rTop = src[i00] * leftWeight + src[i10] * dx;
-          const gTop = src[i00 + 1] * leftWeight + src[i10 + 1] * dx;
-          const bTop = src[i00 + 2] * leftWeight + src[i10 + 2] * dx;
-          const rBottom = src[i01] * leftWeight + src[i11] * dx;
-          const gBottom = src[i01 + 1] * leftWeight + src[i11 + 1] * dx;
-          const bBottom = src[i01 + 2] * leftWeight + src[i11 + 2] * dx;
-          dst[di] = rTop * topWeight + rBottom * dy;
-          dst[di + 1] = gTop * topWeight + gBottom * dy;
-          dst[di + 2] = bTop * topWeight + bBottom * dy;
-          dst[di + 3] = 255;
-        }
+    for (let x = 0; x < outW; x++) {
+      const xn = x / outW;
+      const den = H[6] * xn + H[7] * yn + 1;
+      const sx = ((H[0] * xn + H[1] * yn + H[2]) / den) * inW;
+      const sy = ((H[3] * xn + H[4] * yn + H[5]) / den) * inH;
+      const di = (y * outW + x) * 4;
+      if (sx < 0 || sy < 0 || sx >= inW - 1 || sy >= inH - 1) {
+        dst[di] = dst[di + 1] = dst[di + 2] = 255; dst[di + 3] = 255; continue;
       }
-      numeratorX += stepX;
-      numeratorY += stepY;
-      denominator += stepDen;
+      const x0 = sx | 0, y0 = sy | 0, dx = sx - x0, dy = sy - y0;
+      const i00 = (y0 * inW + x0) * 4, i10 = i00 + 4, i01 = i00 + inW * 4, i11 = i01 + 4;
+      for (let c = 0; c < 3; c++) {
+        const a = src[i00 + c] * (1 - dx) + src[i10 + c] * dx;
+        const b = src[i01 + c] * (1 - dx) + src[i11 + c] * dx;
+        dst[di + c] = a * (1 - dy) + b * dy;
+      }
+      dst[di + 3] = 255;
     }
   }
   return out;
@@ -992,157 +945,56 @@ function measureBubble(gray, w, h, nativeX, nativeY, offsets, zone = '', profile
   return { x: best.x, y: best.y, score, mean, coverage, texture, edge: best.edge };
 }
 
-function estimateMarkBaseline(scores) {
-  const values = scores.map(item => Number(item?.score) || 0).sort((a, b) => a - b);
-  if (values.length >= 8) return median(values);
-  if (values.length >= 4) return Math.min(0.13, values[1] ?? 0.09);
-  return 0.09;
-}
-
-function isDenseFilledBubble(bubble) {
-  return !!bubble && Number(bubble.score) >= 0.20
-    && Number(bubble.mean) >= 0.12
-    && Number(bubble.coverage) >= 0.24;
-}
-
-function getEraseTraceMetrics(top, second, baseline = 0, noise = 0) {
-  const topScore = Number(top?.score) || 0;
-  const secondScore = Number(second?.score) || 0;
-  const topMean = Number(top?.mean) || 0;
-  const secondMean = Number(second?.mean) || 0;
-  const topCoverage = Number(top?.coverage) || 0;
-  const secondCoverage = Number(second?.coverage) || 0;
-  const topTexture = Number(top?.texture) || 0;
-  const secondTexture = Number(second?.texture) || 0;
-  const scoreRatio = secondScore / Math.max(0.001, topScore);
-  const coverageRatio = secondCoverage / Math.max(0.01, topCoverage);
-  const meanRatio = secondMean / Math.max(0.01, topMean);
-  const textureDensityRatio = (secondTexture / Math.max(0.025, secondMean))
-    / Math.max(0.05, topTexture / Math.max(0.025, topMean));
-
-  // Increased erasure sensitivity (V.1.1.029): accept weaker but still visible
-  // residual graphite. The relative tests prevent faint paper texture from
-  // being interpreted as an erased answer.
-  const abovePaper = secondScore >= Math.max(0.10, baseline + Math.max(0.035, noise * 1.8));
-  const hasVisibleInk = secondMean >= 0.065 && secondCoverage >= 0.12 && secondTexture >= 0.045;
-  // A real second filled bubble tends to have a compact, continuous fill.
-  // Eraser traces are more fragmented (higher texture/mean ratio) or have
-  // markedly weaker coverage as well as weaker mean darkness.
-  const fragmentedTrace = textureDensityRatio >= 1.08
-    || (coverageRatio <= 0.68 && meanRatio <= 0.80);
-  const isWeakerTrace = scoreRatio <= 0.86
-    && (coverageRatio <= 0.88 || meanRatio <= 0.84)
-    && (secondCoverage < 0.42 || secondMean < 0.20)
-    && fragmentedTrace;
-
-  return {
-    isResidue: abovePaper && hasVisibleInk && isWeakerTrace,
-    scoreRatio, coverageRatio, meanRatio, textureDensityRatio,
-    abovePaper, hasVisibleInk, fragmentedTrace,
-    topScore, secondScore, topMean, secondMean, topCoverage, secondCoverage,
-    topTexture, secondTexture, baseline: Number(baseline) || 0, noise: Number(noise) || 0
-  };
-}
-
-function isEraseResidueTrace(top, second, baseline = 0, noise = 0) {
-  return getEraseTraceMetrics(top, second, baseline, noise).isResidue;
-}
-
 function classifyChoice(scores) {
   const sorted = scores.map((s, i) => ({ ...s, i })).sort((a, b) => b.score - a.score);
-  const first = sorted[0] || { score: 0, i: -1, mean: 0, coverage: 0, texture: 0 };
-  const second = sorted[1] || { score: 0, i: -1, mean: 0, coverage: 0, texture: 0 };
-  const baseline = estimateMarkBaseline(scores);
-  // Estimate paper/background noise from the remaining bubbles. Excluding the
-  // two strongest candidates prevents a genuine filled mark from inflating
-  // the noise floor and hiding a weaker erased-pencil trace.
-  const backgroundScores = scores.filter((_, index) => index !== first.i && index !== second.i);
-  const noise = backgroundScores.length
-    ? median(backgroundScores.map(s => Math.abs((Number(s?.score) || 0) - baseline)))
-    : 0;
-  const margin = first.score - second.score;
-  const trace = getEraseTraceMetrics(first, second, baseline, noise);
-  const residueTrace = trace.isResidue;
-  const firstFilled = isDenseFilledBubble(first);
-  const secondFilled = isDenseFilledBubble(second);
-  const dominantGap = margin >= Math.max(0.07, first.score * 0.14);
+  const first = sorted[0] || { score: 0, i: -1 };
+  const second = sorted[1] || { score: 0, i: -1 };
   let status = 'EMPTY', selected = null;
-
-  // Decide whether the weaker second mark looks erased BEFORE calling it a
-  // double mark. A clear dominant bubble plus fragmented residual graphite is
-  // accepted with RESIDUE; two compact filled bubbles remain DOUBLE.
-  if (firstFilled && residueTrace && dominantGap) {
-    selected = first.i;
-    status = 'RESIDUE';
-  } else if (firstFilled && secondFilled) {
+  if (first.score >= 0.23 && second.score >= 0.20 && first.score - second.score < 0.13) {
     status = 'DOUBLE';
-  } else if (firstFilled && residueTrace) {
-    // Trace-like signal without a sufficiently dominant answer: do not guess.
-    status = 'UNCERTAIN';
-  } else if (firstFilled && margin >= 0.13) {
+  } else if (first.score >= 0.23 && first.score - second.score >= 0.11) {
     selected = first.i;
-    status = 'MARKED';
-  } else if (first.score >= 0.13 && first.score - baseline >= 0.04) {
-    status = (second.score >= 0.16 && margin < 0.13) ? 'DOUBLE' : 'UNCERTAIN';
+    status = second.score >= 0.10 ? 'RESIDUE' : 'MARKED';
+  } else if (first.score >= 0.11) {
+    status = 'UNCERTAIN';
   }
-  return {
-    selected, status, top: first.score, second: second.score, margin, baseline, noise,
-    topMean: first.mean, secondMean: second.mean,
-    topCoverage: first.coverage, secondCoverage: second.coverage,
-    topTexture: first.texture, secondTexture: second.texture,
-    residueEvidence: residueTrace, dominantGap,
-    scoreRatio: trace.scoreRatio, coverageRatio: trace.coverageRatio,
-    meanRatio: trace.meanRatio, textureDensityRatio: trace.textureDensityRatio,
-    traceAbovePaper: trace.abovePaper, traceHasVisibleInk: trace.hasVisibleInk,
-    traceFragmented: trace.fragmentedTrace
-  };
+  return { selected, status, top: first.score, second: second.score, margin: first.score - second.score };
 }
 
 function classifyDigitColumn(scores) {
-  // Ten alternatives share a column. Median and noise suppress the printed-ring baseline.
+  // Ten digits are alternatives in one column. Use both absolute ink and
+  // separation from the other nine bubbles. Pencil marks are often lighter
+  // than pen marks, so a clear, unique mid-strength mark is retained as
+  // RESIDUE (readable but flagged) instead of being discarded as no answer.
   const ranked = scores.map((score, i) => ({ ...score, i })).sort((a, b) => b.score - a.score);
-  const first = ranked[0] || { score: 0, i: -1, coverage: 0, mean: 0, texture: 0 };
-  const second = ranked[1] || { score: 0, i: -1, coverage: 0, mean: 0, texture: 0 };
+  const first = ranked[0] || { score: 0, i: -1, coverage: 0, mean: 0 };
+  const second = ranked[1] || { score: 0, i: -1 };
   const values = scores.map(s => s.score);
   const baseline = median(values);
-  const backgroundValues = ranked.slice(2).map(item => Math.abs(item.score - baseline));
-  const noise = backgroundValues.length ? median(backgroundValues) : 0;
+  const deviations = values.map(v => Math.abs(v - baseline));
+  const noise = median(deviations);
   const contrast = first.score - baseline;
   const margin = first.score - second.score;
   const candidate = first.score >= 0.075 && contrast >= Math.max(0.04, noise * 2.2)
     ? first.i : null;
-  const trace = getEraseTraceMetrics(first, second, baseline, noise);
-  const residueTrace = trace.isResidue;
-  const firstStrong = first.score >= 0.17 && contrast >= Math.max(0.095, noise * 2.0)
-    && margin >= 0.055 && first.coverage >= 0.07;
-  const secondFilled = isDenseFilledBubble(second);
-  const dominantGap = margin >= Math.max(0.07, first.score * 0.14);
   let selected = null, status = 'EMPTY';
 
-  if (firstStrong && residueTrace && dominantGap) {
+  // Two comparably dark bubbles are a genuine double response.
+  if (first.score >= 0.22 && second.score >= 0.16 && margin < 0.075) {
+    status = 'DOUBLE';
+  } else if (first.score >= 0.17 && contrast >= 0.095 && margin >= 0.055) {
+    selected = first.i;
+    status = second.score >= 0.095 ? 'RESIDUE' : 'MARKED';
+  } else if (first.score >= 0.11 && contrast >= 0.065 && margin >= 0.04 && first.coverage >= 0.07) {
+    // Unique but lighter fill: keep its digit, mark orange for a quick review.
     selected = first.i;
     status = 'RESIDUE';
-  } else if (firstStrong && secondFilled) {
-    status = 'DOUBLE';
-  } else if (firstStrong && residueTrace) {
-    status = 'UNCERTAIN';
-  } else if (firstStrong) {
-    selected = first.i;
-    status = 'MARKED';
   } else if (candidate != null) {
-    status = (first.score >= 0.18 && second.score >= 0.16 && margin < 0.075)
-      ? 'DOUBLE' : 'UNCERTAIN';
+    status = 'UNCERTAIN';
   }
   return {
-    selected, candidate, secondCandidate: status === 'DOUBLE' ? second.i : null, status, top: first.score, second: second.score,
-    margin, baseline, contrast, noise, residueEvidence: residueTrace, dominantGap,
-    scoreRatio: trace.scoreRatio, coverageRatio: trace.coverageRatio,
-    meanRatio: trace.meanRatio, textureDensityRatio: trace.textureDensityRatio,
-    traceAbovePaper: trace.abovePaper, traceHasVisibleInk: trace.hasVisibleInk,
-    traceFragmented: trace.fragmentedTrace,
-    topMean: first.mean, secondMean: second.mean,
-    topCoverage: first.coverage, secondCoverage: second.coverage,
-    topTexture: first.texture, secondTexture: second.texture,
+    selected, candidate, status, top: first.score, second: second.score,
+    margin, baseline, contrast, noise,
     confidence: first.score > 0 ? clamp((contrast / Math.max(0.08, first.score)) * (margin / Math.max(0.08, first.score)), 0, 1) : 0
   };
 }
@@ -1175,7 +1027,6 @@ function decodeShortAnswerColumns(columns) {
   const hasResidue = active.some(c => c.status === 'RESIDUE');
   const tokensByColumn = active.map(c => c.token ?? null);
   const candidateTokensByColumn = active.map(c => c.token ?? c.candidateToken ?? null);
-  const secondCandidateTokensByColumn = active.map(c => c.token == null ? (c.secondCandidateToken ?? null) : null);
 
   const validateTokens = (tokens) => {
     if (!tokens.length || tokens.length > 4 || tokens.some(t => t == null)) {
@@ -1235,12 +1086,7 @@ function decodeShortAnswerColumns(columns) {
   const commaIndex = tokensByColumn.indexOf(',');
   return {
     answer, candidateAnswer, status, invalidReason, lastSelected,
-    tokensByColumn, candidateTokensByColumn, secondCandidateTokensByColumn, columnStatuses: active.map(c => c.status),
-    columnDiagnostics: active.map((c, index) => ({ column: index + 1, status: c.status,
-      top: Number((c.top || 0).toFixed(3)), second: Number((c.second || 0).toFixed(3)),
-      margin: Number((c.margin || 0).toFixed(3)), scoreRatio: Number((c.scoreRatio || 0).toFixed(3)),
-      meanRatio: Number((c.meanRatio || 0).toFixed(3)), coverageRatio: Number((c.coverageRatio || 0).toFixed(3)),
-      textureDensityRatio: Number((c.textureDensityRatio || 0).toFixed(3)), dominantGap: !!c.dominantGap })),
+    tokensByColumn, candidateTokensByColumn, columnStatuses: active.map(c => c.status),
     digits: digitsByColumn.filter(v => v != null).join(''),
     digitsByColumn, candidateDigitsByColumn, digitStatuses,
     digitConfidenceByColumn: active.map(c => Number((c.confidence || 0).toFixed(3))),
@@ -1268,7 +1114,6 @@ function readShortAnswer(gray, w, h, xs, ys, offsets, profile = getTemplateProfi
     specialScore = special?.score ?? null;
     return {
       token: tokenFor(choice.selected), candidateToken: tokenFor(choice.candidate),
-      secondCandidateToken: tokenFor(choice.secondCandidate),
       status: choice.status, selectedIndex: choice.selected, candidateIndex: choice.candidate,
       top: choice.top, second: choice.second, margin: choice.margin,
       confidence: choice.confidence, baseline: choice.baseline, contrast: choice.contrast,
@@ -1294,26 +1139,14 @@ function p3ColumnOverlayMode(meta, columnIndex) {
   return 'GAP';
 }
 
-function p3BubbleOverlayColor(meta, columnIndex, optionToken, selectedColorOverride = null) {
+function p3BubbleOverlayColor(meta, columnIndex, optionToken) {
   const mode = p3ColumnOverlayMode(meta, columnIndex);
   if (mode === 'UNUSED') return null;
   const token = meta?.tokensByColumn?.[columnIndex] ?? null;
   const candidate = meta?.candidateTokensByColumn?.[columnIndex] ?? null;
-  if (mode === 'ANSWER') {
-    const status = meta?.columnStatuses?.[columnIndex] || 'MARKED';
-    if (token !== optionToken) return '#aab5ae';
-    if (status === 'RESIDUE') return '#d69e00';
-    if (status === 'DOUBLE' || status === 'UNCERTAIN') return '#8b35c9';
-    // A wrong but valid short answer changes the selected bubble's normal
-    // green ring to red. Do not draw a second, larger ring over the green one.
-    return selectedColorOverride || '#16834a';
-  }
-  if (mode === 'CANDIDATE') {
-    const secondCandidate = meta?.secondCandidateTokensByColumn?.[columnIndex] ?? null;
-    if (candidate !== optionToken && !(meta?.columnStatuses?.[columnIndex] === 'DOUBLE' && secondCandidate === optionToken)) return '#aab5ae';
-    return meta?.columnStatuses?.[columnIndex] === 'DOUBLE' ? '#d32f2f' : '#8b35c9';
-  }
-  return '#aab5ae';
+  if (mode === 'ANSWER') return token === optionToken ? '#16834a' : '#aab5ae';
+  if (mode === 'CANDIDATE') return candidate === optionToken ? '#e58a18' : '#aab5ae';
+  return '#d74343';
 }
 
 function analyzeBlur(gray, w, h) {
@@ -1327,20 +1160,14 @@ function analyzeBlur(gray, w, h) {
   return sum2 / Math.max(1, n) - mean * mean;
 }
 
-function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = null, measureSharpness = false) {
-  const startedAt = performance.now();
-  const perf = {};
+function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
   const profile = getTemplateProfile(formType);
-  // Live preview uses one downscale, one grayscale buffer and one adaptive
-  // component pass. Sharpness sampling is deliberately decimated.
-  let stage = performance.now();
+  // Camera is kept in the native orientation. Reuse this one grayscale image
+  // and one adaptive component pass for both the fiducial count and sheet search.
   const frame = makeRotatedData(bitmap, 0, 720);
-  perf.resizeMs = performance.now() - stage;
-  stage = performance.now();
   const gray = grayscale(frame.image);
-  perf.grayscaleMs = performance.now() - stage;
-  const components = findPreselectionComponents(gray, frame.w, frame.h, profile, perf);
-  const candidates = findSheetCandidates(frame.image, profile, gray, components, perf);
+  const components = findPreselectionComponents(gray, frame.w, frame.h, profile);
+  const candidates = findSheetCandidates(frame.image, profile, gray, components);
   const rectangleRejectedCount = Number(candidates.rectangleRejectedCount) || 0;
   const choice = chooseSheetCandidate(candidates, selectedCenter);
   const selected = choice.selected;
@@ -1359,15 +1186,7 @@ function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = 
   else if (!enoughFiducials) reason = `Đã thấy đủ 4 góc nhưng chỉ nhận ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · cần ít nhất ${minFiducials} mốc`;
   else if (!geometryOk) reason = 'Hình học phiếu chưa khớp mẫu · căn thẳng và đặt trọn phiếu vào khung';
   else reason = `Đã xác nhận đủ 4/4 góc · ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · ${profile.label}`;
-  let previewSharpness = null;
-  if (measureSharpness) {
-    stage = performance.now();
-    previewSharpness = Math.round(analyzeBlur(gray, frame.w, frame.h));
-    perf.sharpnessMs = performance.now() - stage;
-  } else {
-    perf.sharpnessMs = 0;
-  }
-  perf.totalMs = performance.now() - startedAt;
+  const previewSharpness = Math.round(analyzeBlur(gray, frame.w, frame.h));
   return {
     ok: geometryOk, geometryOk, ambiguous: choice.ambiguous, selectedLost: !!choice.selectedLost,
     candidates: contenders.map((candidate, index) => ({ index, corners: candidate.corners,
@@ -1383,21 +1202,21 @@ function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = 
     matchedCornerCount: selected ? 4 : 0, enoughCornersMatched: !!selected,
     stabilityPoints: selected?.stabilityPoints || null, ratio: Number(ratio.toFixed(3)),
     frameWidth: frame.w, frameHeight: frame.h, sharpness: previewSharpness,
-    previewSharpness, perf, reason
+    previewSharpness, reason
   };
 }
 
-function qualityForBitmap(bitmap, formType = 'BGD-TVL', selectedCenter = null, measureSharpness = false) {
+function qualityForBitmap(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
   // Preview sharpness is informational only. Autofocus can produce a soft
   // preview frame for one sampling instant; geometry tracking must continue.
-  return getCameraGeometryResult(bitmap, formType, selectedCenter, measureSharpness);
+  return getCameraGeometryResult(bitmap, formType, selectedCenter);
 }
 
 function captureQualityForBitmap(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
   // This runs on a fresh bitmap copied from the native-resolution capture,
   // never on the live-preview bitmap. Geometry and sharpness are rechecked
   // immediately before the unchanged scan/scoring pipeline receives the image.
-  const geometry = getCameraGeometryResult(bitmap, formType, selectedCenter, true);
+  const geometry = getCameraGeometryResult(bitmap, formType, selectedCenter);
   const blur = Number(geometry.sharpness) || 0;
   const sharpnessThreshold = 16;
   const sharpnessOk = blur > sharpnessThreshold;
@@ -1425,91 +1244,23 @@ function normalizeActiveCounts(input = {}) {
   };
 }
 
-async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL', selectedCandidate = null, readSbd = true, onRecognized = null) {
-  const scanStartedAt = performance.now();
-  const perf = {};
+async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL', selectedCandidate = null, readSbd = true) {
   const profile = getTemplateProfile(formType);
   const activeCounts = normalizeActiveCounts(requestedCounts || {});
-  const minimumFiducials = profile.cameraMinFiducials || 5;
-  const cameraPath = preferredOrientation === 0 && selectedCandidate?.corners?.length === 4;
-  // Camera captures have already been orientation-locked by live preview.
-  // Reuse one adaptive grayscale/component pass for final candidate search;
-  // do not rerun fixed-threshold orientation detection on the same pixels.
+  // A camera capture explicitly passes 0 and is never rotated. Uploaded image
+  // batches without a preferred orientation retain automatic orientation
+  // detection so files from scanners/phones remain convenient to import.
   const angles = preferredOrientation === 0
     ? [0]
     : Number.isInteger(preferredOrientation) && [90, 180, 270].includes(Number(preferredOrientation))
       ? [Number(preferredOrientation)]
       : [0, 90, 180, 270];
+  const best = chooseOrientation(bitmap, 1400, angles, profile);
   const warnings = [];
-  let best, candidateSet, selectedCenterForScan = null;
-  if (cameraPath) {
-    let stage = performance.now();
-    // Keep the full-size canvas for final quality sampling, but do not read its
-    // full ImageData. Crop a padded ROI around the already-selected preview
-    // quadrilateral so the high-resolution component search examines the sheet
-    // rather than the entire camera background.
-    const fullFrame = makeRotatedData(bitmap, 0, 1400, false);
-    perf.resizeMs = performance.now() - stage;
-    const fullCorners = selectedCandidate.corners.map(point => ({
-      x: Number(point.x) * fullFrame.w, y: Number(point.y) * fullFrame.h
-    }));
-    const minX = Math.min(...fullCorners.map(point => point.x));
-    const maxX = Math.max(...fullCorners.map(point => point.x));
-    const minY = Math.min(...fullCorners.map(point => point.y));
-    const maxY = Math.max(...fullCorners.map(point => point.y));
-    const marginX = Math.max(8, (maxX - minX) * 0.035);
-    const marginY = Math.max(8, (maxY - minY) * 0.035);
-    const roiX = clamp(Math.floor(minX - marginX), 0, fullFrame.w - 8);
-    const roiY = clamp(Math.floor(minY - marginY), 0, fullFrame.h - 8);
-    const roiRight = clamp(Math.ceil(maxX + marginX), roiX + 8, fullFrame.w);
-    const roiBottom = clamp(Math.ceil(maxY + marginY), roiY + 8, fullFrame.h);
-    const roiW = roiRight - roiX, roiH = roiBottom - roiY;
-    const roiCanvas = new OffscreenCanvas(roiW, roiH);
-    const roiCtx = roiCanvas.getContext('2d', { willReadFrequently: true });
-    roiCtx.drawImage(fullFrame.canvas, roiX, roiY, roiW, roiH, 0, 0, roiW, roiH);
-    const roiCropMs = performance.now() - stage - perf.resizeMs;
-    best = { canvas: roiCanvas, image: roiCtx.getImageData(0, 0, roiW, roiH), w: roiW, h: roiH, angle: 0, sourceFrame: { x: roiX, y: roiY, width: fullFrame.w, height: fullFrame.h } };
-    perf.roiCropMs = Math.max(0, roiCropMs);
-    selectedCenterForScan = {
-      x: (selectedCandidate.center?.x * fullFrame.w - roiX) / roiW,
-      y: (selectedCandidate.center?.y * fullFrame.h - roiY) / roiH,
-      corners: fullCorners.map(point => ({ x: (point.x - roiX) / roiW, y: (point.y - roiY) / roiH }))
-    };
-    // Match the previous final-quality scale exactly: create a 720px (maximum,
-    // never upscaled) copy directly from the captured bitmap, not from the
-    // intermediate 1400px canvas. This preserves the existing blur threshold.
-    stage = performance.now();
-    const sharpFrame = makeRotatedData(bitmap, 0, 720);
-    const qGray = grayscale(sharpFrame.image);
-    const captureSharpness = Math.round(analyzeBlur(qGray, sharpFrame.w, sharpFrame.h));
-    perf.captureSharpness = captureSharpness;
-    perf.captureSharpnessMs = performance.now() - stage;
-    perf.captureSharpnessSize = `${sharpFrame.w}×${sharpFrame.h}`;
-    if (captureSharpness <= 16) {
-      addWarning(warnings, `Ảnh chụp chưa đủ nét (${captureSharpness}/16). Giữ máy chắc để camera lấy nét lại.`);
-      perf.totalMs = performance.now() - scanStartedAt;
-      return { valid: false, warnings, markerCount: 0, fiducialCount: 0,
-        orientation: 0, answers: null, overlayBlob: null, warpedBlob: null, perf };
-    }
-    stage = performance.now();
-    best.gray = grayscale(best.image);
-    perf.grayscaleMs = performance.now() - stage;
-    const components = findPreselectionComponents(best.gray, best.w, best.h, profile, perf);
-    best.markers = components;
-    candidateSet = findSheetCandidates(best.image, profile, best.gray, components, perf);
-    perf.candidateFrameAreaRatio = Number((roiW * roiH / (fullFrame.w * fullFrame.h)).toFixed(3));
-  } else {
-    let stage = performance.now();
-    best = chooseOrientation(bitmap, 1400, angles, profile);
-    perf.orientationAndMarkersMs = performance.now() - stage;
-    stage = performance.now();
-    candidateSet = findSheetCandidates(best.image, profile, null, null, perf);
-    perf.candidateSearchMs = performance.now() - stage;
-  }
+  const minimumFiducials = profile.cameraMinFiducials || 5;
+  const candidateSet = findSheetCandidates(best.image, profile);
   let choice;
-  if (selectedCenterForScan) {
-    choice = chooseSheetCandidate(candidateSet, selectedCenterForScan);
-  } else if (selectedCandidate?.corners?.length === 4) {
+  if (selectedCandidate?.corners?.length === 4) {
     const normalizedCorners = selectedCandidate.corners.map(p => ({ x: Number(p.x), y: Number(p.y) }));
     const selectedCenter = {
       x: normalizedCorners.reduce((sum, p) => sum + p.x, 0) / 4,
@@ -1522,41 +1273,32 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   }
   if (choice.ambiguous) {
     addWarning(warnings, `Ảnh có ${candidateSet.length} phiếu ứng viên với độ tin cậy gần nhau. Hãy chọn một phiếu trên màn hình camera hoặc chụp riêng từng phiếu.`);
-    perf.totalMs = performance.now() - scanStartedAt;
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
   }
   if (choice.selectedLost) {
     addWarning(warnings, 'Phiếu đã chọn không còn khớp với ảnh chụp cuối cùng. Vui lòng căn lại phiếu và chụp lại.');
-    perf.totalMs = performance.now() - scanStartedAt;
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
   }
   if (!choice.selected) {
     addWarning(warnings, 'Không tìm được một phiếu có đủ 4 góc và các mốc định vị cần thiết. Không chấm để tránh ghép nhầm góc từ nhiều phiếu.');
-    perf.totalMs = performance.now() - scanStartedAt;
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
   }
   const fiducials = choice.selected.pairs;
   if (fiducials.length < minimumFiducials) {
     addWarning(warnings, `Chỉ nhận diện được ${fiducials.length}/${profile.outerMarkers.length} mốc định vị ngoài; cần ít nhất ${minimumFiducials}.`);
-    perf.totalMs = performance.now() - scanStartedAt;
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
   }
   const cornerHits = new Set(fiducials.filter(p => p.corner != null).map(p => p.corner));
   if (cornerHits.size !== 4) {
     addWarning(warnings, `Phiếu chưa thấy đủ 4/4 góc (hiện ${cornerHits.size}/4). Không chấm để tránh ghép nhầm góc từ nhiều phiếu.`);
-    perf.totalMs = performance.now() - scanStartedAt;
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
   }
-  const warpStart = performance.now();
   let warped;
-  try { warped = warpToTemplate(best.image, fiducials, profile, best.sourceFrame || null); }
+  try { warped = warpToTemplate(best.image, fiducials, profile); }
   catch (err) {
     addWarning(warnings, 'Không hiệu chỉnh được phối cảnh từ các mốc vuông: ' + err.message);
-    perf.totalMs = performance.now() - scanStartedAt;
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
   }
-  perf.warpMs = performance.now() - warpStart;
-  const readStart = performance.now();
   const { gray, offsets, groupCounts } = findLocalAnchorOffsets(warped, profile);
   const w = warped.width, h = warped.height;
   if (profile.localAnchorMinimum > 0) {
@@ -1582,35 +1324,8 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   const codeDigits = readDigitColumns(gray, w, h, profile.codeX, profile.idY, offsets, 'id', classifyChoice, profile, identityRowAdjustments);
   const sbd = readSbd ? sbdDigits.map(d => d.value == null ? '?' : d.value).join('') : '';
   const examCode = codeDigits.map(d => d.value == null ? '?' : d.value).join('');
-  const markReviewDetails = [];
-  const addMarkReviewDetail = (label, item) => {
-    if (!item || !['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(item.status)) return;
-    markReviewDetails.push({
-      label, status: item.status,
-      top: Number((item.top || 0).toFixed(3)), second: Number((item.second || 0).toFixed(3)),
-      margin: Number((item.margin || 0).toFixed(3)),
-      scoreRatio: Number((item.scoreRatio || 0).toFixed(3)),
-      meanRatio: Number((item.meanRatio || 0).toFixed(3)),
-      coverageRatio: Number((item.coverageRatio || 0).toFixed(3)),
-      textureDensityRatio: Number((item.textureDensityRatio || 0).toFixed(3)),
-      baseline: Number((item.baseline || 0).toFixed(3)), noise: Number((item.noise || 0).toFixed(3)),
-      dominantGap: !!item.dominantGap,
-      traceAbovePaper: !!item.traceAbovePaper,
-      traceHasVisibleInk: !!item.traceHasVisibleInk,
-      traceFragmented: !!item.traceFragmented
-    });
-  };
-  if (readSbd) sbdDigits.forEach((item, i) => addMarkReviewDetail(`SBD cột ${i + 1}`, item));
-  codeDigits.forEach((item, i) => addMarkReviewDetail(`Mã đề cột ${i + 1}`, item));
-  const addDigitReviewWarnings = (label, digits) => digits.forEach((digit, index) => {
-    if (digit.status === 'RESIDUE') addWarning(warnings, `${label} cột ${index + 1}: có dấu vết tẩy; đã chọn chữ số đậm nhất, cần rà soát.`);
-    else if (digit.status === 'DOUBLE') addWarning(warnings, `${label} cột ${index + 1}: có hai chữ số được tô rõ; không tự động chọn.`);
-    else if (digit.status === 'UNCERTAIN') addWarning(warnings, `${label} cột ${index + 1}: độ đậm/hình dạng nét chưa đủ tin cậy; cần xác nhận.`);
-  });
-  if (readSbd) addDigitReviewWarnings('SBD', sbdDigits);
-  addDigitReviewWarnings('Mã đề', codeDigits);
   if (readSbd && (!/^[0-9]{8}$/.test(sbd) || sbdDigits.some(d => ['DOUBLE', 'UNCERTAIN'].includes(d.status)))) addWarning(warnings, 'Số báo danh chưa đủ 8 số, có ô chưa đọc rõ hoặc tô nhiều đáp án.');
-  if (!/^[0-9]{4}$/.test(examCode) || codeDigits.some(d => ['DOUBLE', 'UNCERTAIN'].includes(d.status))) addWarning(warnings, 'Mã đề chưa đủ 4 chữ số, có ô chưa đọc rõ hoặc tô nhiều đáp án.');
+  if (!/^[0-9]{4}$/.test(examCode) || codeDigits.some(d => ['DOUBLE', 'UNCERTAIN'].includes(d.status))) addWarning(warnings, 'Mã đề chưa đủ 4 số, có ô chưa đọc rõ hoặc tô nhiều đáp án.');
 
   const p1 = [], p1Status = [];
   for (let q = 0; q < 40; q++) {
@@ -1619,10 +1334,8 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     const g = scoreSingleGroup(gray, w, h, profile.p1X[block], profile.p1Y[row], offsets, 'p1', classifyChoice, profile);
     p1.push(g.selected == null ? null : 'ABCD'[g.selected]);
     p1Status.push(g.status);
-    addMarkReviewDetail(`Phần I câu ${q + 1}`, g);
-    if (g.status === 'RESIDUE') addWarning(warnings, `Phần I câu ${q + 1}: có dấu vết tẩy; đã chọn ô đậm nhất và tạm tính điểm theo lựa chọn đó, cần rà soát.`);
-    if (g.status === 'DOUBLE') addWarning(warnings, `Phần I câu ${q + 1}: có ít nhất hai ô được tô rõ; không tự động chọn đáp án, cần xác nhận.`);
-    if (g.status === 'UNCERTAIN') addWarning(warnings, `Phần I câu ${q + 1}: độ đậm/hình dạng nét chưa đủ tin cậy; chưa tự động chọn đáp án.`);
+    if (g.status === 'RESIDUE') addWarning(warnings, `Phần I câu ${q + 1}: có dấu vết tẩy ở ô lựa chọn khác.`);
+    if (g.status === 'DOUBLE' || g.status === 'UNCERTAIN') addWarning(warnings, `Phần I câu ${q + 1}: cần xác nhận lại lựa chọn.`);
   }
 
   const p2 = [], p2Status = [];
@@ -1633,10 +1346,8 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
       const g = scoreSingleGroup(gray, w, h, profile.p2X[q], profile.p2Y[part], offsets, 'p2', classifyChoice, profile);
       rowAnswers.push(g.selected == null ? null : g.selected === 0);
       rowStates.push(g.status);
-      addMarkReviewDetail(`Phần II câu ${q + 1}${'abcd'[part]}`, g);
-      if (g.status === 'RESIDUE') addWarning(warnings, `Phần II câu ${q + 1}${'abcd'[part]}: có dấu vết tẩy; đã chọn ô đậm nhất và tạm tính điểm theo lựa chọn đó, cần rà soát.`);
-      if (g.status === 'DOUBLE') addWarning(warnings, `Phần II câu ${q + 1}${'abcd'[part]}: có hai ô Đúng/Sai được tô rõ; không tự động chọn.`);
-      if (g.status === 'UNCERTAIN') addWarning(warnings, `Phần II câu ${q + 1}${'abcd'[part]}: độ đậm/hình dạng nét chưa đủ tin cậy; cần xác nhận.`);
+      if (g.status === 'RESIDUE') addWarning(warnings, `Phần II câu ${q + 1}${'abcd'[part]}: có dấu vết tẩy.`);
+      if (g.status === 'DOUBLE' || g.status === 'UNCERTAIN') addWarning(warnings, `Phần II câu ${q + 1}${'abcd'[part]}: cần xác nhận Đúng/Sai.`);
     }
     p2.push(rowAnswers); p2Status.push(rowStates);
   }
@@ -1648,34 +1359,16 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     p3.push(decoded.answer);
     p3Status.push(decoded.status);
     p3Meta.push(decoded);
-    (decoded.columnDiagnostics || []).forEach((item) => addMarkReviewDetail(`Phần III câu ${q + 1} cột ${item.column}`, item));
-    if (decoded.status === 'RESIDUE') addWarning(warnings, `Phần III câu ${q + 1}: có dấu vết tẩy; đã chọn chữ số/ký hiệu đậm nhất và tạm tính điểm theo đáp án đó, cần rà soát.`);
-    if (decoded.status === 'DOUBLE') addWarning(warnings, `Phần III câu ${q + 1}: có cột chứa hai lựa chọn được tô rõ; không tự động chọn, cần xác nhận.`);
-    if (decoded.status === 'UNCERTAIN') addWarning(warnings, `Phần III câu ${q + 1}: ${decoded.invalidReason || 'độ đậm/hình dạng nét chưa đủ tin cậy; chưa tự động chọn.'}`);
+    if (decoded.status === 'RESIDUE') addWarning(warnings, `Phần III câu ${q + 1}: có dấu vết tẩy, cần rà soát.`);
+    if (decoded.status === 'DOUBLE' || decoded.status === 'UNCERTAIN') {
+      addWarning(warnings, `Phần III câu ${q + 1}: ${decoded.invalidReason || 'cần xác nhận đáp án ngắn.'}`);
+    }
   }
 
-  perf.answerReadMs = performance.now() - readStart;
-  const idStates = { sbd: sbdDigits.map(d => d.status), code: codeDigits.map(d => d.status) };
-  const allMarkStates = [...idStates.sbd, ...idStates.code, ...p1Status, ...p2Status.flat(), ...p3Status];
-  const markReviewSummary = {
-    residue: allMarkStates.filter(status => status === 'RESIDUE').length,
-    double: allMarkStates.filter(status => status === 'DOUBLE').length,
-    uncertain: allMarkStates.filter(status => status === 'UNCERTAIN').length
-  };
   const answers = { sbd, examCode, p1, p1Status, p2, p2Status, p3, p3Status, p3Meta,
-    idStates,
-    diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)), markReviewSummary, markReviewDetails, markClassifierConfig: { residueScoreFloor: 0.10, residueMeanFloor: 0.065, residueCoverageFloor: 0.12, residueTextureFloor: 0.045, scoreRatioMax: 0.86, coverageRatioMax: 0.88, meanRatioMax: 0.84, textureDensityRatioMin: 1.08, dominantGapRatio: 0.14, dominantGapFloor: 0.07 } } };
+    idStates: { sbd: sbdDigits.map(d => d.status), code: codeDigits.map(d => d.status) },
+    diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)) } };
   const expectedKey = requestedAnswerKeys && requestedAnswerKeys[examCode] ? requestedAnswerKeys[examCode] : null;
-
-  // The recognition/scoring path is complete at this point. Publish the raw
-  // answers before optional overlay drawing and PNG/JPEG encoding so the main
-  // thread can calculate and show the score without waiting for those images.
-  perf.recognitionMs = performance.now() - scanStartedAt;
-  answers.diagnostics.performance = { ...perf };
-  if (typeof onRecognized === 'function') {
-    onRecognized({ valid: true, warnings: [...warnings], markerCount: best.markers.length,
-      fiducialCount: fiducials.length, orientation: best.angle, answers, perf: { ...perf } });
-  }
 
   const canvas = new OffscreenCanvas(w, h);
   const ctx = canvas.getContext('2d');
@@ -1685,15 +1378,12 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     ctx.beginPath(); ctx.arc(x * SX, y * SY, r, 0, Math.PI * 2);
     ctx.strokeStyle = color; ctx.lineWidth = 2.3; ctx.stroke();
   };
-  const candidateIndices = (group, status) => {
-    const bubbles = Array.isArray(group?.bubbles) ? group.bubbles : [];
-    if (!bubbles.length || !['DOUBLE', 'UNCERTAIN'].includes(status)) return [];
-    const ranked = bubbles.map((bubble, index) => ({ index, ...bubble, score: Number(bubble?.score) || 0 }))
-      .sort((a, b) => b.score - a.score);
-    if (status === 'DOUBLE') return ranked.slice(0, 2)
-      .filter(item => item.score >= 0.16 && (item.coverage >= 0.17 || item.mean >= 0.09))
-      .map(item => item.index);
-    return ranked[0]?.score >= 0.11 ? [ranked[0].index] : [];
+  const drawWrongX = (x, y, r = 7.2) => {
+    ctx.save();
+    ctx.strokeStyle = '#8b35c9'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo((x - r) * SX, (y - r) * SY); ctx.lineTo((x + r) * SX, (y + r) * SY);
+    ctx.moveTo((x + r) * SX, (y - r) * SY); ctx.lineTo((x - r) * SX, (y + r) * SY);
+    ctx.stroke(); ctx.restore();
   };
   const expectedTrue = value => ['Đ', 'D', 'TRUE', 'T', '1'].includes(String(value ?? '').trim().toUpperCase());
   const parseComparable = value => {
@@ -1702,37 +1392,9 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     const number = Number(raw);
     return Number.isFinite(number) ? number : null;
   };
-  const isInvalidMarkStatus = status => ['DOUBLE', 'UNCERTAIN'].includes(status);
-  // Yellow means a dominant answer was accepted with an erasure warning.
-  // Red candidates plus ! mean two clearly filled alternatives; purple means unresolved.
-  const isUnresolvedMarkStatus = status => ['DOUBLE', 'UNCERTAIN'].includes(status);
-  const statusColor = (group, optionIndex, status, selectedIndex = null, selectedColorOverride = null) => {
-    if (selectedIndex === optionIndex) {
-      if (status === 'RESIDUE') return '#d69e00';
-      if (isUnresolvedMarkStatus(status)) return '#8b35c9';
-      return selectedColorOverride || '#16834a';
-    }
-    if (candidateIndices(group, status).includes(optionIndex)) {
-      return status === 'DOUBLE' ? '#d32f2f' : '#8b35c9';
-    }
-    return '#aab5ae';
-  };
-  const drawDecisionBadge = (x, y, status, radius = 10) => {
-    if (!['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(status)) return;
-    const color = status === 'RESIDUE' ? '#b78100' : status === 'DOUBLE' ? '#d32f2f' : '#8b35c9';
-    const label = status === 'RESIDUE' ? '~' : status === 'DOUBLE' ? '!' : '?';
-    const bx = x + radius + 3, by = y - radius - 2;
-    ctx.save();
-    ctx.beginPath(); ctx.arc(bx, by, 6.2, 0, Math.PI * 2);
-    ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.7; ctx.strokeStyle = color; ctx.stroke();
-    ctx.fillStyle = color; ctx.font = 'bold 9px Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, bx, by + 0.3);
-    ctx.restore();
-  };
-  const drawWrongResidueDot = (x, y, radius = 10) => {
-    ctx.save(); ctx.beginPath(); ctx.arc(x + radius + 1, y + radius + 1, 3.5, 0, Math.PI * 2);
-    ctx.fillStyle = '#d32f2f'; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.restore();
-  };
+  // Only the selected bubble is green; other alternatives stay neutral.
+  const colorFor = status => status === 'RESIDUE' || status === 'UNCERTAIN' ? '#e58a18'
+    : status === 'MARKED' ? '#aab5ae' : '#d74343';
   // Light-blue square ticks show where the internal printed anchors were
   // detected and used for block-specific local correction.
   ctx.save();
@@ -1744,132 +1406,82 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   ctx.restore();
   if (readSbd) {
     for (let col = 0; col < sbdDigits.length; col++) {
-      const group = sbdDigits[col];
-      const selectedIndex = group.value == null ? null : Number(group.value);
       for (let digit = 0; digit < 10; digit++) {
-        drawBubble(profile.idX[col], profile.idY[digit], statusColor(group, digit, group.status, selectedIndex), 7.5);
-      }
-      if (group.status === 'RESIDUE' && selectedIndex != null) drawDecisionBadge(profile.idX[col], profile.idY[selectedIndex], group.status, 7.5);
-      if (isUnresolvedMarkStatus(group.status)) {
-        const candidate = candidateIndices(group, group.status)[0];
-        if (candidate != null) drawDecisionBadge(profile.idX[col], profile.idY[candidate], group.status, 7.5);
+        const selected = sbdDigits[col].status === 'MARKED' && sbdDigits[col].value === String(digit);
+        drawBubble(profile.idX[col], profile.idY[digit], selected ? '#16834a' : colorFor(sbdDigits[col].status), 7.5);
       }
     }
   }
   for (let col = 0; col < codeDigits.length; col++) {
-    const group = codeDigits[col];
-    const selectedIndex = group.value == null ? null : Number(group.value);
     for (let digit = 0; digit < 10; digit++) {
-      drawBubble(profile.codeX[col], profile.idY[digit], statusColor(group, digit, group.status, selectedIndex), 7.5);
-    }
-    if (group.status === 'RESIDUE' && selectedIndex != null) drawDecisionBadge(profile.codeX[col], profile.idY[selectedIndex], group.status, 7.5);
-    if (isUnresolvedMarkStatus(group.status)) {
-      const candidate = candidateIndices(group, group.status)[0];
-      if (candidate != null) drawDecisionBadge(profile.codeX[col], profile.idY[candidate], group.status, 7.5);
+      const selected = codeDigits[col].status === 'MARKED' && codeDigits[col].value === String(digit);
+      drawBubble(profile.codeX[col], profile.idY[digit], selected ? '#16834a' : colorFor(codeDigits[col].status), 7.5);
     }
   }
   for (let q = 0; q < activeCounts.p1; q++) {
     const b = Math.floor(q / 10), r = q % 10;
-    const group = scoreSingleGroup(gray, w, h, profile.p1X[b], profile.p1Y[r], offsets, 'p1', classifyChoice, profile);
-    const selectedIndex = /^[ABCD]$/.test(String(p1[q] || '')) ? 'ABCD'.indexOf(p1[q]) : null;
+    for (let c = 0; c < 4; c++) drawBubble(profile.p1X[b][c], profile.p1Y[r], p1Status[q] === 'MARKED' && p1[q] === 'ABCD'[c] ? '#16834a' : colorFor(p1Status[q]), 10);
     const expected = String(expectedKey?.p1?.[q] ?? '').trim().toUpperCase();
     const selected = String(p1[q] ?? '').toUpperCase();
-    const wrongSelectedIndex = selected && !isInvalidMarkStatus(p1Status[q]) && /^[ABCD]$/.test(expected) && selected !== expected
-      ? selectedIndex : null;
-    for (let c = 0; c < 4; c++) {
-      const selectedColor = wrongSelectedIndex === c && p1Status[q] !== 'RESIDUE' ? '#d32f2f' : null;
-      drawBubble(profile.p1X[b][c], profile.p1Y[r], statusColor(group, c, p1Status[q], selectedIndex, selectedColor), 10);
-    }
-    if (p1Status[q] === 'RESIDUE' && selectedIndex != null) {
-      drawDecisionBadge(profile.p1X[b][selectedIndex], profile.p1Y[r], 'RESIDUE', 10);
-      if (wrongSelectedIndex === selectedIndex) drawWrongResidueDot(profile.p1X[b][selectedIndex], profile.p1Y[r], 10);
-    }
-    if (isUnresolvedMarkStatus(p1Status[q])) {
-      const candidate = candidateIndices(group, p1Status[q])[0];
-      if (candidate != null) drawDecisionBadge(profile.p1X[b][candidate], profile.p1Y[r], p1Status[q], 10);
-    }
+    if (selected && /^[ABCD]$/.test(expected) && selected !== expected) drawWrongX(profile.p1X[b]['ABCD'.indexOf(selected)], profile.p1Y[r]);
   }
-  for (let q = 0; q < activeCounts.p2; q++) for (let r = 0; r < 4; r++) {
+  for (let q = 0; q < activeCounts.p2; q++) for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) {
     const st = p2Status[q][r];
-    const group = scoreSingleGroup(gray, w, h, profile.p2X[q], profile.p2Y[r], offsets, 'p2', classifyChoice, profile);
-    const got = p2[q]?.[r];
-    const expected = String(expectedKey?.p2?.[q]?.[r] ?? '').trim().toUpperCase();
-    const expectedValid = ['Đ', 'D', 'S', 'SAI', 'TRUE', 'FALSE', '1', '0'].includes(expected);
-    const wrong = got != null && expectedValid && !isInvalidMarkStatus(st) && got !== expectedTrue(expected);
-    const selectedIndex = got == null ? null : (got ? 0 : 1);
-    for (let c = 0; c < 2; c++) {
-      const selectedColor = wrong && selectedIndex === c && st !== 'RESIDUE' ? '#d32f2f' : null;
-      drawBubble(profile.p2X[q][c], profile.p2Y[r], statusColor(group, c, st, selectedIndex, selectedColor), 10);
-    }
-    if (st === 'RESIDUE' && selectedIndex != null) {
-      drawDecisionBadge(profile.p2X[q][selectedIndex], profile.p2Y[r], st, 10);
-      if (wrong && selectedIndex != null) drawWrongResidueDot(profile.p2X[q][selectedIndex], profile.p2Y[r], 10);
-    }
-    if (isUnresolvedMarkStatus(st)) {
-      const candidate = candidateIndices(group, st)[0];
-      if (candidate != null) drawDecisionBadge(profile.p2X[q][candidate], profile.p2Y[r], st, 10);
+    drawBubble(profile.p2X[q][c], profile.p2Y[r], p2[q][r] != null && (p2[q][r] === (c === 0)) ? '#16834a' : colorFor(st), 10);
+  }
+  if (expectedKey) {
+    for (let q = 0; q < activeCounts.p2; q++) for (let r = 0; r < 4; r++) {
+      const expected = String(expectedKey.p2?.[q]?.[r] ?? '').trim().toUpperCase();
+      const got = p2[q]?.[r];
+      if (got == null || !['Đ', 'D', 'S', 'SAI', 'TRUE', 'FALSE', '1', '0'].includes(expected)) continue;
+      const correct = expectedTrue(expected);
+      if (got !== correct) drawWrongX(profile.p2X[q][got ? 0 : 1], profile.p2Y[r]);
     }
   }
   for (let q = 0; q < activeCounts.p3; q++) {
     const meta = p3Meta[q];
-    const expected = parseComparable(expectedKey?.p3?.[q]);
-    const got = parseComparable(p3[q]);
-    const wrong = expected != null && got != null && !((meta?.columnStatuses || []).some(isInvalidMarkStatus)) && Math.abs(expected - got) > 1e-8;
-    const selectedTokens = meta?.tokensByColumn || [];
     for (let c = 0; c < 4; c++) {
       const mode = p3ColumnOverlayMode(meta, c);
       if (mode === 'UNUSED') continue;
-      const selectedToken = selectedTokens[c] == null ? null : String(selectedTokens[c]);
-      const selectedColor = wrong && selectedToken != null ? '#d32f2f' : null;
       for (let r = 0; r < 10; r++) {
-        const token = String(r);
-        const color = p3BubbleOverlayColor(meta, c, token, selectedToken === token ? selectedColor : null);
+        const color = p3BubbleOverlayColor(meta, c, String(r));
         drawBubble(profile.p3X[q][c], profile.p3Y[r], color || '#aab5ae', 9.5);
-      }
-      const columnStatus = meta?.columnStatuses?.[c] || 'EMPTY';
-      const candidateToken = meta?.candidateTokensByColumn?.[c] ?? null;
-      if (['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(columnStatus)) {
-        const badgeToken = selectedToken ?? candidateToken;
-        if (/^\d$/.test(String(badgeToken ?? ''))) drawDecisionBadge(profile.p3X[q][c], profile.p3Y[Number(badgeToken)], columnStatus, 9.5);
-      }
-      if (wrong && columnStatus === 'RESIDUE' && selectedToken != null && /^\d$/.test(selectedToken)) {
-        drawWrongResidueDot(profile.p3X[q][c], profile.p3Y[Number(selectedToken)], 9.5);
       }
       const specialY = c === 0 ? profile.p3MinusY : (c === 1 || c === 2 ? profile.p3CommaY : null);
       const specialToken = c === 0 ? '-' : (c === 1 || c === 2 ? ',' : null);
       if (specialY != null) {
-        const color = p3BubbleOverlayColor(meta, c, specialToken, selectedToken === specialToken ? selectedColor : null);
+        const color = p3BubbleOverlayColor(meta, c, specialToken);
         drawBubble(profile.p3X[q][c], specialY, color || '#aab5ae', 9.5);
-        const specialCandidate = candidateToken === specialToken
-          || (columnStatus === 'DOUBLE' && meta?.secondCandidateTokensByColumn?.[c] === specialToken);
-        if (specialCandidate && ['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(columnStatus)) {
-          drawDecisionBadge(profile.p3X[q][c], specialY, columnStatus, 9.5);
-        }
-        if (wrong && columnStatus === 'RESIDUE' && selectedToken === specialToken) {
-          drawWrongResidueDot(profile.p3X[q][c], specialY, 9.5);
-        }
       }
     }
+    const expected = parseComparable(expectedKey?.p3?.[q]);
+    const got = parseComparable(p3[q]);
+    if (expected != null && got != null && Math.abs(expected - got) > 1e-8) {
+      const tokens = meta?.tokensByColumn || [];
+      tokens.forEach((token, c) => {
+        if (token == null) return;
+        if (/^[0-9]$/.test(String(token))) drawWrongX(profile.p3X[q][c], profile.p3Y[Number(token)], 6.8);
+        else if (token === '-') drawWrongX(profile.p3X[q][c], profile.p3MinusY, 6.8);
+        else if (token === ',') drawWrongX(profile.p3X[q][c], profile.p3CommaY, 6.8);
+      });
+    }
   }
-  // Identity is rendered in the scored-summary area by app.js so it does not
-  // obscure the printed form title on the worker's intermediate overlay.
-  const encodeStart = performance.now();
+  ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(24, 12, 490, 42);
+  ctx.fillStyle = '#122033'; ctx.font = 'bold 20px sans-serif';
+  ctx.fillText(`SBD: ${sbd}   Mã đề: ${examCode}`, 36, 40);
   const overlayBlob = await canvas.convertToBlob({ type: 'image/png' });
   const warpedCanvas = new OffscreenCanvas(w, h);
   warpedCanvas.getContext('2d').putImageData(warped, 0, 0);
   const warpedBlob = await warpedCanvas.convertToBlob({ type: 'image/jpeg', quality: 0.88 });
-  perf.encodeMs = performance.now() - encodeStart;
-  perf.totalMs = performance.now() - scanStartedAt;
-  answers.diagnostics.performance = { ...perf };
-  return { valid: true, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers, overlayBlob, warpedBlob, perf };
+  return { valid: true, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers, overlayBlob, warpedBlob };
 }
 
 self.onmessage = async (event) => {
-  const { id, type, bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, selectedCenter, readSbd = true, measureSharpness = false, streamRecognition = false } = event.data || {};
+  const { id, type, bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, selectedCenter, readSbd = true } = event.data || {};
   try {
     if (!bitmap) throw new Error('Thiếu dữ liệu ảnh');
     if (type === 'quality') {
-      const result = qualityForBitmap(bitmap, formType, selectedCenter, measureSharpness);
+      const result = qualityForBitmap(bitmap, formType, selectedCenter);
       bitmap.close?.();
       self.postMessage({ id, type, result });
     } else if (type === 'captureQuality') {
@@ -1877,10 +1489,9 @@ self.onmessage = async (event) => {
       bitmap.close?.();
       self.postMessage({ id, type, result });
     } else if (type === 'scan') {
-      const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, readSbd !== false,
-        streamRecognition ? partial => self.postMessage({ id, type, stage: 'recognized', result: partial }) : null);
+      const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, readSbd !== false);
       bitmap.close?.();
-      self.postMessage({ id, type, stage: 'complete', result });
+      self.postMessage({ id, type, result });
     } else {
       bitmap.close?.();
       throw new Error('Loại tác vụ không hợp lệ');
@@ -1892,4 +1503,4 @@ self.onmessage = async (event) => {
 };
 
 // Pure helpers are exposed for deterministic automated tests only.
-self.__OMR_TEST__ = { measureBubble, readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate, buildAdaptiveThresholdMap, findPreselectionComponents, getCameraGeometryResult, captureQualityForBitmap };
+self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate, buildAdaptiveThresholdMap, findPreselectionComponents, getCameraGeometryResult, captureQualityForBitmap };
