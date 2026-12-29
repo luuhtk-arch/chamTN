@@ -726,7 +726,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.019');
+    worker = new Worker('./scanner.worker.js?v=1.1.020');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -1810,7 +1810,7 @@ function resultFromScan(scan, id, filename, context = {}) {
   const record = {
     id, filename, createdAt: new Date().toISOString(), sessionId: context.sessionId || activeSessionId, subject: context.subject || config.subject, formType: context.formType || activeFormType || 'BGD-TVL',
     room: String(context.room || ''), className: String(context.className || ''),
-    sbd: answers.sbd || '', examCode: answers.examCode || '', scanValid: !!scan.valid,
+    sbd: answers.sbd || '', sbdRequired: context.sbdRequired !== false, examCode: answers.examCode || '', scanValid: !!scan.valid,
     p1: answers.p1 || Array(40).fill(null), p1Status: answers.p1Status || [],
     p2: answers.p2 || Array.from({ length: 8 }, () => Array(4).fill(null)), p2Status: answers.p2Status || [],
     // Keep every decoded short answer as a string all the way into scoreRecord.
@@ -1881,14 +1881,46 @@ function isReadableIdentityDigits(value, expectedLength, states = []) {
   return !states.some(state => ['EMPTY', 'DOUBLE', 'UNCERTAIN'].includes(String(state || '').toUpperCase()));
 }
 
-function showCameraIdentityError() {
+function hasAnyScoringKeyData(key, exceptionRaw) {
+  if (!key || typeof key !== 'object') return false;
+  const p1Has = Array.isArray(key.p1) && key.p1.some(value => ['A', 'B', 'C', 'D'].includes(String(value ?? '').trim().toUpperCase()));
+  const p2Has = Array.isArray(key.p2) && key.p2.some(row => Array.isArray(row) && row.some(value => ['Đ', 'S'].includes(normalizeTF(value))));
+  const p3Has = Array.isArray(key.p3) && key.p3.some(value => parseDecimal(value) != null);
+  const exceptions = normalizeCodeExceptions(exceptionRaw);
+  const hasException = Object.values(exceptions).some(section => Object.keys(section || {}).length > 0);
+  return p1Has || p2Has || p3Has || hasException;
+}
+
+function getScanRefusalMessage(scan, answerKeyMap, exceptionMap, readSbd = true) {
+  if (!scan?.valid) return 'Chưa nhận diện được phiếu đầy đủ 4 góc. Kiểm tra và quét lại!';
+  const answers = scan.answers || {};
+  const states = answers.idStates || {};
+  const codeReadable = isReadableIdentityDigits(answers.examCode, 4, states.code || []);
+  const sbdReadable = !readSbd || isReadableIdentityDigits(answers.sbd, 8, states.sbd || []);
+  const issues = [];
+
+  if (readSbd && !sbdReadable) issues.push('Chưa quét được SBD');
+  if (!codeReadable) {
+    issues.push('Chưa quét được Mã đề');
+  } else {
+    const code = normalizeCode(answers.examCode);
+    const key = answerKeyMap && Object.prototype.hasOwnProperty.call(answerKeyMap, code) ? answerKeyMap[code] : null;
+    if (!key) issues.push(`Mã đề ${code} không có trong đáp án của phiên này`);
+    else if (!hasAnyScoringKeyData(key, exceptionMap?.[code])) issues.push(`Chưa có đáp án cho mã đề ${code}`);
+  }
+
+  if (!issues.length) return '';
+  return `${issues.join('; ')}. Kiểm tra và quét lại!`;
+}
+
+function showCameraIdentityError(message = 'Chưa quét được Mã đề. Kiểm tra và quét lại!') {
   if (!cameraStream || !document.body.classList.contains('camera-live')) return;
   const banner = $('cameraResultBanner');
   if (!banner) return;
   clearTimeout(cameraResultTimer);
   banner.classList.add('is-error');
-  $('cameraResultKicker').textContent = 'CHƯA ĐỦ THÔNG TIN ĐỊNH DANH';
-  $('cameraResultTotal').textContent = 'Chưa có Mã đề/SBD.\nHãy quét lại phiếu!';
+  $('cameraResultKicker').textContent = 'TỪ CHỐI CHẤM';
+  $('cameraResultTotal').textContent = String(message || 'Thông tin phiếu chưa hợp lệ. Kiểm tra và quét lại!');
   $('cameraResultUnit').hidden = true;
   $('cameraResultParts').hidden = true;
   banner.hidden = false;
@@ -1901,7 +1933,7 @@ function showCameraIdentityError() {
       if (banner) banner.hidden = true;
       document.body.classList.remove('camera-result-visible');
     }, 240);
-  }, 4200);
+  }, 5200);
 }
 
 function loadScanSbdPreference() {
@@ -1930,27 +1962,36 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
     const scanConfig = sessionForScan?.config || config;
     const scanKeys = sessionForScan?.answerKeys || answerKeys;
     const scanSubject = previousRecord?.subject || sessionForScan?.subject || scanConfig.subject || config.subject;
-    const readSbd = options.cameraCapture ? options.readSbd !== false : true;
+    const readSbd = options.cameraCapture
+      ? options.readSbd !== false
+      : (options.preserveContext && previousRecord
+          ? (previousRecord.sbdRequired !== undefined ? previousRecord.sbdRequired !== false : !!previousRecord.sbd)
+          : true);
     const scan = await askWorker('scan', bitmap, { ...(Number.isInteger(options.orientation) ? { orientation: options.orientation } : {}), ...(options.selectedCandidate?.corners?.length === 4 ? { selectedCandidate: options.selectedCandidate } : {}), activeCounts: { p1: scanConfig.p1, p2: scanConfig.p2, p3: scanConfig.p3 }, answerKeys: clone(scanKeys), formType, readSbd });
-    if (options.cameraCapture) {
-      const answers = scan?.answers || {};
-      const states = answers.idStates || {};
-      const codeReadable = isReadableIdentityDigits(answers.examCode, 4, states.code || []);
-      const sbdRequired = options.readSbd !== false;
-      const sbdReadable = !sbdRequired || isReadableIdentityDigits(answers.sbd, 8, states.sbd || []);
-      if (!scan?.valid || !codeReadable || !sbdReadable) {
+    const sbdRequired = readSbd;
+    const refusalMessage = getScanRefusalMessage(
+      scan,
+      scanKeys,
+      sessionForScan?.scoringExceptions || scoringExceptions,
+      sbdRequired
+    );
+    if (refusalMessage) {
+      if (options.cameraCapture) {
         lastCameraIdentityRejected = true;
-        showCameraIdentityError();
+        showCameraIdentityError(refusalMessage);
         $('qualityStatus').classList.remove('good');
-        $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Thiếu hoặc chưa đọc rõ Mã đề/SBD · chưa lưu kết quả</span>';
-        return null;
+        $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${escapeHtml(refusalMessage)} · chưa lưu kết quả</span>`;
+      } else {
+        toast(refusalMessage, 5200);
       }
+      // Reject before creating a record or persisting original/warped/annotated images.
+      return null;
     }
     const context = options.preserveContext && previousRecord
-      ? { room: previousRecord.room, className: previousRecord.className, formType,
+      ? { room: previousRecord.room, className: previousRecord.className, formType, sbdRequired: readSbd,
           sessionId: sessionIdForScan, subject: scanSubject }
       : { room: $('scanRoom')?.value.trim() || '', className: $('scanClass')?.value.trim() || '', formType,
-          sessionId: sessionIdForScan, subject: scanSubject };
+          sessionId: sessionIdForScan, subject: scanSubject, sbdRequired: readSbd };
     const record = resultFromScan(scan, id, filename || 'phieu.jpg', context);
     if (options.cameraCapture && options.readSbd === false) record.sbd = '';
     const scanRoster = sessionForScan?.rosterSbd || rosterSbd;

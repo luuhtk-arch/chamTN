@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.019
+# Chấm TN V.1.1.020
 
 ## Tinh gọn giao diện
 
@@ -211,3 +211,24 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Kiểm tra phiên/mã đề cũ không có ngoại lệ và kiểm tra tính cô lập ngoại lệ giữa các mã đề/phiên.
 - Kiểm tra nhập sheet Excel NgoaiLe, nhiều mã đề, gộp các ý ngoại lệ và đáp án được chấp nhận.
 - Kiểm tra cú pháp JavaScript/Worker/Service Worker, cấu trúc HTML/CSS, manifest và tính toàn vẹn gói ZIP.
+
+
+## V.1.1.020 – Từ chối chấm khi thiếu định danh hoặc không có đáp án mã đề
+
+- Trước khi tạo bản ghi, lưu ảnh gốc/ảnh căn chỉnh/ảnh đánh dấu và cập nhật bảng kết quả, ứng dụng xác nhận phiếu đã căn chỉnh hợp lệ, mã đề đủ 4 chữ số, mã đề tồn tại trong đáp án của đúng phiên và có ít nhất một dữ liệu đáp án/ngoại lệ có thể chấm.
+- Khi bật Quét SBD, SBD phải đọc đủ 8 chữ số và không có ô rỗng, tô kép hoặc chưa rõ. Khi tắt Quét SBD trên camera, bước kiểm tra SBD được bỏ qua; mã đề vẫn bắt buộc.
+- Thông báo từ chối phân biệt nguyên nhân: không nhận diện đủ 4 góc; chưa quét được SBD; chưa quét được Mã đề; mã đề không có trong đáp án phiên; hoặc mã đề đã tạo nhưng chưa có đáp án.
+- Với camera, thông báo lớn hiển thị trên lớp kết quả và trạng thái quét. Với ảnh nạp từ tệp/chấm lại, thông báo lỗi hiển thị bằng toast.
+- Từ chối trước khi tạo record và ghi IndexedDB, do đó không phát sinh kết quả/ảnh mới từ lần quét bị từ chối. Bản ghi cũ khi chấm lại không bị ghi đè nếu lần quét mới không hợp lệ.
+- Không thay đổi thuật toán đọc SBD/mã đề/đáp án, cách tính điểm và cấu trúc dữ liệu kết quả hợp lệ; không thay đổi scanner.worker.js.
+
+## Kiểm tra V.1.1.020
+
+- SBD bật + SBD đọc rõ + mã đề hợp lệ, có đáp án: cho phép chấm.
+- SBD bật + SBD thiếu/sai định dạng/tô kép: từ chối, báo lỗi SBD.
+- SBD tắt + SBD thiếu + mã đề hợp lệ có đáp án: cho phép chấm.
+- Mã đề thiếu/chưa đủ 4 số: từ chối, báo lỗi mã đề.
+- Mã đề đọc được nhưng không có trong answerKeys của phiên: từ chối và nêu mã đề cụ thể.
+- Mã đề có mục nhưng toàn bộ đáp án trống, không có ngoại lệ: từ chối và yêu cầu nhập đáp án.
+- Phiếu không được căn chỉnh hợp lệ: từ chối và yêu cầu căn lại đủ bốn góc.
+- Xác nhận lệnh từ chối nằm trước resultFromScan, putImage và records.push.
