@@ -728,7 +728,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.023');
+    worker = new Worker('./scanner.worker.js?v=1.1.025');
     worker.onmessage = (event) => {
       const { id, result, error, type, stage } = event.data || {};
       const pending = workerPending.get(id);
@@ -897,8 +897,13 @@ async function addScoreSummaryOverlay(sourceBlob, record) {
       fitText(`I: ${p1}   II: ${p2}   III: ${p3}`, cx, y + 68 * sy, boxW - 12 * sx, 10.5 * sy, 800);
       ctx.restore();
     }
-    const output = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    return output || sourceBlob;
+    // The Worker supplies a lossless PNG as an intermediate drawing surface.
+    // Encode the final score overlay only once as JPEG to reduce IndexedDB/export
+    // size without WebP. Keep the original PNG as a compatibility fallback.
+    const jpegOutput = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    if (jpegOutput && jpegOutput.type === 'image/jpeg') return jpegOutput;
+    const pngFallback = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    return pngFallback || sourceBlob;
   } catch (error) {
     console.warn('Không thể chèn điểm lên ảnh phiếu:', error);
     return sourceBlob;

@@ -1,6 +1,15 @@
-# Chấm TN V.1.1.023
+# Chấm TN V.1.1.025
 
-## Bản hiện tại – V.1.1.023: hiển thị điểm sớm, hoàn thiện ảnh nền
+## Bản hiện tại – V.1.1.025: ảnh đánh dấu JPEG 0,92 (nhánh dựa trên V.1.1.023)
+
+- Phát triển trực tiếp từ V.1.1.023, không lấy thay đổi WebP của V.1.1.024; không sử dụng WebP.
+- Worker tiếp tục tạo ảnh đánh dấu PNG tạm thời không mất dữ liệu. Sau khi chèn tổng điểm và điểm từng phần, `app.js` mã hóa ảnh cuối đúng một lần thành JPEG với chất lượng 0,92.
+- Ảnh cuối JPEG được lưu vào IndexedDB và khi xuất ảnh dùng phần mở rộng `.jpg` dựa trên MIME thực tế. Các ảnh PNG/JPEG đã lưu ở phiên bản cũ vẫn được đọc và xuất theo đúng định dạng.
+- Ảnh gốc JPEG và ảnh đã nắn JPEG giữ nguyên quy trình, kích thước và chất lượng; không thay đổi dữ liệu đáp án, nhận dạng hoặc công thức chấm điểm.
+- Nếu trình duyệt không tạo được JPEG, ứng dụng dùng PNG làm phương án dự phòng để không mất ảnh.
+- Kiểm thử mẫu Chromium: JPEG 0,92 giảm kích thước ảnh đánh dấu cuối khoảng 45–47% so với PNG trên hai mẫu HTK/TVL đã dùng trong thử nghiệm. Đây là kết quả phụ thuộc ảnh đầu vào, không phải cam kết mọi phiếu.
+
+## Nội dung nền kế thừa – V.1.1.023: hiển thị điểm sớm, hoàn thiện ảnh nền
 
 - Tách thông báo kết quả nhận dạng khỏi công đoạn vẽ overlay và mã hóa ảnh trong Worker. Với luồng camera, Worker gửi SBD, mã đề, đáp án và chẩn đoán ngay sau khi đọc xong; ứng dụng tính điểm và hiển thị banner kết quả trước khi tiếp tục hoàn thiện ảnh.
 - Lưu bản ghi điểm trước khi hoàn tất ảnh, sau khi trình duyệt đã có cơ hội vẽ kết quả ra màn hình. Nếu phần hậu xử lý ảnh lỗi, vẫn giữ bản ghi đã chấm và cố gắng lưu ảnh gốc.
