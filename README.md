@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.031
+# Chấm TN V.1.1.032
 
 ## Tinh gọn giao diện
 
@@ -234,7 +234,7 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Xác nhận lệnh từ chối nằm trước resultFromScan, putImage và records.push.
 
 
-## V.1.1.031 – Khôi phục nền V.1.1.020 và bổ sung xuất PDF ảnh đã chấm
+## V.1.1.032 – Khôi phục nền V.1.1.020 và bổ sung xuất PDF ảnh đã chấm
 
 - Khôi phục mã nguồn ứng dụng từ V.1.1.020; không kế thừa các thay đổi nhận dạng, camera, đánh dấu và lưu ảnh của các nhánh V.1.1.021–V.1.1.030.
 - Bổ sung nút **Xuất PDF ảnh đã chấm** tại Bước 3.
@@ -244,7 +244,7 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - PDF được tạo ngay trong trình duyệt, không cần thư viện bên ngoài hoặc kết nối mạng. Phiếu không còn ảnh được bỏ qua và thông báo số lượng.
 - Không thay đổi scanner.worker.js, thuật toán nhận dạng, điều kiện camera, cách tính điểm, dữ liệu phiên và cấu trúc lưu ảnh.
 
-## Kiểm tra V.1.1.031
+## Kiểm tra V.1.1.032
 
 - Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
 - Kiểm tra duy nhất ID `exportPdfBtn`, đối chiếu listener với giao diện.
