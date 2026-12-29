@@ -108,11 +108,11 @@ let manualAnswerDraftSnapshot = null;
 let manualAnswerDraftActive = false;
 let sessionDetailsOpenId = null;
 // Shared stability gate: inspect 3 consecutive camera samples, accept at least
-// 2 valid detections spanning 800 ms. Polling targets 280 ms between starts;
+// 2 valid detections spanning 500 ms. Polling targets 280 ms between starts;
 // if a worker pass runs longer, the next pass begins as soon as it is free.
 const CAMERA_STABILITY_WINDOW = 3;
 const CAMERA_STABILITY_MIN_VALID = 2;
-const CAMERA_STABILITY_MIN_AGE_MS = 800;
+const CAMERA_STABILITY_MIN_AGE_MS = 500;
 const CAMERA_STABILITY_MOTION_PX = 4.2;
 const CAMERA_QUALITY_INTERVAL_MS = 280;
 const CAMERA_POST_SCAN_COOLDOWN_MS = 5000;
@@ -728,7 +728,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.021');
+    worker = new Worker('./scanner.worker.js?v=1.1.022');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -2397,7 +2397,7 @@ async function captureAndScan(fromAuto = false) {
   if (cooldownRemaining > 0) { toast(`Camera tạm khóa · vui lòng chờ ${Math.ceil(cooldownRemaining / 1000)} giây.`); return; }
   if (retryRemaining > 0) { toast(`Vui lòng chờ ${Math.ceil(retryRemaining / 1000)} giây rồi thử lại.`); return; }
   if (!cameraStableReady) {
-    toast('Phiếu chưa ổn định đủ 2/3 lần kiểm tra trong ít nhất 800 ms. Hãy giữ máy và phiếu yên thêm một chút.');
+    toast('Phiếu chưa ổn định đủ 2/3 lần kiểm tra trong ít nhất 500 ms. Hãy giữ máy và phiếu yên thêm một chút.');
     return;
   }
   const video = $('cameraVideo');

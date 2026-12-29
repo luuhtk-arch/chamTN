@@ -1,6 +1,12 @@
-# Chấm TN V.1.1.021
+# Chấm TN V.1.1.022
 
-## Bản hiện tại – V.1.1.021: tối ưu tốc độ camera
+## Bản hiện tại – V.1.1.022: rút ngắn thời gian ổn định camera
+
+- Hạ thời gian ổn định tối thiểu từ 800 ms xuống 500 ms.
+- Giữ nguyên cửa sổ 3 lần kiểm tra, tối thiểu 2 lần phát hiện hợp lệ, chu kỳ lấy mẫu 280 ms, các điều kiện nhận diện/căn chỉnh, ngưỡng độ nét cuối và khóa chụp 5 giây.
+- Không thay đổi thuật toán quét, đọc SBD, mã đề, câu trả lời, ngoại lệ chấm điểm hoặc công thức tính điểm.
+
+## Bản trước – V.1.1.021: tối ưu tốc độ camera
 
 - Đường kiểm tra camera nhắm chu kỳ 280 ms giữa thời điểm bắt đầu các lần lấy mẫu; nếu Worker bận, lần tiếp theo được lên lịch ngay khi tác vụ trước hoàn tất.
 - Tính độ nét xem trước mỗi 4 khung hình; ảnh chụp cuối vẫn được kiểm tra trực tiếp từ ảnh gốc ở kích thước tối đa 720 px với ngưỡng cũ.
