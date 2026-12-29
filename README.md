@@ -1,4 +1,38 @@
-# Chấm TN V.1.1.035
+# Chấm TN V.1.1.037
+
+## Gỡ chức năng Bảng tổng hợp PDF
+
+- Gỡ nút `Bảng tổng hợp PDF` khỏi thanh công cụ Kết quả.
+- Loại bỏ hàm dựng và xuất PDF bảng tổng hợp cùng listener tương ứng.
+- Giữ nguyên xuất Excel theo Họ và tên, SBD và chức năng `Xuất PDF ảnh đã chấm`.
+- Không thay đổi `scanner.worker.js`, thuật toán nhận dạng, thuật toán chấm điểm hoặc dữ liệu phiên.
+
+## Điều chỉnh file Excel xuất theo Danh sách Họ và tên, SBD (nền V.1.1.036)
+
+- Mẫu danh sách học sinh tiếp tục chỉ được tải dưới dạng Excel (`.xlsx`); không bổ sung PDF cho mẫu danh sách.
+- Trong sheet `Bang tong hop diem`, bỏ hai dòng tiêu đề tên trường và tên bảng; giữ tên phiên và thông tin phạm vi.
+- Tổng điểm chỉ xuất giá trị số, không gắn dấu `*`.
+- Bỏ phần ghi chú rà soát khỏi sheet bảng điểm; các nội dung rà soát chỉ nằm trong sheet `Ghi chu`.
+- Ở bản V.1.1.036, chức năng `Bảng tổng hợp PDF` vẫn còn; chức năng này được gỡ riêng trong V.1.1.037. PDF ảnh đã chấm tiếp tục được giữ.
+- Không thay đổi `scanner.worker.js`, thuật toán nhận dạng, thuật toán chấm điểm, dữ liệu phiên hay mẫu Excel đầu vào.
+
+## Kiểm tra V.1.1.037
+
+- Không còn ID, hàm xử lý hoặc listener cho chức năng Bảng tổng hợp PDF.
+- Nút và hàm xuất PDF ảnh đã chấm vẫn được giữ nguyên.
+- Kiểm tra cú pháp JavaScript, JSON manifest và tính duy nhất ID giao diện.
+
+## Kiểm tra V.1.1.036
+
+- Kiểm tra cú pháp `app.js` và `sw.js`.
+- Kiểm tra cấu hình `manifest.webmanifest`.
+- Kiểm thử workbook xuất theo danh sách: 8 cột dữ liệu, không có hai tiêu đề tên trường/bảng, tổng điểm không có dấu `*`, không có ghi chú rà soát trong sheet điểm và ghi chú vẫn có trong sheet `Ghi chu`.
+- Mẫu danh sách `STT – Họ và tên – SBD` vẫn xuất Excel; không có luồng xuất PDF cho mẫu nhập danh sách.
+- Chức năng PDF bảng tổng hợp và PDF ảnh đã chấm được giữ nguyên.
+- `scanner.worker.js` không thay đổi so với V.1.1.035.
+
+---
+
 
 ## Tinh gọn giao diện
 
