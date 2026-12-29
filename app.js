@@ -108,11 +108,11 @@ let manualAnswerDraftSnapshot = null;
 let manualAnswerDraftActive = false;
 let sessionDetailsOpenId = null;
 // Shared stability gate: inspect 3 consecutive camera samples, accept at least
-// 2 valid detections spanning 500 ms. Polling targets 280 ms between starts;
+// 2 valid detections spanning 800 ms. Polling targets 280 ms between starts;
 // if a worker pass runs longer, the next pass begins as soon as it is free.
-const CAMERA_STABILITY_WINDOW = 3;
+const CAMERA_STABILITY_WINDOW = 4;
 const CAMERA_STABILITY_MIN_VALID = 2;
-const CAMERA_STABILITY_MIN_AGE_MS = 500;
+const CAMERA_STABILITY_MIN_AGE_MS = 800;
 const CAMERA_STABILITY_MOTION_PX = 4.2;
 const CAMERA_QUALITY_INTERVAL_MS = 280;
 const CAMERA_POST_SCAN_COOLDOWN_MS = 5000;
@@ -411,9 +411,9 @@ function updateHTKStabilityGate(result) {
     && span >= CAMERA_STABILITY_MIN_AGE_MS;
 
   if (cameraStableReady) {
-    return { ready: true, reason: `Phiếu ổn định · đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · ${validSamples.length}/3 lần kiểm tra đạt · sẵn sàng chụp`, guideFit };
+    return { ready: true, reason: `Phiếu ổn định · đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · ${validSamples.length}/4 lần kiểm tra đạt · sẵn sàng chụp`, guideFit };
   }
-  return { ready: false, reason: `Đã nhận đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · đang giữ ổn định (${validSamples.length}/3 lần kiểm tra)`, guideFit };
+  return { ready: false, reason: `Đã nhận đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · đang giữ ổn định (${validSamples.length}/4 lần kiểm tra)`, guideFit };
 }
 
 function showWorkflowModal(id) {
@@ -728,7 +728,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.028');
+    worker = new Worker('./scanner.worker.js?v=1.1.030');
     worker.onmessage = (event) => {
       const { id, result, error, type, stage } = event.data || {};
       const pending = workerPending.get(id);
@@ -2600,7 +2600,7 @@ async function captureAndScan(fromAuto = false) {
   if (cooldownRemaining > 0) { toast(`Camera tạm khóa · vui lòng chờ ${Math.ceil(cooldownRemaining / 1000)} giây.`); return; }
   if (retryRemaining > 0) { toast(`Vui lòng chờ ${Math.ceil(retryRemaining / 1000)} giây rồi thử lại.`); return; }
   if (!cameraStableReady) {
-    toast('Phiếu chưa ổn định đủ 2/3 lần kiểm tra trong ít nhất 500 ms. Hãy giữ máy và phiếu yên thêm một chút.');
+    toast('Phiếu chưa ổn định đủ 2/4 lần kiểm tra trong ít nhất 800 ms. Hãy giữ máy và phiếu yên thêm một chút.');
     return;
   }
   const video = $('cameraVideo');
@@ -2863,9 +2863,16 @@ async function viewScannedImage(recordId) {
     resultImageObjectUrl = URL.createObjectURL(blob);
     img.src = resultImageObjectUrl;
     title.textContent = `Ảnh đã chấm · ${FORM_TYPES[record.formType || 'BGD-TVL']} · SBD ${record.sbd || 'chưa rõ'} · Mã đề ${record.examCode || 'chưa rõ'}`;
-    note.textContent = item?.overlay
+    const baseImageNote = item?.overlay
       ? `Điểm: ${record.score == null ? 'chưa tính' : `${record.score.toFixed(2)}/${Number(record.maxScore ?? 10).toFixed(2)}`} · Chú giải: xanh = đúng; đỏ = sai; vàng (~) = chọn ô đậm nhất nhưng có dấu vết tẩy; đỏ (!) = nhiều ô tô rõ, chưa chọn; tím (?) = chưa đủ căn cứ.`
       : item?.warped ? 'Không có ảnh overlay; đang hiển thị ảnh đã căn chỉnh.' : 'Không có ảnh overlay; đang hiển thị ảnh gốc.';
+    const markDetails = Array.isArray(record.diagnostics?.markReviewDetails) ? record.diagnostics.markReviewDetails : [];
+    const detailLines = markDetails.slice(0, 12).map(d =>
+      `${d.label}: ${d.status} · đậm ${Number(d.top || 0).toFixed(3)}/${Number(d.second || 0).toFixed(3)} · tỷ lệ ${Number(d.scoreRatio || 0).toFixed(2)} · phủ ${Number(d.coverageRatio || 0).toFixed(2)} · nét ${Number(d.textureDensityRatio || 0).toFixed(2)}`
+    );
+    note.textContent = detailLines.length
+      ? `${baseImageNote}\nChỉ số rà soát (tối đa 12 vị trí):\n${detailLines.join('\n')}`
+      : baseImageNote;
     view.classList.add('show');
     view.setAttribute('aria-hidden', 'false');
   } catch (error) {

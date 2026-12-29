@@ -1005,32 +1005,47 @@ function isDenseFilledBubble(bubble) {
     && Number(bubble.coverage) >= 0.24;
 }
 
-function isEraseResidueTrace(top, second, baseline = 0, noise = 0) {
-  if (!top || !second || !(Number(top.score) > 0)) return false;
-  const topScore = Number(top.score) || 0;
-  const secondScore = Number(second.score) || 0;
+function getEraseTraceMetrics(top, second, baseline = 0, noise = 0) {
+  const topScore = Number(top?.score) || 0;
+  const secondScore = Number(second?.score) || 0;
+  const topMean = Number(top?.mean) || 0;
+  const secondMean = Number(second?.mean) || 0;
+  const topCoverage = Number(top?.coverage) || 0;
+  const secondCoverage = Number(second?.coverage) || 0;
+  const topTexture = Number(top?.texture) || 0;
+  const secondTexture = Number(second?.texture) || 0;
   const scoreRatio = secondScore / Math.max(0.001, topScore);
-  const coverageRatio = (Number(second.coverage) || 0) / Math.max(0.01, Number(top.coverage) || 0);
-  const meanRatio = (Number(second.mean) || 0) / Math.max(0.01, Number(top.mean) || 0);
-  const abovePaper = secondScore >= Math.max(0.135, baseline + Math.max(0.045, noise * 2));
-  const secondMean = Number(second.mean) || 0;
-  const topMean = Number(top.mean) || 0;
-  const secondTexture = Number(second.texture) || 0;
-  const topTexture = Number(top.texture) || 0;
-  const hasVisibleInk = secondMean >= 0.085
-    && (Number(second.coverage) || 0) >= 0.17
-    && secondTexture >= 0.055;
-  const textureDensityRatio = (secondTexture / Math.max(0.035, secondMean))
-    / Math.max(0.05, topTexture / Math.max(0.035, topMean));
-  // Pencil/eraser residue is commonly more fragmented relative to its mean
-  // darkness than a compact filled bubble. Coverage and texture complement
-  // the absolute ink score so a printed outline is not mistaken for erasure.
-  const fragmentedTrace = textureDensityRatio >= 0.90 || coverageRatio <= 0.55;
-  const isWeakerTrace = scoreRatio <= 0.74
-    && (coverageRatio <= 0.78 || meanRatio <= 0.72)
-    && ((Number(second.coverage) || 0) < 0.38 || secondMean < 0.18)
+  const coverageRatio = secondCoverage / Math.max(0.01, topCoverage);
+  const meanRatio = secondMean / Math.max(0.01, topMean);
+  const textureDensityRatio = (secondTexture / Math.max(0.025, secondMean))
+    / Math.max(0.05, topTexture / Math.max(0.025, topMean));
+
+  // Increased erasure sensitivity (V.1.1.029): accept weaker but still visible
+  // residual graphite. The relative tests prevent faint paper texture from
+  // being interpreted as an erased answer.
+  const abovePaper = secondScore >= Math.max(0.10, baseline + Math.max(0.035, noise * 1.8));
+  const hasVisibleInk = secondMean >= 0.065 && secondCoverage >= 0.12 && secondTexture >= 0.045;
+  // A real second filled bubble tends to have a compact, continuous fill.
+  // Eraser traces are more fragmented (higher texture/mean ratio) or have
+  // markedly weaker coverage as well as weaker mean darkness.
+  const fragmentedTrace = textureDensityRatio >= 1.08
+    || (coverageRatio <= 0.68 && meanRatio <= 0.80);
+  const isWeakerTrace = scoreRatio <= 0.86
+    && (coverageRatio <= 0.88 || meanRatio <= 0.84)
+    && (secondCoverage < 0.42 || secondMean < 0.20)
     && fragmentedTrace;
-  return abovePaper && hasVisibleInk && isWeakerTrace;
+
+  return {
+    isResidue: abovePaper && hasVisibleInk && isWeakerTrace,
+    scoreRatio, coverageRatio, meanRatio, textureDensityRatio,
+    abovePaper, hasVisibleInk, fragmentedTrace,
+    topScore, secondScore, topMean, secondMean, topCoverage, secondCoverage,
+    topTexture, secondTexture, baseline: Number(baseline) || 0, noise: Number(noise) || 0
+  };
+}
+
+function isEraseResidueTrace(top, second, baseline = 0, noise = 0) {
+  return getEraseTraceMetrics(top, second, baseline, noise).isResidue;
 }
 
 function classifyChoice(scores) {
@@ -1046,18 +1061,24 @@ function classifyChoice(scores) {
     ? median(backgroundScores.map(s => Math.abs((Number(s?.score) || 0) - baseline)))
     : 0;
   const margin = first.score - second.score;
-  const residueTrace = isEraseResidueTrace(first, second, baseline, noise);
+  const trace = getEraseTraceMetrics(first, second, baseline, noise);
+  const residueTrace = trace.isResidue;
   const firstFilled = isDenseFilledBubble(first);
   const secondFilled = isDenseFilledBubble(second);
+  const dominantGap = margin >= Math.max(0.07, first.score * 0.14);
   let status = 'EMPTY', selected = null;
 
-  if (firstFilled && secondFilled) {
-    // Two genuinely dense bubbles take precedence over the residue heuristic.
-    // Never turn a second fully filled option into a mere erasure warning.
-    status = 'DOUBLE';
-  } else if (firstFilled && residueTrace) {
+  // Decide whether the weaker second mark looks erased BEFORE calling it a
+  // double mark. A clear dominant bubble plus fragmented residual graphite is
+  // accepted with RESIDUE; two compact filled bubbles remain DOUBLE.
+  if (firstFilled && residueTrace && dominantGap) {
     selected = first.i;
     status = 'RESIDUE';
+  } else if (firstFilled && secondFilled) {
+    status = 'DOUBLE';
+  } else if (firstFilled && residueTrace) {
+    // Trace-like signal without a sufficiently dominant answer: do not guess.
+    status = 'UNCERTAIN';
   } else if (firstFilled && margin >= 0.13) {
     selected = first.i;
     status = 'MARKED';
@@ -1069,7 +1090,11 @@ function classifyChoice(scores) {
     topMean: first.mean, secondMean: second.mean,
     topCoverage: first.coverage, secondCoverage: second.coverage,
     topTexture: first.texture, secondTexture: second.texture,
-    residueEvidence: residueTrace
+    residueEvidence: residueTrace, dominantGap,
+    scoreRatio: trace.scoreRatio, coverageRatio: trace.coverageRatio,
+    meanRatio: trace.meanRatio, textureDensityRatio: trace.textureDensityRatio,
+    traceAbovePaper: trace.abovePaper, traceHasVisibleInk: trace.hasVisibleInk,
+    traceFragmented: trace.fragmentedTrace
   };
 }
 
@@ -1086,17 +1111,21 @@ function classifyDigitColumn(scores) {
   const margin = first.score - second.score;
   const candidate = first.score >= 0.075 && contrast >= Math.max(0.04, noise * 2.2)
     ? first.i : null;
-  const residueTrace = isEraseResidueTrace(first, second, baseline, noise);
+  const trace = getEraseTraceMetrics(first, second, baseline, noise);
+  const residueTrace = trace.isResidue;
   const firstStrong = first.score >= 0.17 && contrast >= Math.max(0.095, noise * 2.0)
     && margin >= 0.055 && first.coverage >= 0.07;
   const secondFilled = isDenseFilledBubble(second);
+  const dominantGap = margin >= Math.max(0.07, first.score * 0.14);
   let selected = null, status = 'EMPTY';
 
-  if (firstStrong && secondFilled) {
-    status = 'DOUBLE';
-  } else if (firstStrong && residueTrace) {
+  if (firstStrong && residueTrace && dominantGap) {
     selected = first.i;
     status = 'RESIDUE';
+  } else if (firstStrong && secondFilled) {
+    status = 'DOUBLE';
+  } else if (firstStrong && residueTrace) {
+    status = 'UNCERTAIN';
   } else if (firstStrong) {
     selected = first.i;
     status = 'MARKED';
@@ -1106,7 +1135,11 @@ function classifyDigitColumn(scores) {
   }
   return {
     selected, candidate, secondCandidate: status === 'DOUBLE' ? second.i : null, status, top: first.score, second: second.score,
-    margin, baseline, contrast, noise, residueEvidence: residueTrace,
+    margin, baseline, contrast, noise, residueEvidence: residueTrace, dominantGap,
+    scoreRatio: trace.scoreRatio, coverageRatio: trace.coverageRatio,
+    meanRatio: trace.meanRatio, textureDensityRatio: trace.textureDensityRatio,
+    traceAbovePaper: trace.abovePaper, traceHasVisibleInk: trace.hasVisibleInk,
+    traceFragmented: trace.fragmentedTrace,
     topMean: first.mean, secondMean: second.mean,
     topCoverage: first.coverage, secondCoverage: second.coverage,
     topTexture: first.texture, secondTexture: second.texture,
@@ -1203,6 +1236,11 @@ function decodeShortAnswerColumns(columns) {
   return {
     answer, candidateAnswer, status, invalidReason, lastSelected,
     tokensByColumn, candidateTokensByColumn, secondCandidateTokensByColumn, columnStatuses: active.map(c => c.status),
+    columnDiagnostics: active.map((c, index) => ({ column: index + 1, status: c.status,
+      top: Number((c.top || 0).toFixed(3)), second: Number((c.second || 0).toFixed(3)),
+      margin: Number((c.margin || 0).toFixed(3)), scoreRatio: Number((c.scoreRatio || 0).toFixed(3)),
+      meanRatio: Number((c.meanRatio || 0).toFixed(3)), coverageRatio: Number((c.coverageRatio || 0).toFixed(3)),
+      textureDensityRatio: Number((c.textureDensityRatio || 0).toFixed(3)), dominantGap: !!c.dominantGap })),
     digits: digitsByColumn.filter(v => v != null).join(''),
     digitsByColumn, candidateDigitsByColumn, digitStatuses,
     digitConfidenceByColumn: active.map(c => Number((c.confidence || 0).toFixed(3))),
@@ -1544,6 +1582,26 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   const codeDigits = readDigitColumns(gray, w, h, profile.codeX, profile.idY, offsets, 'id', classifyChoice, profile, identityRowAdjustments);
   const sbd = readSbd ? sbdDigits.map(d => d.value == null ? '?' : d.value).join('') : '';
   const examCode = codeDigits.map(d => d.value == null ? '?' : d.value).join('');
+  const markReviewDetails = [];
+  const addMarkReviewDetail = (label, item) => {
+    if (!item || !['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(item.status)) return;
+    markReviewDetails.push({
+      label, status: item.status,
+      top: Number((item.top || 0).toFixed(3)), second: Number((item.second || 0).toFixed(3)),
+      margin: Number((item.margin || 0).toFixed(3)),
+      scoreRatio: Number((item.scoreRatio || 0).toFixed(3)),
+      meanRatio: Number((item.meanRatio || 0).toFixed(3)),
+      coverageRatio: Number((item.coverageRatio || 0).toFixed(3)),
+      textureDensityRatio: Number((item.textureDensityRatio || 0).toFixed(3)),
+      baseline: Number((item.baseline || 0).toFixed(3)), noise: Number((item.noise || 0).toFixed(3)),
+      dominantGap: !!item.dominantGap,
+      traceAbovePaper: !!item.traceAbovePaper,
+      traceHasVisibleInk: !!item.traceHasVisibleInk,
+      traceFragmented: !!item.traceFragmented
+    });
+  };
+  if (readSbd) sbdDigits.forEach((item, i) => addMarkReviewDetail(`SBD cột ${i + 1}`, item));
+  codeDigits.forEach((item, i) => addMarkReviewDetail(`Mã đề cột ${i + 1}`, item));
   const addDigitReviewWarnings = (label, digits) => digits.forEach((digit, index) => {
     if (digit.status === 'RESIDUE') addWarning(warnings, `${label} cột ${index + 1}: có dấu vết tẩy; đã chọn chữ số đậm nhất, cần rà soát.`);
     else if (digit.status === 'DOUBLE') addWarning(warnings, `${label} cột ${index + 1}: có hai chữ số được tô rõ; không tự động chọn.`);
@@ -1561,6 +1619,7 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     const g = scoreSingleGroup(gray, w, h, profile.p1X[block], profile.p1Y[row], offsets, 'p1', classifyChoice, profile);
     p1.push(g.selected == null ? null : 'ABCD'[g.selected]);
     p1Status.push(g.status);
+    addMarkReviewDetail(`Phần I câu ${q + 1}`, g);
     if (g.status === 'RESIDUE') addWarning(warnings, `Phần I câu ${q + 1}: có dấu vết tẩy; đã chọn ô đậm nhất và tạm tính điểm theo lựa chọn đó, cần rà soát.`);
     if (g.status === 'DOUBLE') addWarning(warnings, `Phần I câu ${q + 1}: có ít nhất hai ô được tô rõ; không tự động chọn đáp án, cần xác nhận.`);
     if (g.status === 'UNCERTAIN') addWarning(warnings, `Phần I câu ${q + 1}: độ đậm/hình dạng nét chưa đủ tin cậy; chưa tự động chọn đáp án.`);
@@ -1574,6 +1633,7 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
       const g = scoreSingleGroup(gray, w, h, profile.p2X[q], profile.p2Y[part], offsets, 'p2', classifyChoice, profile);
       rowAnswers.push(g.selected == null ? null : g.selected === 0);
       rowStates.push(g.status);
+      addMarkReviewDetail(`Phần II câu ${q + 1}${'abcd'[part]}`, g);
       if (g.status === 'RESIDUE') addWarning(warnings, `Phần II câu ${q + 1}${'abcd'[part]}: có dấu vết tẩy; đã chọn ô đậm nhất và tạm tính điểm theo lựa chọn đó, cần rà soát.`);
       if (g.status === 'DOUBLE') addWarning(warnings, `Phần II câu ${q + 1}${'abcd'[part]}: có hai ô Đúng/Sai được tô rõ; không tự động chọn.`);
       if (g.status === 'UNCERTAIN') addWarning(warnings, `Phần II câu ${q + 1}${'abcd'[part]}: độ đậm/hình dạng nét chưa đủ tin cậy; cần xác nhận.`);
@@ -1588,6 +1648,7 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     p3.push(decoded.answer);
     p3Status.push(decoded.status);
     p3Meta.push(decoded);
+    (decoded.columnDiagnostics || []).forEach((item) => addMarkReviewDetail(`Phần III câu ${q + 1} cột ${item.column}`, item));
     if (decoded.status === 'RESIDUE') addWarning(warnings, `Phần III câu ${q + 1}: có dấu vết tẩy; đã chọn chữ số/ký hiệu đậm nhất và tạm tính điểm theo đáp án đó, cần rà soát.`);
     if (decoded.status === 'DOUBLE') addWarning(warnings, `Phần III câu ${q + 1}: có cột chứa hai lựa chọn được tô rõ; không tự động chọn, cần xác nhận.`);
     if (decoded.status === 'UNCERTAIN') addWarning(warnings, `Phần III câu ${q + 1}: ${decoded.invalidReason || 'độ đậm/hình dạng nét chưa đủ tin cậy; chưa tự động chọn.'}`);
@@ -1603,7 +1664,7 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   };
   const answers = { sbd, examCode, p1, p1Status, p2, p2Status, p3, p3Status, p3Meta,
     idStates,
-    diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)), markReviewSummary } };
+    diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)), markReviewSummary, markReviewDetails, markClassifierConfig: { residueScoreFloor: 0.10, residueMeanFloor: 0.065, residueCoverageFloor: 0.12, residueTextureFloor: 0.045, scoreRatioMax: 0.86, coverageRatioMax: 0.88, meanRatioMax: 0.84, textureDensityRatioMin: 1.08, dominantGapRatio: 0.14, dominantGapFloor: 0.07 } } };
   const expectedKey = requestedAnswerKeys && requestedAnswerKeys[examCode] ? requestedAnswerKeys[examCode] : null;
 
   // The recognition/scoring path is complete at this point. Publish the raw

@@ -1,6 +1,30 @@
-# Chấm TN V.1.1.028
+# Chấm TN V.1.1.030
 
-## Bản hiện tại – V.1.1.028: phân loại dấu tô và dấu vết tẩy thành ba mức
+## Bản hiện tại – V.1.1.030: tăng thời gian ổn định camera
+
+- Tăng thời gian ổn định tối thiểu trước khi tự động chụp từ 500 ms lên 800 ms.
+- Cửa sổ xác nhận tăng từ 3 lên 4 mẫu; tối thiểu 2 mẫu phải hợp lệ và mẫu mới nhất phải hợp lệ. Với chu kỳ lấy mẫu 280 ms, 4 mẫu trải trên khoảng 840 ms để ngưỡng 800 ms có thể đạt được ngay cả khi Worker xử lý nhanh.
+- Tăng cửa sổ ổn định từ 3 lên 4 mẫu để thời gian 800 ms có thể đạt được trên thiết bị xử lý nhanh với chu kỳ lấy mẫu 280 ms; vẫn yêu cầu tối thiểu 2 mẫu hợp lệ. Bốn mẫu cách nhau 280 ms tương ứng khoảng 840 ms từ mẫu đầu đến mẫu cuối.
+- Không thay đổi thuật toán nhận diện hình học, kiểm tra độ nét, đọc SBD/mã đề/đáp án, phân loại dấu vết tẩy, công thức tính điểm, ảnh JPEG 0,92, đặt tên ảnh hoặc xuất PDF.
+- Chỉ thay đổi tham số thời gian ổn định cùng thông báo hướng dẫn; chưa thử nghiệm trên camera điện thoại thực tế.
+
+---
+
+## Bản trước – V.1.1.029: tăng độ nhạy phát hiện dấu vết tẩy
+
+- Tăng độ nhạy phát hiện vết chì/tẩy còn sót: ngưỡng tín hiệu ô thứ hai từ 0,135 xuống 0,10; độ đậm trung bình từ 0,085 xuống 0,065; tỷ lệ vùng tối từ 0,17 xuống 0,12; texture từ 0,055 xuống 0,045.
+- Nới tỷ lệ tương đối giữa ô thứ hai và ô đậm nhất: score ratio 0,74 → 0,86; coverage ratio 0,78 → 0,88; mean ratio 0,72 → 0,84. Vẫn yêu cầu bằng chứng nét tẩy bị phân mảnh để tránh coi một ô tô rõ thứ hai là vết tẩy.
+- Đổi thứ tự quyết định: khi ô đậm nhất đủ mạnh, ô thứ hai có đặc trưng tẩy và khoảng cách vượt trội đạt yêu cầu, chọn ô đậm nhất với trạng thái `RESIDUE` trước khi kiểm tra `DOUBLE`. Hai ô tô rõ, có hình thái tương tự và không có bằng chứng tẩy vẫn bị từ chối tự chọn. Nếu có tín hiệu giống tẩy nhưng khoảng cách không đủ rõ, phân loại `UNCERTAIN`.
+- Áp dụng chung cho SBD, mã đề, Phần I, Phần II và từng cột Phần III; giữ nguyên quy tắc bình thường khi không có dấu tẩy.
+- Bổ sung chẩn đoán cho vị trí cần rà soát: điểm hai ô, độ chênh, tỷ lệ score/mean/coverage/texture, baseline, noise và cờ bằng chứng tẩy. Chẩn đoán được lưu trong `answers.diagnostics.markReviewDetails` và hiển thị tối đa 12 dòng trong cửa sổ xem ảnh đã chấm.
+- Không thay đổi công thức tính điểm, bố cục phiếu, quy trình lưu ảnh JPEG 0,92, tên ảnh, xuất PDF, điều kiện ổn định camera 500 ms, chu kỳ 280 ms hoặc khóa chụp 5 giây.
+- Kiểm thử bộ phân loại bằng dữ liệu mô phỏng có kiểm soát: vết tẩy chiếm ưu thế → `RESIDUE` và chọn ô mạnh nhất; hai ô tô rõ có texture tương đồng → `DOUBLE`; tín hiệu nhạt/gần nhau → `UNCERTAIN`; tô sạch một ô → `MARKED`. Thử riêng classifier 4 lựa chọn và classifier 10 chữ số.
+- Cấu hình ngưỡng cũng được ghi trong `answers.diagnostics.markClassifierConfig`; các vị trí có cảnh báo ghi độ đậm, margin, score ratio, mean ratio, coverage ratio, texture ratio, baseline/noise và bằng chứng tẩy.
+- Bộ ngưỡng là cấu hình tăng độ nhạy ban đầu theo phản hồi test thực tế; cần tiếp tục kiểm chứng trên nhiều phiếu có dấu tẩy thật và các tình huống tô hai ô thật. Chưa xác nhận thống kê độ chính xác tổng thể trên nhiều thiết bị.
+
+---
+
+## Bản trước – V.1.1.028: phân loại dấu tô và dấu vết tẩy thành ba mức
 
 - Bổ sung phân loại dấu tô theo ba nhóm có ý nghĩa nghiệp vụ: `RESIDUE` (còn dấu vết tẩy nhưng có ô đậm vượt trội), `DOUBLE` (ít nhất hai lựa chọn được tô rõ) và `UNCERTAIN` (độ đậm/hình dạng nét không đủ tin cậy). Ô trống vẫn là `EMPTY`; ô tô rõ một lựa chọn vẫn là `MARKED`.
 - Phân biệt bằng độ đậm trung bình, tỷ lệ điểm ảnh tối, độ chênh hai ô, nền sáng cục bộ và độ phân tán/texture của nét. Có xét mức nền và nhiễu của từng nhóm ô để giảm nhầm lẫn với viền in sẵn.
