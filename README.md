@@ -1,6 +1,17 @@
-# Chấm TN V.1.1.020
+# Chấm TN V.1.1.021
 
-## Tinh gọn giao diện
+## Bản hiện tại – V.1.1.021: tối ưu tốc độ camera
+
+- Đường kiểm tra camera nhắm chu kỳ 280 ms giữa thời điểm bắt đầu các lần lấy mẫu; nếu Worker bận, lần tiếp theo được lên lịch ngay khi tác vụ trước hoàn tất.
+- Tính độ nét xem trước mỗi 4 khung hình; ảnh chụp cuối vẫn được kiểm tra trực tiếp từ ảnh gốc ở kích thước tối đa 720 px với ngưỡng cũ.
+- Gộp xác nhận chất lượng ảnh cuối và quét vào một tác vụ Worker, bỏ lượt dò hình học riêng trước khi quét.
+- Quét ảnh camera 1400 px trong ROI quanh phiếu đã chọn, có lề an toàn; giữ tọa độ nguồn để phép nắn phối cảnh tạo ảnh giống đường xử lý đầy đủ.
+- Dùng lại ảnh xám, danh sách thành phần và các bộ đệm tạm; tối ưu vòng nắn phối cảnh bằng bước gia số theo từng hàng.
+- Bổ sung số đo thời gian resize, ảnh xám, ngưỡng thích nghi, thành phần liên thông, ghép góc, nắn phiếu, đọc đáp án và mã hóa ảnh trong phần Trạng thái quét.
+- Giữ nguyên điều kiện 3 lần kiểm tra/2 lần đạt/800 ms, đủ 4 góc và mốc phụ, điều kiện căn chỉnh 3/4 vùng, ngưỡng độ nét cuối và khóa chụp 5 giây.
+- Không sửa phần đọc SBD, mã đề, câu trả lời, ngoại lệ chấm điểm hoặc công thức tính điểm.
+
+## Lịch sử giao diện V.1.1.012 – Tinh gọn giao diện
 
 - Gỡ dòng BƯỚC 1 / THIẾT LẬP, tiêu đề và mô tả giới thiệu của bước Thiết lập; giữ nhãn lưu tự động và toàn bộ trường nhập/nút thao tác.
 - Gỡ dòng BƯỚC 2 / CAMERA, tiêu đề và mô tả giới thiệu của bước Camera; giữ trạng thái thiết bị, vùng camera và các nút.
@@ -232,3 +243,25 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Mã đề có mục nhưng toàn bộ đáp án trống, không có ngoại lệ: từ chối và yêu cầu nhập đáp án.
 - Phiếu không được căn chỉnh hợp lệ: từ chối và yêu cầu căn lại đủ bốn góc.
 - Xác nhận lệnh từ chối nằm trước resultFromScan, putImage và records.push.
+
+
+## V.1.1.021 – Tối ưu tốc độ camera (chi tiết triển khai và kiểm thử)
+
+- Chu kỳ camera mục tiêu 280 ms giữa thời điểm bắt đầu các lần kiểm tra; nếu Worker bận lâu hơn, lần tiếp theo bắt đầu ngay khi có thể, không cộng thêm 280 ms sau khi hoàn tất.
+- Chỉ tính độ nét xem trước mỗi 4 lần kiểm tra; ảnh chụp cuối vẫn áp dụng ngưỡng độ nét cũ trên ảnh chuẩn hóa 720 px.
+- Đường chấm ảnh camera dùng vùng quan tâm ROI quanh tứ giác đã chọn, có lề an toàn để giữ đủ dấu góc và mốc phụ.
+- Gộp kiểm tra độ nét cuối và quét ảnh vào cùng tác vụ Worker; không chạy riêng một lượt dò hình học 720 px trước khi bắt đầu quét ảnh 1400 px.
+- Tái sử dụng một lượt ảnh xám và phát hiện thành phần thích nghi cho bước tìm ứng viên cuối, bỏ lượt dò hướng/ngưỡng cố định lặp lại trên cùng ảnh camera.
+- Tối ưu vòng lặp nắn phối cảnh bằng phép cập nhật gia số theo từng hàng; kiểm thử ảnh nắn so với bản trước cho kết quả điểm ảnh trùng khớp trên mẫu kiểm tra.
+- Bổ sung số đo thời gian từng công đoạn vào mục Trạng thái quét: đổi kích thước, ảnh xám, ngưỡng thích nghi, thành phần liên thông, ghép góc, nắn phiếu và đọc đáp án.
+- Giữ nguyên cửa sổ ổn định 3 lần kiểm tra, tối thiểu 2 lần đạt trong ít nhất 800 ms; giữ đủ 4 góc, mốc phụ, điều kiện 3/4 ô vuông trong vùng căn chỉnh và khóa sau chấm 5 giây.
+- Không thay đổi thuật toán đọc SBD, mã đề, đáp án, ngoại lệ chấm điểm và công thức tính điểm.
+
+
+### Kết quả so sánh hiệu năng trong Chromium
+
+- BGD-HTK (phiếu đặt trong khung gần kín): trung vị quy trình xem trước + chụp cuối + quét giảm từ khoảng 688 ms xuống 409 ms trong bộ kiểm thử cục bộ.
+- BGD-HTK (khung camera mô phỏng có lề và phiếu nghiêng 1,5°): trung vị giảm từ khoảng 601 ms xuống 416 ms; vùng xử lý ROI còn khoảng 69,3% diện tích khung ảnh.
+- BGD-TVL: trung vị trong mẫu kiểm thử giảm từ khoảng 605 ms xuống 558 ms. Mẫu PDF cung cấp được nhận diện hình học; dữ liệu tô thử của mẫu này không dùng để xác nhận độ chính xác đọc SBD/mã đề.
+- Ảnh sau nắn phối cảnh và dữ liệu câu trả lời so sánh giữa đường xử lý cũ/mới cho kết quả trùng nhau trên các mẫu kiểm thử. Với BGD-HTK có tô thử, SBD 12345678, mã đề 0101, 40 đáp án Phần I, 32 ý Phần II và 6 câu Phần III được đọc giống nhau.
+- Đây là số đo trên Chromium chạy tại máy kiểm thử, không phải cam kết tốc độ trên mọi điện thoại. Cần đo thêm trên thiết bị thực tế và các điều kiện ánh sáng khác nhau.

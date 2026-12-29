@@ -1923,3 +1923,6 @@ body.workflow-modal-open{overflow:hidden;}
   .exception-tabs{justify-content:space-between}
   .exception-tab{flex:1;padding-left:5px;padding-right:5px}
 }
+
+/* Recognition timing wraps cleanly inside the optional camera diagnostics. */
+#recognitionPerf{max-width:78%;text-align:right;white-space:normal;overflow-wrap:anywhere;font-size:9px;line-height:1.4}

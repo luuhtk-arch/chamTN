@@ -108,13 +108,13 @@ let manualAnswerDraftSnapshot = null;
 let manualAnswerDraftActive = false;
 let sessionDetailsOpenId = null;
 // Shared stability gate: inspect 3 consecutive camera samples, accept at least
-// 2 valid detections spanning 800 ms. A 400 ms sampling interval gives the
-// 3-sample window enough time while remaining responsive on mobile devices.
+// 2 valid detections spanning 800 ms. Polling targets 280 ms between starts;
+// if a worker pass runs longer, the next pass begins as soon as it is free.
 const CAMERA_STABILITY_WINDOW = 3;
 const CAMERA_STABILITY_MIN_VALID = 2;
 const CAMERA_STABILITY_MIN_AGE_MS = 800;
 const CAMERA_STABILITY_MOTION_PX = 4.2;
-const CAMERA_QUALITY_INTERVAL_MS = 400;
+const CAMERA_QUALITY_INTERVAL_MS = 280;
 const CAMERA_POST_SCAN_COOLDOWN_MS = 5000;
 let cameraStabilitySamples = [];
 let cameraStableReady = false;
@@ -125,6 +125,8 @@ let cameraPostScanReadyAt = 0;
 let cameraCandidates = [];
 let selectedCameraCandidateCenter = null;
 let latestCameraCandidate = null;
+let cameraQualityFrameCounter = 0;
+let lastCameraPerfSummary = 'Chưa có';
 
 function makeSessionId() {
   return `SES-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
@@ -726,7 +728,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.020');
+    worker = new Worker('./scanner.worker.js?v=1.1.021');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -1892,7 +1894,7 @@ function hasAnyScoringKeyData(key, exceptionRaw) {
 }
 
 function getScanRefusalMessage(scan, answerKeyMap, exceptionMap, readSbd = true) {
-  if (!scan?.valid) return 'Chưa nhận diện được phiếu đầy đủ 4 góc. Kiểm tra và quét lại!';
+  if (!scan?.valid) return scan?.warnings?.[0] || 'Chưa nhận diện được phiếu đầy đủ 4 góc. Kiểm tra và quét lại!';
   const answers = scan.answers || {};
   const states = answers.idStates || {};
   const codeReadable = isReadableIdentityDigits(answers.examCode, 4, states.code || []);
@@ -1968,6 +1970,12 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
           ? (previousRecord.sbdRequired !== undefined ? previousRecord.sbdRequired !== false : !!previousRecord.sbd)
           : true);
     const scan = await askWorker('scan', bitmap, { ...(Number.isInteger(options.orientation) ? { orientation: options.orientation } : {}), ...(options.selectedCandidate?.corners?.length === 4 ? { selectedCandidate: options.selectedCandidate } : {}), activeCounts: { p1: scanConfig.p1, p2: scanConfig.p2, p3: scanConfig.p3 }, answerKeys: clone(scanKeys), formType, readSbd });
+    if (scan?.perf && $('recognitionPerf')) {
+      const p = scan.perf;
+      const roiText = Number.isFinite(p.candidateFrameAreaRatio) ? ` · ROI ${Math.round(p.candidateFrameAreaRatio * 100)}%` : '';
+      const sharpText = Number.isFinite(p.captureSharpness) ? ` · nét ${Math.round(p.captureSharpness)}/16` : '';
+      $('recognitionPerf').textContent = `Tổng ${Math.round(p.totalMs || 0)} ms${roiText}${sharpText} · ngưỡng ${Math.round(p.thresholdMapMs || 0)} · thành phần ${Math.round(p.componentsMs || 0)} · ghép ${Math.round(p.candidateSearchMs || 0)} · nắn ${Math.round(p.warpMs || 0)} · đọc ${Math.round(p.answerReadMs || 0)} · lưu ${Math.round(p.encodeMs || 0)} ms`;
+    }
     const sbdRequired = readSbd;
     const refusalMessage = getScanRefusalMessage(
       scan,
@@ -2118,7 +2126,13 @@ function updateQualityUI(result) {
   $('captureBtn').disabled = !cameraStream || !result.ok || scanBusy || captureCooldownActive;
   const expectedMarkers = Number(result.expectedFiducials) || (result.formType === 'BGD-HTK' ? 10 : 8);
   $('markerQuality').textContent = result.fiducialCount ? `${result.fiducialCount}/${expectedMarkers} mốc ngoài · ${result.formLabel || FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : result.markerCount ? `${result.markerCount} ứng viên · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : `Chưa thấy mốc · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}`;
-  $('sharpnessQuality').textContent = result.sharpness ? `${result.sharpness} · ảnh xem trước` : 'Chưa có';
+  if (Number.isFinite(result.sharpness)) $('sharpnessQuality').textContent = `${result.sharpness} · ảnh xem trước`;
+  if (result.perf) {
+    const p = result.perf;
+    lastCameraPerfSummary = `Tổng ${Math.round(p.totalMs || 0)} ms · ảnh ${Math.round(p.resizeMs || 0)} · xám ${Math.round(p.grayscaleMs || 0)} · ngưỡng ${Math.round(p.thresholdMapMs || 0)} · vùng đen ${Math.round(p.componentsMs || 0)} · ghép góc ${Math.round(p.candidateSearchMs || 0)} ms`;
+    const perfEl = $('recognitionPerf');
+    if (perfEl) perfEl.textContent = lastCameraPerfSummary;
+  }
   const matched = Number(result.matchedCornerCount ?? (result.selectedCandidate ? 4 : 0));
   $('alignQuality').textContent = `${matched}/4 góc · ${guideFit.count}/4 ô trong vùng`;
   // Camera input remains in the native orientation supplied by the device.
@@ -2275,6 +2289,8 @@ async function startCamera() {
     $('captureBtn').disabled = true;
     try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); } catch (_) {}
     autoLocked = false; stableSince = 0; badQualityFrames = 0;
+    cameraQualityFrameCounter = 0; lastCameraPerfSummary = 'Đang đo…';
+    if ($('recognitionPerf')) $('recognitionPerf').textContent = lastCameraPerfSummary;
     cameraPostScanReadyAt = 0; autoCaptureBlockedUntil = 0;
     resetHTKStability();
     clearTimeout(qualityTimer);
@@ -2288,12 +2304,17 @@ async function startCamera() {
 
 async function pollCameraQuality() {
   if (!cameraStream || !$('cameraVideo').videoWidth) return;
-  if (qualityBusy || scanBusy) { qualityTimer = setTimeout(pollCameraQuality, 90); return; }
+  const pollStartedAt = performance.now();
+  if (qualityBusy || scanBusy) { qualityTimer = setTimeout(pollCameraQuality, 140); return; }
   qualityBusy = true;
   try {
     const bitmap = await createImageBitmap($('cameraVideo'));
     const formType = getActiveFormType();
-    const result = await askWorker('quality', bitmap, { formType,
+    // Sharpness is informational in live preview, so calculate it every fourth
+    // sample rather than spending CPU on every geometry frame.
+    cameraQualityFrameCounter++;
+    const measureSharpness = cameraQualityFrameCounter % 4 === 0;
+    const result = await askWorker('quality', bitmap, { formType, measureSharpness,
       ...(selectedCameraCandidateCenter ? { selectedCenter: selectedCameraCandidateCenter } : {}) });
 
     const gate = updateHTKStabilityGate(result);
@@ -2336,7 +2357,12 @@ async function pollCameraQuality() {
     console.warn('Quality loop:', err);
   } finally {
     qualityBusy = false;
-    if (cameraStream) qualityTimer = setTimeout(pollCameraQuality, CAMERA_QUALITY_INTERVAL_MS);
+    if (cameraStream) {
+      // Target 280 ms between poll starts, not 280 ms after completion. On
+      // slower phones this schedules the next pass as soon as the worker frees.
+      const elapsed = performance.now() - pollStartedAt;
+      qualityTimer = setTimeout(pollCameraQuality, Math.max(25, CAMERA_QUALITY_INTERVAL_MS - elapsed));
+    }
   }
 }
 
@@ -2388,31 +2414,9 @@ async function captureAndScan(fromAuto = false) {
     ? { corners: latestCameraCandidate.corners.map(point => ({ x: point.x, y: point.y })) } : null;
   if (!candidateForScan) { toast('Chưa xác nhận được đủ 4 góc của phiếu. Chọn phiếu hoặc căn chỉnh lại.'); return; }
 
-  const selectedCenter = {
-    x: latestCameraCandidate.center?.x ?? candidateForScan.corners.reduce((sum, point) => sum + point.x, 0) / 4,
-    y: latestCameraCandidate.center?.y ?? candidateForScan.corners.reduce((sum, point) => sum + point.y, 0) / 4,
-    corners: candidateForScan.corners
-  };
-  const qualityBitmap = await createImageBitmap(canvas);
-  const finalQuality = await askWorker('captureQuality', qualityBitmap, {
-    formType: getActiveFormType(), selectedCenter
-  });
-  const finalGuideFit = getGuideCornerContainment(finalQuality.selectedCandidate);
-  if (!finalQuality.ok || finalGuideFit.count < 3) {
-    const finalReason = !finalQuality.ok
-      ? (finalQuality.reason || 'Ảnh chụp chưa đạt chất lượng')
-      : `Chỉ có ${finalGuideFit.count}/4 ô vuông góc nằm trong vùng căn chỉnh · cần ít nhất 3/4. Hãy đặt phiếu đúng khung.`;
-    autoLocked = false;
-    autoCaptureBlockedUntil = Date.now() + 1200;
-    resetHTKStability();
-    $('captureBtn').disabled = true;
-    $('qualityStatus').classList.remove('good');
-    $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${escapeHtml(finalReason)}</span>`;
-    $('sharpnessQuality').textContent = `${finalQuality.sharpness || 0} · ảnh chụp cuối`;
-    toast(finalReason, 4200);
-    return;
-  }
-
+  // The final captured bitmap is validated and scanned in one worker task.
+  // This removes the previous full 720px captureQuality geometry pass; the
+  // scan worker rechecks 4 corners, fiducials and sharpness before reading.
   const bitmap = await createImageBitmap(canvas);
   selectedCameraCandidateCenter = null;
   latestCameraCandidate = null;

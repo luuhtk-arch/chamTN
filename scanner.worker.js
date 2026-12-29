@@ -105,7 +105,7 @@ function median(a) {
   return s[Math.floor(s.length / 2)];
 }
 
-function makeRotatedData(bitmap, angle, maxWidth) {
+function makeRotatedData(bitmap, angle, maxWidth, readPixels = true) {
   const swap = angle === 90 || angle === 270;
   const rawW = swap ? bitmap.height : bitmap.width;
   const rawH = swap ? bitmap.width : bitmap.height;
@@ -128,7 +128,7 @@ function makeRotatedData(bitmap, angle, maxWidth) {
     ctx.drawImage(bitmap, 0, 0, h, w);
   }
   ctx.restore();
-  return { canvas, image: ctx.getImageData(0, 0, w, h), w, h };
+  return { canvas, image: readPixels ? ctx.getImageData(0, 0, w, h) : null, w, h };
 }
 
 function grayscale(imageData) {
@@ -140,22 +140,36 @@ function grayscale(imageData) {
   return g;
 }
 
+// Reuse camera-preselection scratch buffers between worker messages. The
+// threshold map and connected-component labels are consumed synchronously, so
+// they can be safely overwritten by the next quality/scan request.
+let adaptiveIntegralScratch = new Uint32Array(0);
+let adaptiveThresholdScratch = new Uint8Array(0);
+let componentSeenScratch = new Uint8Array(0);
+let componentQueueScratch = new Int32Array(0);
+
 // Build a local illumination threshold for camera preselection. A summed-area
 // table gives a local mean cheaply; the threshold follows shadows/highlights
 // without changing the fixed-threshold scanner used by the answer-reading path.
 function buildAdaptiveThresholdMap(gray, w, h, baseThreshold = 105) {
   const stride = w + 1;
-  const integral = new Uint32Array((w + 1) * (h + 1));
+  const integralSize = (w + 1) * (h + 1);
+  if (adaptiveIntegralScratch.length < integralSize) adaptiveIntegralScratch = new Uint32Array(integralSize);
+  const integral = adaptiveIntegralScratch;
+  integral.fill(0, 0, w + 1);
   for (let y = 1; y <= h; y++) {
     let rowSum = 0;
     const src = (y - 1) * w;
     const row = y * stride, prev = (y - 1) * stride;
+    integral[row] = 0;
     for (let x = 1; x <= w; x++) {
       rowSum += gray[src + x - 1];
       integral[row + x] = integral[prev + x] + rowSum;
     }
   }
-  const map = new Uint8Array(w * h);
+  const mapSize = w * h;
+  if (adaptiveThresholdScratch.length < mapSize) adaptiveThresholdScratch = new Uint8Array(mapSize);
+  const map = adaptiveThresholdScratch;
   const radius = clamp(Math.round(Math.min(w, h) * 0.025), 8, 22);
   const minThreshold = Math.max(8, baseThreshold - 95);
   const maxThreshold = Math.min(210, baseThreshold + 60);
@@ -178,8 +192,11 @@ function buildAdaptiveThresholdMap(gray, w, h, baseThreshold = 105) {
 function connectedSquareComponents(gray, w, h, threshold, minSide, maxSide, minRatio = 0.74, maxRatio = 1.28, minDensity = 0.68) {
   const n = w * h;
   const isDark = (index) => gray[index] < (typeof threshold === 'number' ? threshold : threshold[index]);
-  const seen = new Uint8Array(n);
-  const queue = new Int32Array(n);
+  if (componentSeenScratch.length < n) componentSeenScratch = new Uint8Array(n);
+  else componentSeenScratch.fill(0, 0, n);
+  if (componentQueueScratch.length < n) componentQueueScratch = new Int32Array(n);
+  const seen = componentSeenScratch;
+  const queue = componentQueueScratch;
   const out = [];
   for (let start = 0; start < n; start++) {
     if (seen[start] || !isDark(start)) continue;
@@ -537,22 +554,28 @@ function preselectionSettings(w, profile) {
   };
 }
 
-function findPreselectionComponents(gray, w, h, profile = getTemplateProfile()) {
+function findPreselectionComponents(gray, w, h, profile = getTemplateProfile(), perf = null) {
   const settings = preselectionSettings(w, profile);
+  const thresholdStart = performance.now();
   const thresholdMap = buildAdaptiveThresholdMap(gray, w, h, settings.baseThreshold);
-  return connectedSquareComponents(gray, w, h, thresholdMap, settings.minSide, settings.maxSide,
+  if (perf) perf.thresholdMapMs = performance.now() - thresholdStart;
+  const componentsStart = performance.now();
+  const components = connectedSquareComponents(gray, w, h, thresholdMap, settings.minSide, settings.maxSide,
     settings.minRatio, settings.maxRatio, settings.minDensity);
+  if (perf) perf.componentsMs = performance.now() - componentsStart;
+  return components;
 }
 
-function findSheetCandidates(imageData, profile = getTemplateProfile(), suppliedGray = null, suppliedComponents = null) {
+function findSheetCandidates(imageData, profile = getTemplateProfile(), suppliedGray = null, suppliedComponents = null, perf = null) {
+  const candidateStart = performance.now();
   const w = imageData.width, h = imageData.height;
   const gray = suppliedGray || grayscale(imageData);
-  const components = suppliedComponents || findPreselectionComponents(gray, w, h, profile);
+  const components = suppliedComponents || findPreselectionComponents(gray, w, h, profile, perf);
   // Stage 1: keep a bounded pool of square-like components. Stage 2 below
   // applies cheap size/quad/ratio tests before attempting perspective support
   // matching, which avoids expensive homography work for implausible groups.
   const pool = components.slice().sort((a, b) => b.w - a.w).slice(0, 24);
-  if (pool.length < 4) return [];
+  if (pool.length < 4) { if (perf) perf.candidateSearchMs = performance.now() - candidateStart; return []; }
 
   const targets = profile.outerMarkers;
   const nonCornerCount = targets.filter(m => m[2] == null).length;
@@ -637,6 +660,7 @@ function findSheetCandidates(imageData, profile = getTemplateProfile(), supplied
   }
   // Keep this diagnostic on the local array for the camera status message.
   unique.rectangleRejectedCount = rectangleRejectedCount;
+  if (perf) perf.candidateSearchMs = performance.now() - candidateStart;
   return unique;
 }
 
@@ -661,34 +685,57 @@ function chooseSheetCandidate(candidates, selectedCenter = null) {
   return { selected: ambiguous ? null : first, ambiguous };
 }
 
-function warpToTemplate(input, pairs, profile = getTemplateProfile()) {
+function warpToTemplate(input, pairs, profile = getTemplateProfile(), sourceFrame = null) {
   const outW = profile.form.outW, outH = profile.form.outH;
   const SX = outW / profile.form.w, SY = outH / profile.form.h;
   const sourceNormalized = pairs.map(p => [p.templateX * SX / outW, p.templateY * SY / outH]);
-  const destinationNormalized = pairs.map(p => [p.x / input.width, p.y / input.height]);
+  const sourceOffsetX = Number(sourceFrame?.x) || 0, sourceOffsetY = Number(sourceFrame?.y) || 0;
+  const sourceWidth = Number(sourceFrame?.width) || input.width, sourceHeight = Number(sourceFrame?.height) || input.height;
+  const destinationNormalized = pairs.map(p => [(p.x + sourceOffsetX) / sourceWidth, (p.y + sourceOffsetY) / sourceHeight]);
   const H = homographyFromMany(sourceNormalized, destinationNormalized);
   const src = input.data, inW = input.width, inH = input.height;
   const out = new ImageData(outW, outH);
   const dst = out.data;
+  // Perspective mapping is a rational function of x for each output row.
+  // Increment its numerator and denominator across the row instead of
+  // recalculating six multiplications for every pixel. Bilinear RGB writes
+  // are unrolled to keep the 1.7M-pixel warp loop light on mobile CPUs.
+  const stepX = H[0] / outW, stepY = H[3] / outW, stepDen = H[6] / outW;
   for (let y = 0; y < outH; y++) {
     const yn = y / outH;
-    for (let x = 0; x < outW; x++) {
-      const xn = x / outW;
-      const den = H[6] * xn + H[7] * yn + 1;
-      const sx = ((H[0] * xn + H[1] * yn + H[2]) / den) * inW;
-      const sy = ((H[3] * xn + H[4] * yn + H[5]) / den) * inH;
-      const di = (y * outW + x) * 4;
-      if (sx < 0 || sy < 0 || sx >= inW - 1 || sy >= inH - 1) {
-        dst[di] = dst[di + 1] = dst[di + 2] = 255; dst[di + 3] = 255; continue;
+    let numeratorX = H[1] * yn + H[2];
+    let numeratorY = H[4] * yn + H[5];
+    let denominator = H[7] * yn + 1;
+    let di = y * outW * 4;
+    for (let x = 0; x < outW; x++, di += 4) {
+      if (denominator <= 1e-9) {
+        dst[di] = dst[di + 1] = dst[di + 2] = 255; dst[di + 3] = 255;
+      } else {
+        const sx = (numeratorX / denominator) * sourceWidth - sourceOffsetX;
+        const sy = (numeratorY / denominator) * sourceHeight - sourceOffsetY;
+        if (sx < 0 || sy < 0 || sx >= inW - 1 || sy >= inH - 1) {
+          dst[di] = dst[di + 1] = dst[di + 2] = 255; dst[di + 3] = 255;
+        } else {
+          const x0 = sx | 0, y0 = sy | 0;
+          const dx = sx - x0, dy = sy - y0;
+          const i00 = (y0 * inW + x0) * 4, i10 = i00 + 4;
+          const i01 = i00 + inW * 4, i11 = i01 + 4;
+          const topWeight = 1 - dy, leftWeight = 1 - dx;
+          const rTop = src[i00] * leftWeight + src[i10] * dx;
+          const gTop = src[i00 + 1] * leftWeight + src[i10 + 1] * dx;
+          const bTop = src[i00 + 2] * leftWeight + src[i10 + 2] * dx;
+          const rBottom = src[i01] * leftWeight + src[i11] * dx;
+          const gBottom = src[i01 + 1] * leftWeight + src[i11 + 1] * dx;
+          const bBottom = src[i01 + 2] * leftWeight + src[i11 + 2] * dx;
+          dst[di] = rTop * topWeight + rBottom * dy;
+          dst[di + 1] = gTop * topWeight + gBottom * dy;
+          dst[di + 2] = bTop * topWeight + bBottom * dy;
+          dst[di + 3] = 255;
+        }
       }
-      const x0 = sx | 0, y0 = sy | 0, dx = sx - x0, dy = sy - y0;
-      const i00 = (y0 * inW + x0) * 4, i10 = i00 + 4, i01 = i00 + inW * 4, i11 = i01 + 4;
-      for (let c = 0; c < 3; c++) {
-        const a = src[i00 + c] * (1 - dx) + src[i10 + c] * dx;
-        const b = src[i01 + c] * (1 - dx) + src[i11 + c] * dx;
-        dst[di + c] = a * (1 - dy) + b * dy;
-      }
-      dst[di + 3] = 255;
+      numeratorX += stepX;
+      numeratorY += stepY;
+      denominator += stepDen;
     }
   }
   return out;
@@ -1160,14 +1207,20 @@ function analyzeBlur(gray, w, h) {
   return sum2 / Math.max(1, n) - mean * mean;
 }
 
-function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
+function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = null, measureSharpness = false) {
+  const startedAt = performance.now();
+  const perf = {};
   const profile = getTemplateProfile(formType);
-  // Camera is kept in the native orientation. Reuse this one grayscale image
-  // and one adaptive component pass for both the fiducial count and sheet search.
+  // Live preview uses one downscale, one grayscale buffer and one adaptive
+  // component pass. Sharpness sampling is deliberately decimated.
+  let stage = performance.now();
   const frame = makeRotatedData(bitmap, 0, 720);
+  perf.resizeMs = performance.now() - stage;
+  stage = performance.now();
   const gray = grayscale(frame.image);
-  const components = findPreselectionComponents(gray, frame.w, frame.h, profile);
-  const candidates = findSheetCandidates(frame.image, profile, gray, components);
+  perf.grayscaleMs = performance.now() - stage;
+  const components = findPreselectionComponents(gray, frame.w, frame.h, profile, perf);
+  const candidates = findSheetCandidates(frame.image, profile, gray, components, perf);
   const rectangleRejectedCount = Number(candidates.rectangleRejectedCount) || 0;
   const choice = chooseSheetCandidate(candidates, selectedCenter);
   const selected = choice.selected;
@@ -1186,7 +1239,15 @@ function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = 
   else if (!enoughFiducials) reason = `Đã thấy đủ 4 góc nhưng chỉ nhận ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · cần ít nhất ${minFiducials} mốc`;
   else if (!geometryOk) reason = 'Hình học phiếu chưa khớp mẫu · căn thẳng và đặt trọn phiếu vào khung';
   else reason = `Đã xác nhận đủ 4/4 góc · ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · ${profile.label}`;
-  const previewSharpness = Math.round(analyzeBlur(gray, frame.w, frame.h));
+  let previewSharpness = null;
+  if (measureSharpness) {
+    stage = performance.now();
+    previewSharpness = Math.round(analyzeBlur(gray, frame.w, frame.h));
+    perf.sharpnessMs = performance.now() - stage;
+  } else {
+    perf.sharpnessMs = 0;
+  }
+  perf.totalMs = performance.now() - startedAt;
   return {
     ok: geometryOk, geometryOk, ambiguous: choice.ambiguous, selectedLost: !!choice.selectedLost,
     candidates: contenders.map((candidate, index) => ({ index, corners: candidate.corners,
@@ -1202,21 +1263,21 @@ function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = 
     matchedCornerCount: selected ? 4 : 0, enoughCornersMatched: !!selected,
     stabilityPoints: selected?.stabilityPoints || null, ratio: Number(ratio.toFixed(3)),
     frameWidth: frame.w, frameHeight: frame.h, sharpness: previewSharpness,
-    previewSharpness, reason
+    previewSharpness, perf, reason
   };
 }
 
-function qualityForBitmap(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
+function qualityForBitmap(bitmap, formType = 'BGD-TVL', selectedCenter = null, measureSharpness = false) {
   // Preview sharpness is informational only. Autofocus can produce a soft
   // preview frame for one sampling instant; geometry tracking must continue.
-  return getCameraGeometryResult(bitmap, formType, selectedCenter);
+  return getCameraGeometryResult(bitmap, formType, selectedCenter, measureSharpness);
 }
 
 function captureQualityForBitmap(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
   // This runs on a fresh bitmap copied from the native-resolution capture,
   // never on the live-preview bitmap. Geometry and sharpness are rechecked
   // immediately before the unchanged scan/scoring pipeline receives the image.
-  const geometry = getCameraGeometryResult(bitmap, formType, selectedCenter);
+  const geometry = getCameraGeometryResult(bitmap, formType, selectedCenter, true);
   const blur = Number(geometry.sharpness) || 0;
   const sharpnessThreshold = 16;
   const sharpnessOk = blur > sharpnessThreshold;
@@ -1245,22 +1306,90 @@ function normalizeActiveCounts(input = {}) {
 }
 
 async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL', selectedCandidate = null, readSbd = true) {
+  const scanStartedAt = performance.now();
+  const perf = {};
   const profile = getTemplateProfile(formType);
   const activeCounts = normalizeActiveCounts(requestedCounts || {});
-  // A camera capture explicitly passes 0 and is never rotated. Uploaded image
-  // batches without a preferred orientation retain automatic orientation
-  // detection so files from scanners/phones remain convenient to import.
+  const minimumFiducials = profile.cameraMinFiducials || 5;
+  const cameraPath = preferredOrientation === 0 && selectedCandidate?.corners?.length === 4;
+  // Camera captures have already been orientation-locked by live preview.
+  // Reuse one adaptive grayscale/component pass for final candidate search;
+  // do not rerun fixed-threshold orientation detection on the same pixels.
   const angles = preferredOrientation === 0
     ? [0]
     : Number.isInteger(preferredOrientation) && [90, 180, 270].includes(Number(preferredOrientation))
       ? [Number(preferredOrientation)]
       : [0, 90, 180, 270];
-  const best = chooseOrientation(bitmap, 1400, angles, profile);
   const warnings = [];
-  const minimumFiducials = profile.cameraMinFiducials || 5;
-  const candidateSet = findSheetCandidates(best.image, profile);
+  let best, candidateSet, selectedCenterForScan = null;
+  if (cameraPath) {
+    let stage = performance.now();
+    // Keep the full-size canvas for final quality sampling, but do not read its
+    // full ImageData. Crop a padded ROI around the already-selected preview
+    // quadrilateral so the high-resolution component search examines the sheet
+    // rather than the entire camera background.
+    const fullFrame = makeRotatedData(bitmap, 0, 1400, false);
+    perf.resizeMs = performance.now() - stage;
+    const fullCorners = selectedCandidate.corners.map(point => ({
+      x: Number(point.x) * fullFrame.w, y: Number(point.y) * fullFrame.h
+    }));
+    const minX = Math.min(...fullCorners.map(point => point.x));
+    const maxX = Math.max(...fullCorners.map(point => point.x));
+    const minY = Math.min(...fullCorners.map(point => point.y));
+    const maxY = Math.max(...fullCorners.map(point => point.y));
+    const marginX = Math.max(8, (maxX - minX) * 0.035);
+    const marginY = Math.max(8, (maxY - minY) * 0.035);
+    const roiX = clamp(Math.floor(minX - marginX), 0, fullFrame.w - 8);
+    const roiY = clamp(Math.floor(minY - marginY), 0, fullFrame.h - 8);
+    const roiRight = clamp(Math.ceil(maxX + marginX), roiX + 8, fullFrame.w);
+    const roiBottom = clamp(Math.ceil(maxY + marginY), roiY + 8, fullFrame.h);
+    const roiW = roiRight - roiX, roiH = roiBottom - roiY;
+    const roiCanvas = new OffscreenCanvas(roiW, roiH);
+    const roiCtx = roiCanvas.getContext('2d', { willReadFrequently: true });
+    roiCtx.drawImage(fullFrame.canvas, roiX, roiY, roiW, roiH, 0, 0, roiW, roiH);
+    const roiCropMs = performance.now() - stage - perf.resizeMs;
+    best = { canvas: roiCanvas, image: roiCtx.getImageData(0, 0, roiW, roiH), w: roiW, h: roiH, angle: 0, sourceFrame: { x: roiX, y: roiY, width: fullFrame.w, height: fullFrame.h } };
+    perf.roiCropMs = Math.max(0, roiCropMs);
+    selectedCenterForScan = {
+      x: (selectedCandidate.center?.x * fullFrame.w - roiX) / roiW,
+      y: (selectedCandidate.center?.y * fullFrame.h - roiY) / roiH,
+      corners: fullCorners.map(point => ({ x: (point.x - roiX) / roiW, y: (point.y - roiY) / roiH }))
+    };
+    // Match the previous final-quality scale exactly: create a 720px (maximum,
+    // never upscaled) copy directly from the captured bitmap, not from the
+    // intermediate 1400px canvas. This preserves the existing blur threshold.
+    stage = performance.now();
+    const sharpFrame = makeRotatedData(bitmap, 0, 720);
+    const qGray = grayscale(sharpFrame.image);
+    const captureSharpness = Math.round(analyzeBlur(qGray, sharpFrame.w, sharpFrame.h));
+    perf.captureSharpness = captureSharpness;
+    perf.captureSharpnessMs = performance.now() - stage;
+    perf.captureSharpnessSize = `${sharpFrame.w}×${sharpFrame.h}`;
+    if (captureSharpness <= 16) {
+      addWarning(warnings, `Ảnh chụp chưa đủ nét (${captureSharpness}/16). Giữ máy chắc để camera lấy nét lại.`);
+      perf.totalMs = performance.now() - scanStartedAt;
+      return { valid: false, warnings, markerCount: 0, fiducialCount: 0,
+        orientation: 0, answers: null, overlayBlob: null, warpedBlob: null, perf };
+    }
+    stage = performance.now();
+    best.gray = grayscale(best.image);
+    perf.grayscaleMs = performance.now() - stage;
+    const components = findPreselectionComponents(best.gray, best.w, best.h, profile, perf);
+    best.markers = components;
+    candidateSet = findSheetCandidates(best.image, profile, best.gray, components, perf);
+    perf.candidateFrameAreaRatio = Number((roiW * roiH / (fullFrame.w * fullFrame.h)).toFixed(3));
+  } else {
+    let stage = performance.now();
+    best = chooseOrientation(bitmap, 1400, angles, profile);
+    perf.orientationAndMarkersMs = performance.now() - stage;
+    stage = performance.now();
+    candidateSet = findSheetCandidates(best.image, profile, null, null, perf);
+    perf.candidateSearchMs = performance.now() - stage;
+  }
   let choice;
-  if (selectedCandidate?.corners?.length === 4) {
+  if (selectedCenterForScan) {
+    choice = chooseSheetCandidate(candidateSet, selectedCenterForScan);
+  } else if (selectedCandidate?.corners?.length === 4) {
     const normalizedCorners = selectedCandidate.corners.map(p => ({ x: Number(p.x), y: Number(p.y) }));
     const selectedCenter = {
       x: normalizedCorners.reduce((sum, p) => sum + p.x, 0) / 4,
@@ -1273,32 +1402,41 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   }
   if (choice.ambiguous) {
     addWarning(warnings, `Ảnh có ${candidateSet.length} phiếu ứng viên với độ tin cậy gần nhau. Hãy chọn một phiếu trên màn hình camera hoặc chụp riêng từng phiếu.`);
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
+    perf.totalMs = performance.now() - scanStartedAt;
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
   }
   if (choice.selectedLost) {
     addWarning(warnings, 'Phiếu đã chọn không còn khớp với ảnh chụp cuối cùng. Vui lòng căn lại phiếu và chụp lại.');
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
+    perf.totalMs = performance.now() - scanStartedAt;
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
   }
   if (!choice.selected) {
     addWarning(warnings, 'Không tìm được một phiếu có đủ 4 góc và các mốc định vị cần thiết. Không chấm để tránh ghép nhầm góc từ nhiều phiếu.');
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
+    perf.totalMs = performance.now() - scanStartedAt;
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: 0, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
   }
   const fiducials = choice.selected.pairs;
   if (fiducials.length < minimumFiducials) {
     addWarning(warnings, `Chỉ nhận diện được ${fiducials.length}/${profile.outerMarkers.length} mốc định vị ngoài; cần ít nhất ${minimumFiducials}.`);
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
+    perf.totalMs = performance.now() - scanStartedAt;
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
   }
   const cornerHits = new Set(fiducials.filter(p => p.corner != null).map(p => p.corner));
   if (cornerHits.size !== 4) {
     addWarning(warnings, `Phiếu chưa thấy đủ 4/4 góc (hiện ${cornerHits.size}/4). Không chấm để tránh ghép nhầm góc từ nhiều phiếu.`);
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
+    perf.totalMs = performance.now() - scanStartedAt;
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
   }
+  const warpStart = performance.now();
   let warped;
-  try { warped = warpToTemplate(best.image, fiducials, profile); }
+  try { warped = warpToTemplate(best.image, fiducials, profile, best.sourceFrame || null); }
   catch (err) {
     addWarning(warnings, 'Không hiệu chỉnh được phối cảnh từ các mốc vuông: ' + err.message);
-    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null };
+    perf.totalMs = performance.now() - scanStartedAt;
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null, perf };
   }
+  perf.warpMs = performance.now() - warpStart;
+  const readStart = performance.now();
   const { gray, offsets, groupCounts } = findLocalAnchorOffsets(warped, profile);
   const w = warped.width, h = warped.height;
   if (profile.localAnchorMinimum > 0) {
@@ -1365,6 +1503,7 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     }
   }
 
+  perf.answerReadMs = performance.now() - readStart;
   const answers = { sbd, examCode, p1, p1Status, p2, p2Status, p3, p3Status, p3Meta,
     idStates: { sbd: sbdDigits.map(d => d.status), code: codeDigits.map(d => d.status) },
     diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)) } };
@@ -1469,19 +1608,23 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(24, 12, 490, 42);
   ctx.fillStyle = '#122033'; ctx.font = 'bold 20px sans-serif';
   ctx.fillText(`SBD: ${sbd}   Mã đề: ${examCode}`, 36, 40);
+  const encodeStart = performance.now();
   const overlayBlob = await canvas.convertToBlob({ type: 'image/png' });
   const warpedCanvas = new OffscreenCanvas(w, h);
   warpedCanvas.getContext('2d').putImageData(warped, 0, 0);
   const warpedBlob = await warpedCanvas.convertToBlob({ type: 'image/jpeg', quality: 0.88 });
-  return { valid: true, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers, overlayBlob, warpedBlob };
+  perf.encodeMs = performance.now() - encodeStart;
+  perf.totalMs = performance.now() - scanStartedAt;
+  answers.diagnostics.performance = { ...perf };
+  return { valid: true, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers, overlayBlob, warpedBlob, perf };
 }
 
 self.onmessage = async (event) => {
-  const { id, type, bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, selectedCenter, readSbd = true } = event.data || {};
+  const { id, type, bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, selectedCenter, readSbd = true, measureSharpness = false } = event.data || {};
   try {
     if (!bitmap) throw new Error('Thiếu dữ liệu ảnh');
     if (type === 'quality') {
-      const result = qualityForBitmap(bitmap, formType, selectedCenter);
+      const result = qualityForBitmap(bitmap, formType, selectedCenter, measureSharpness);
       bitmap.close?.();
       self.postMessage({ id, type, result });
     } else if (type === 'captureQuality') {
