@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.020
+# Chấm TN V.1.1.031
 
 ## Tinh gọn giao diện
 
@@ -232,3 +232,21 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Mã đề có mục nhưng toàn bộ đáp án trống, không có ngoại lệ: từ chối và yêu cầu nhập đáp án.
 - Phiếu không được căn chỉnh hợp lệ: từ chối và yêu cầu căn lại đủ bốn góc.
 - Xác nhận lệnh từ chối nằm trước resultFromScan, putImage và records.push.
+
+
+## V.1.1.031 – Khôi phục nền V.1.1.020 và bổ sung xuất PDF ảnh đã chấm
+
+- Khôi phục mã nguồn ứng dụng từ V.1.1.020; không kế thừa các thay đổi nhận dạng, camera, đánh dấu và lưu ảnh của các nhánh V.1.1.021–V.1.1.030.
+- Bổ sung nút **Xuất PDF ảnh đã chấm** tại Bước 3.
+- PDF gồm một ảnh phiếu trên mỗi trang A4, giữ tỷ lệ ảnh và đặt ảnh ở giữa trang.
+- Xuất theo phạm vi đang chọn (tất cả, phiên, môn, phòng hoặc lớp), dùng cùng bộ lọc phạm vi với các chức năng xuất hiện có.
+- Mỗi trang sử dụng ảnh đánh dấu đã lưu và chèn tổng điểm/điểm từng phần giống cửa sổ xem ảnh. Ảnh được chuyển tạm sang JPEG chất lượng 0,92 để nhúng trực tiếp vào PDF; ảnh trong IndexedDB không bị thay đổi.
+- PDF được tạo ngay trong trình duyệt, không cần thư viện bên ngoài hoặc kết nối mạng. Phiếu không còn ảnh được bỏ qua và thông báo số lượng.
+- Không thay đổi scanner.worker.js, thuật toán nhận dạng, điều kiện camera, cách tính điểm, dữ liệu phiên và cấu trúc lưu ảnh.
+
+## Kiểm tra V.1.1.031
+
+- Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
+- Kiểm tra duy nhất ID `exportPdfBtn`, đối chiếu listener với giao diện.
+- Tạo PDF thử nghiệm nhiều trang từ ảnh JPEG; kiểm tra cấu trúc xref, số trang, kích thước A4 và giải mã ảnh nhúng.
+- Xác nhận các tệp `scanner.worker.js` và `styles.css` không thay đổi so với V.1.1.020.

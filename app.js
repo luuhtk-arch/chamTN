@@ -726,7 +726,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.020');
+    worker = new Worker('./scanner.worker.js?v=1.1.031');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -2902,6 +2902,140 @@ async function exportImages(mode = 'both') {
   }
 }
 
+// Convert one already-marked score image to JPEG for direct embedding in PDF.
+// The source image and IndexedDB record are not modified by PDF export.
+async function imageBlobToPdfJpeg(sourceBlob, quality = 0.92) {
+  if (!sourceBlob) throw new Error('Ảnh phiếu trống.');
+  const bitmap = await createImageBitmap(sourceBlob);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) throw new Error('Không tạo được vùng xử lý ảnh PDF.');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0);
+    const jpegBlob = await new Promise((resolve, reject) => {
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Không mã hóa được ảnh JPEG cho PDF.')), 'image/jpeg', quality);
+    });
+    if (jpegBlob.type !== 'image/jpeg') throw new Error('Trình duyệt không hỗ trợ mã hóa JPEG cho PDF.');
+    return {
+      width: bitmap.width,
+      height: bitmap.height,
+      bytes: new Uint8Array(await jpegBlob.arrayBuffer())
+    };
+  } finally {
+    bitmap.close?.();
+  }
+}
+
+// Build a standards-compliant PDF 1.4 with one JPEG image per A4 page.
+// JPEG streams are embedded directly (/DCTDecode), avoiding a PDF library and
+// keeping the app usable offline. All textual objects are ASCII-only.
+function buildMarkedImagesPdf(images) {
+  if (!Array.isArray(images) || !images.length) throw new Error('Không có ảnh để tạo PDF.');
+  const encoder = new TextEncoder();
+  const chunks = [];
+  let byteLength = 0;
+  const offsets = [0];
+  const push = value => {
+    const bytes = typeof value === 'string' ? encoder.encode(value) : value;
+    chunks.push(bytes);
+    byteLength += bytes.length;
+  };
+  push('%PDF-1.4\n%----\n');
+  const beginObject = (id, body) => {
+    offsets[id] = byteLength;
+    push(`${id} 0 obj\n${body}\nendobj\n`);
+  };
+  const beginStreamObject = (id, dictionary, bytes) => {
+    offsets[id] = byteLength;
+    push(`${id} 0 obj\n${dictionary.replace('__LENGTH__', String(bytes.length))}\nstream\n`);
+    push(bytes);
+    push('\nendstream\nendobj\n');
+  };
+
+  const pageWidth = 595.28;  // A4 portrait, points
+  const pageHeight = 841.89;
+  const margin = 18;
+  const pageIds = images.map((_, i) => 3 + i * 3);
+  beginObject(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  beginObject(2, `<< /Type /Pages /Count ${images.length} /Kids [${pageIds.map(id => `${id} 0 R`).join(' ')}] >>`);
+
+  images.forEach((image, index) => {
+    const pageId = 3 + index * 3;
+    const imageId = pageId + 1;
+    const contentId = pageId + 2;
+    const scale = Math.min((pageWidth - margin * 2) / image.width, (pageHeight - margin * 2) / image.height);
+    const drawWidth = image.width * scale;
+    const drawHeight = image.height * scale;
+    const x = (pageWidth - drawWidth) / 2;
+    const y = (pageHeight - drawHeight) / 2;
+    const content = `q\n${drawWidth.toFixed(3)} 0 0 ${drawHeight.toFixed(3)} ${x.toFixed(3)} ${y.toFixed(3)} cm\n/Im0 Do\nQ\n`;
+    const contentBytes = encoder.encode(content);
+    beginObject(pageId,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] ` +
+      `/Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`);
+    beginStreamObject(imageId,
+      `<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} ` +
+      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length __LENGTH__ >>`, image.bytes);
+    beginStreamObject(contentId, '<< /Length __LENGTH__ >>', contentBytes);
+  });
+
+  const xrefOffset = byteLength;
+  const objectCount = 2 + images.length * 3;
+  let xref = `xref\n0 ${objectCount + 1}\n0000000000 65535 f \n`;
+  for (let id = 1; id <= objectCount; id++) {
+    xref += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`;
+  }
+  push(xref);
+  push(`trailer\n<< /Size ${objectCount + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+  return new Blob(chunks, { type: 'application/pdf' });
+}
+
+async function exportMarkedImagesPdf() {
+  const button = $('exportPdfBtn');
+  const exportRecords = getScopedRecords();
+  if (!exportRecords.length) { toast('Phạm vi đang chọn chưa có phiếu để xuất.'); return; }
+  if (button?.disabled) return;
+  const originalLabel = button?.textContent || '↓ Xuất PDF ảnh đã chấm';
+  if (button) { button.disabled = true; button.textContent = 'Đang chuẩn bị PDF…'; }
+  try {
+    const pages = [];
+    let missing = 0;
+    for (let index = 0; index < exportRecords.length; index++) {
+      const record = exportRecords[index];
+      const item = await getImage(record.id);
+      const source = item?.overlay || item?.warped || item?.original;
+      if (!source) { missing++; continue; }
+
+      // Match the image shown in the result viewer: add total/part scores on top
+      // of the stored recognition overlay. Do not change the stored image.
+      const scoredBlob = await addScoreSummaryOverlay(source, record);
+      const page = await imageBlobToPdfJpeg(scoredBlob || source, 0.92);
+      pages.push(page);
+      if (button) button.textContent = `Đang tạo PDF ${index + 1}/${exportRecords.length}…`;
+      if ((index + 1) % 5 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+    }
+
+    if (!pages.length) {
+      toast('Không có ảnh đã chấm trong phạm vi đang chọn.');
+      return;
+    }
+    if (button) button.textContent = `Đang ghép ${pages.length} trang PDF…`;
+    const pdfBlob = buildMarkedImagesPdf(pages);
+    const date = new Date().toISOString().slice(0, 10);
+    downloadBlob(pdfBlob, `Anh_da_cham_${currentScopeLabel()}_${date}.pdf`);
+    toast(`Đã xuất ${pages.length} ảnh thành một file PDF${missing ? ` · bỏ qua ${missing} phiếu thiếu ảnh` : ''}.`);
+  } catch (error) {
+    console.error(error);
+    toast('Không xuất được PDF ảnh đã chấm: ' + (error?.message || 'Lỗi không xác định'));
+  } finally {
+    if (button) { button.disabled = false; button.textContent = originalLabel; }
+  }
+}
+
 function extensionFor(mime) {
   if (mime === 'image/png') return 'png';
   if (mime === 'image/webp') return 'webp';
@@ -3034,6 +3168,7 @@ function wireEvents() {
   $('exportImagesBtn').addEventListener('click', () => exportImages('both'));
   $('exportOriginalsBtn').addEventListener('click', () => exportImages('original'));
   $('exportOverlaysBtn').addEventListener('click', () => exportImages('overlay'));
+  $('exportPdfBtn').addEventListener('click', exportMarkedImagesPdf);
   $('clearResultsBtn').addEventListener('click', clearResults);
   $('resultSearch').addEventListener('input', updateResultsUI);
   $('resultScopeMode').addEventListener('change', () => { $('resultScopeValue').value = '__all__'; updateResultsUI(); });
