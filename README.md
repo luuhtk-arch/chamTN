@@ -1,6 +1,18 @@
-# Chấm TN V.1.1.027
+# Chấm TN V.1.1.028
 
-## Bản hiện tại – V.1.1.027: thay màu vòng tròn sai đáp án
+## Bản hiện tại – V.1.1.028: phân loại dấu tô và dấu vết tẩy thành ba mức
+
+- Bổ sung phân loại dấu tô theo ba nhóm có ý nghĩa nghiệp vụ: `RESIDUE` (còn dấu vết tẩy nhưng có ô đậm vượt trội), `DOUBLE` (ít nhất hai lựa chọn được tô rõ) và `UNCERTAIN` (độ đậm/hình dạng nét không đủ tin cậy). Ô trống vẫn là `EMPTY`; ô tô rõ một lựa chọn vẫn là `MARKED`.
+- Phân biệt bằng độ đậm trung bình, tỷ lệ điểm ảnh tối, độ chênh hai ô, nền sáng cục bộ và độ phân tán/texture của nét. Có xét mức nền và nhiễu của từng nhóm ô để giảm nhầm lẫn với viền in sẵn.
+- `RESIDUE`: chọn ô có tín hiệu đậm nhất, vẫn đưa lựa chọn vào tính điểm nhưng gắn cảnh báo cần rà soát. Trên ảnh, ô được chọn khoanh vàng kèm dấu `~`; nếu đáp án đó sai khóa thì có thêm chấm đỏ nhỏ để báo sai mà không làm mất ý nghĩa cảnh báo tẩy.
+- `DOUBLE`: không tự chọn đáp án và không cho điểm phần lựa chọn đó; hai ô ứng viên được khoanh đỏ kèm dấu `!` để giáo viên xác nhận.
+- `UNCERTAIN`: không tự chọn và không cho điểm phần lựa chọn đó; ứng viên được khoanh tím kèm dấu `?`.
+- Áp dụng chung cho SBD, mã đề, Phần I, Phần II và các cột chữ số/ký hiệu của Phần III. Các ô bình thường vẫn giữ quy tắc màu xanh đúng, đỏ sai; ô trống không bị tô màu cảnh báo.
+- Bổ sung cảnh báo chi tiết theo vị trí cột/câu, trạng thái rà soát trong bảng kết quả và cách làm mới cảnh báo sau khi giáo viên sửa câu trả lời. Các trường được sửa thủ công được đánh dấu `MANUAL` để không tiếp tục hiển thị cảnh báo cũ cho chính phần đã sửa.
+- Không thay đổi điều kiện ổn định camera 500 ms, chu kỳ lấy mẫu 280 ms, thời gian khóa chụp 5 giây, tọa độ mẫu phiếu hoặc công thức tính điểm. Với `DOUBLE`/`UNCERTAIN`, chỉ phần lựa chọn không rõ bị bỏ khỏi tính điểm; các phần/câu khác vẫn được chấm bình thường.
+- Kiểm thử bộ phân loại bằng các bộ điểm mô phỏng có kiểm soát: tô sạch, tô rồi tẩy còn vết mờ, tô hai ô rõ, lựa chọn yếu/mơ hồ và phiếu trống; kiểm tra riêng cột chữ số và màu đánh dấu ứng viên Phần III. Kiểm tra luồng cảnh báo, trạng thái rà soát và cú pháp JavaScript. Các ngưỡng hiện là bộ khởi đầu, cần hiệu chỉnh thêm bằng ảnh thật có tình huống tẩy từ nhiều thiết bị; chưa xác nhận độ chính xác thực địa trên camera điện thoại.
+
+## Bản trước – V.1.1.027: thay màu vòng tròn sai đáp án
 
 - Khi một ô được nhận diện hợp lệ nhưng đáp án khác khóa, vòng tròn tại chính ô được chọn đổi trực tiếp từ xanh sang đỏ; không còn vẽ thêm vòng đỏ lớn chồng bên ngoài.
 - Áp dụng đồng nhất cho Phần I, Phần II và các chữ số/dấu trong Phần III.

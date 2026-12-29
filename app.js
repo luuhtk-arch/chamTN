@@ -728,7 +728,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.027');
+    worker = new Worker('./scanner.worker.js?v=1.1.028');
     worker.onmessage = (event) => {
       const { id, result, error, type, stage } = event.data || {};
       const pending = workerPending.get(id);
@@ -1642,18 +1642,50 @@ function parseDecimal(value) {
   return Number.isFinite(number) ? number : null;
 }
 
+function collectRecordMarkStatuses(record) {
+  const statuses = [];
+  for (const state of record?.idStates?.sbd || []) statuses.push(String(state || '').toUpperCase());
+  for (const state of record?.idStates?.code || []) statuses.push(String(state || '').toUpperCase());
+  for (const state of record?.p1Status || []) statuses.push(String(state || '').toUpperCase());
+  for (const row of record?.p2Status || []) for (const state of row || []) statuses.push(String(state || '').toUpperCase());
+  for (const state of record?.p3Status || []) statuses.push(String(state || '').toUpperCase());
+  for (const meta of record?.p3Meta || []) for (const state of meta?.columnStatuses || []) statuses.push(String(state || '').toUpperCase());
+  return statuses.filter(state => ['RESIDUE', 'DOUBLE', 'UNCERTAIN'].includes(state));
+}
+
+function addMarkStatusWarnings(record, warnings) {
+  const addState = (label, status) => {
+    if (status === 'RESIDUE') addWarningUnique(warnings, `${label}: có dấu vết tẩy; ứng dụng đã chọn ô đậm nhất và tạm tính theo lựa chọn đó, cần rà soát.`);
+    else if (status === 'DOUBLE') addWarningUnique(warnings, `${label}: có nhiều ô được tô rõ; không tự động chọn đáp án, cần giáo viên xác nhận.`);
+    else if (status === 'UNCERTAIN') addWarningUnique(warnings, `${label}: độ đậm/hình dạng nét chưa đủ tin cậy; chưa tự động chọn đáp án.`);
+  };
+  (record?.idStates?.sbd || []).forEach((status, i) => addState(`SBD cột ${i + 1}`, String(status || '').toUpperCase()));
+  (record?.idStates?.code || []).forEach((status, i) => addState(`Mã đề cột ${i + 1}`, String(status || '').toUpperCase()));
+  (record?.p1Status || []).forEach((status, i) => addState(`Phần I câu ${i + 1}`, String(status || '').toUpperCase()));
+  (record?.p2Status || []).forEach((row, q) => (row || []).forEach((status, part) => addState(`Phần II câu ${q + 1}${'abcd'[part]}`, String(status || '').toUpperCase())));
+  (record?.p3Status || []).forEach((status, i) => addState(`Phần III câu ${i + 1}`, String(status || '').toUpperCase()));
+}
+
 function applyIdentityReviewStatus(record, warnings, _sessionRoster, codeProblem) {
-  // Keep review focused on an invalid/missing exam code. Duplicate-sheet
-  // fingerprinting/signature checks have been removed as requested.
+  // Review now includes ink ambiguity and erasure traces as well as code issues.
   const reasons = [];
+  const states = collectRecordMarkStatuses(record);
   if (codeProblem) reasons.push('wrong-code');
+  if (states.includes('DOUBLE')) reasons.push('multiple-marks');
+  if (states.includes('UNCERTAIN')) reasons.push('uncertain-marks');
+  if (states.includes('RESIDUE')) reasons.push('erasure-residue');
   record.reviewReasons = reasons;
   record.needsReview = reasons.length > 0;
   record.reviewReason = reasons[0] || '';
 }
 
 function reviewStatusLabel(record) {
-  const labels = { 'wrong-code': 'Sai mã đề' };
+  const labels = {
+    'wrong-code': 'Sai mã đề',
+    'multiple-marks': 'Tô nhiều ô',
+    'uncertain-marks': 'Chưa rõ lựa chọn',
+    'erasure-residue': 'Có dấu vết tẩy'
+  };
   const reasons = Array.isArray(record.reviewReasons) && record.reviewReasons.length
     ? record.reviewReasons : (record.reviewReason ? [record.reviewReason] : []);
   return reasons.map(reason => labels[reason]).filter(Boolean).join(' · ') || (record.score == null ? 'Chưa tính' : 'Đã chấm');
@@ -1665,7 +1697,12 @@ function scoreRecord(record, addRuntimeWarnings = true) {
   const keys = session?.answerKeys || answerKeys;
   const sessionRoster = session?.rosterSbd || [];
   const subject = record.subject || session?.subject || cfg.subject;
-  const warnings = [...(record.baseWarnings || [])].filter(w => !/(?:Số báo danh sai định dạng|Số báo danh không có trong danh sách|Trùng số báo danh)/i.test(String(w)));
+  const warnings = [...(record.baseWarnings || [])].filter(w =>
+    !/(?:Số báo danh sai định dạng|Số báo danh không có trong danh sách|Trùng số báo danh)/i.test(String(w))
+    && !/^(?:SBD|Mã đề) cột \d+:/i.test(String(w))
+    && !/^Phần (?:I|II|III) câu \d+/i.test(String(w))
+  );
+  addMarkStatusWarnings(record, warnings);
   const rawCode = String(record.examCode ?? '').trim();
   // Missing, malformed or unconfigured exam codes are the only code-related
   // condition that triggers the review status.
@@ -1849,6 +1886,7 @@ function resultFromScan(scan, id, filename, context = {}) {
     p3: Array.from({ length: 6 }, (_, q) => String(answers.p3?.[q] ?? '').trim()),
     p3Status: answers.p3Status || [],
     p3Meta: Array.from({ length: 6 }, (_, q) => answers.p3Meta?.[q] || null),
+    idStates: answers.idStates || { sbd: [], code: [] },
     diagnostics: answers.diagnostics || {},
     baseWarnings: [...(scan.warnings || [])], warnings: [],
     manualEdited: false
@@ -2825,7 +2863,8 @@ async function viewScannedImage(recordId) {
     resultImageObjectUrl = URL.createObjectURL(blob);
     img.src = resultImageObjectUrl;
     title.textContent = `Ảnh đã chấm · ${FORM_TYPES[record.formType || 'BGD-TVL']} · SBD ${record.sbd || 'chưa rõ'} · Mã đề ${record.examCode || 'chưa rõ'}`;
-    note.textContent = item?.overlay ? `Điểm: ${record.score == null ? 'chưa tính' : `${record.score.toFixed(2)}/${Number(record.maxScore ?? 10).toFixed(2)}`} · Ảnh có lớp đánh dấu nhận dạng.`
+    note.textContent = item?.overlay
+      ? `Điểm: ${record.score == null ? 'chưa tính' : `${record.score.toFixed(2)}/${Number(record.maxScore ?? 10).toFixed(2)}`} · Chú giải: xanh = đúng; đỏ = sai; vàng (~) = chọn ô đậm nhất nhưng có dấu vết tẩy; đỏ (!) = nhiều ô tô rõ, chưa chọn; tím (?) = chưa đủ căn cứ.`
       : item?.warped ? 'Không có ảnh overlay; đang hiển thị ảnh đã căn chỉnh.' : 'Không có ảnh overlay; đang hiển thị ảnh gốc.';
     view.classList.add('show');
     view.setAttribute('aria-hidden', 'false');
@@ -2879,7 +2918,7 @@ function openEdit(id) {
       const expectedText = String(recordKey?.p3?.[q] ?? '').trim() || 'CHƯA NHẬP';
       const detail = record.p3Details?.[q];
       const matchText = detail?.result === 'CORRECT' ? 'KHỚP' : detail?.result === 'WRONG' ? 'SAI' : detail?.result === 'NO_READ' ? 'CHƯA ĐỌC' : 'THIẾU ĐÁP ÁN';
-      const meta = record.p3Meta?.[q] || {}; const cols = meta.candidateTokensByColumn || meta.tokensByColumn || meta.candidateDigitsByColumn || meta.digitsByColumn || []; const states = meta.columnStatuses || meta.digitStatuses || []; const colRead = cols.map((v, i) => v == null ? '·' : ['UNCERTAIN', 'DOUBLE'].includes(states[i]) ? `${v}?` : v).join(' | '); const guessText = meta.candidateAnswer ? ` · Dự đoán: ${escapeHtml(meta.candidateAnswer)}` : '';
+      const meta = record.p3Meta?.[q] || {}; const cols = meta.candidateTokensByColumn || meta.tokensByColumn || meta.candidateDigitsByColumn || meta.digitsByColumn || []; const states = meta.columnStatuses || meta.digitStatuses || []; const colRead = cols.map((v, i) => v == null ? '·' : states[i] === 'RESIDUE' ? `${v}~` : ['UNCERTAIN', 'DOUBLE'].includes(states[i]) ? `${v}?` : v).join(' | '); const guessText = meta.candidateAnswer ? ` · Dự đoán: ${escapeHtml(meta.candidateAnswer)}` : '';
       html += `<label>Câu ${q + 1}<small class="p3-audit">Bốn cột lựa chọn: [${escapeHtml(colRead || '—')}]${guessText} · Đáp án: ${escapeHtml(expectedText)} · Đọc: ${escapeHtml(record.p3?.[q] || '—')} · ${matchText}</small><input data-edit-p3="${q}" maxlength="4" value="${escapeHtml(record.p3?.[q] || '')}" inputmode="decimal"></label>`;
     }
     html += '</div></div>';
@@ -2897,6 +2936,12 @@ async function saveEditedRecord() {
   const record = records.find(r => r.id === currentEditId);
   if (!record) return;
   const recordConfig = getRecordConfig(record);
+  const previous = {
+    sbd: record.sbd, examCode: record.examCode,
+    p1: [...(record.p1 || [])],
+    p2: (record.p2 || []).map(row => [...(row || [])]),
+    p3: [...(record.p3 || [])]
+  };
   record.sbd = normalizeSbd($('editSbd').value);
   record.examCode = $('editCode').value.trim();
   record.room = $('editRoom').value.trim();
@@ -2910,6 +2955,21 @@ async function saveEditedRecord() {
   });
   record.p3 = Array(6).fill('');
   document.querySelectorAll('[data-edit-p3]').forEach(el => { record.p3[Number(el.dataset.editP3)] = el.value.trim(); });
+  record.idStates = record.idStates || { sbd: [], code: [] };
+  if (record.sbd !== previous.sbd) record.idStates.sbd = Array(8).fill('MANUAL');
+  if (record.examCode !== previous.examCode) record.idStates.code = Array(4).fill('MANUAL');
+  record.p1Status = record.p1Status || [];
+  record.p2Status = record.p2Status || [];
+  record.p3Status = record.p3Status || [];
+  for (let q = 0; q < record.p1.length; q++) if (String(record.p1[q] ?? '') !== String(previous.p1[q] ?? '')) record.p1Status[q] = 'MANUAL';
+  for (let q = 0; q < record.p2.length; q++) for (let j = 0; j < 4; j++) if (record.p2[q]?.[j] !== previous.p2[q]?.[j]) {
+    record.p2Status[q] = record.p2Status[q] || [];
+    record.p2Status[q][j] = 'MANUAL';
+  }
+  for (let q = 0; q < record.p3.length; q++) if (String(record.p3[q] ?? '') !== String(previous.p3[q] ?? '')) {
+    record.p3Status[q] = 'MANUAL';
+    if (record.p3Meta[q]) record.p3Meta[q].columnStatuses = (record.p3Meta[q].columnStatuses || []).map(() => 'MANUAL');
+  }
   record.manualEdited = true;
   record.scanValid = true;
   record.filename = recordImageBaseName(record);
