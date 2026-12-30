@@ -77,7 +77,7 @@ let scoringExceptions = {};
 let exceptionTab = 'p1';
 let exceptionPanelOpen = false;
 let rosterSbd = [];
-let rosterEntries = []; // {stt, sbd, name, className, score, note}
+let rosterEntries = []; // {stt, sbd, name, className, room, score, note}
 let scanContext = { room: '', className: '', mode: 'room' };
 let activeFormType = 'BGD-HTK';
 let scanGroupMode = 'room';
@@ -1351,6 +1351,7 @@ function normalizeRosterEntries(source) {
       sbd,
       name: String(item.name ?? item.hoTen ?? item['Họ tên'] ?? item['Họ và tên'] ?? '').trim(),
       className: String(item.className ?? item.lop ?? item['Lớp'] ?? '').trim(),
+      room: String(item.room ?? item.phong ?? item['Phòng'] ?? item['Phòng thi'] ?? '').trim(),
       score: item.score ?? item.diem ?? item['Điểm'] ?? '',
       note: String(item.note ?? item.ghiChu ?? item['Ghi chú'] ?? '').trim()
     });
@@ -1373,34 +1374,35 @@ function renderRosterSummary() {
   const el = $('rosterSummary');
   if (!el) return;
   el.textContent = rosterEntries.length
-    ? `Đã nạp ${rosterEntries.length} thí sinh (Họ và tên, SBD...)`
-    : 'Chưa nạp Danh sách Họ và tên, SBD · Không bắt buộc';
+    ? `Đã nạp ${rosterEntries.length} thí sinh (Họ tên, SBD, Lớp, Phòng)`
+    : 'Chưa nạp Danh sách Họ tên, SBD, Lớp, Phòng · Không bắt buộc';
 }
 
 function downloadRosterTemplate() {
   if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
   const wb = XLSX.utils.book_new();
-  // Match the supplied score-sheet roster order: STT, Họ và tên, SBD.
+  // Room and class are stored with each student so unscanned students can be
+  // included in the correct export group for the selected session.
   const ws = XLSX.utils.aoa_to_sheet([
-    ['STT', 'Họ và tên', 'SBD'],
-    [1, '', '']
+    ['STT', 'Họ và tên', 'SBD', 'Lớp', 'Phòng'],
+    [1, '', '', '', '']
   ]);
-  ws['!cols'] = [{ wch: 10 }, { wch: 32 }, { wch: 16 }];
+  ws['!cols'] = [{ wch: 10 }, { wch: 32 }, { wch: 16 }, { wch: 16 }, { wch: 16 }];
   ws['!freeze'] = { xSplit: 0, ySplit: 1 };
   XLSX.utils.book_append_sheet(wb, ws, 'Danh_sach');
   const guide = XLSX.utils.aoa_to_sheet([
-    ['HƯỚNG DẪN DANH SÁCH HỌ VÀ TÊN, SBD'],
-    ['Cấu trúc theo mẫu: STT | Họ và tên | SBD.'],
+    ['HƯỚNG DẪN DANH SÁCH HỌ VÀ TÊN, SBD, LỚP, PHÒNG'],
+    ['Cấu trúc theo mẫu: STT | Họ và tên | SBD | Lớp | Phòng.'],
     ['STT: có thể để trống; ứng dụng tự đánh số theo thứ tự dòng.'],
     ['Họ và tên: nên nhập đầy đủ để hiển thị trên bảng tổng hợp điểm; có thể để trống.'],
     ['SBD: bắt buộc; tối đa 8 chữ số. SBD ngắn sẽ tự thêm số 0 ở đầu.'],
-    ['Có thể nạp lại các mẫu cũ có cột Số thứ tự, SBD, Họ tên, Lớp, Điểm, Ghi chú; ứng dụng vẫn tương thích.']
+    ['Lớp và Phòng: nên nhập để lọc/xuất kết quả theo từng lớp hoặc phòng; có thể để trống nếu không áp dụng.'],
+    ['Ứng dụng vẫn hỗ trợ các mẫu Excel cũ có STT, Họ tên, SBD, Lớp, Điểm, Ghi chú; cột Phòng không bắt buộc.']
   ]);
-  guide['!cols'] = [{ wch: 120 }];
+  guide['!cols'] = [{ wch: 130 }];
   XLSX.utils.book_append_sheet(wb, guide, 'HuongDan');
-  XLSX.writeFile(wb, 'Mau_Danh_sach_STT_Ho_va_ten_SBD.xlsx');
+  XLSX.writeFile(wb, 'Mau_Danh_sach_STT_Ho_va_ten_SBD_Lop_Phong.xlsx');
 }
-
 async function importRosterExcel(file) {
   if (!window.XLSX) { toast('Không tải được thư viện Excel.'); return; }
   try {
@@ -1423,7 +1425,8 @@ async function importRosterExcel(file) {
             stt: header.findIndex(h => ['stt', 'so thu tu', 'sothutu'].includes(h)),
             sbd: sbdCol,
             name: header.findIndex(h => ['hoten', 'hovaten', 'tenhoc sinh', 'tenhocsinh', 'name', 'fullname'].includes(h)),
-            className: header.findIndex(h => ['lop', 'class', 'className'.toLowerCase()].includes(h)),
+            className: header.findIndex(h => ['lop', 'class', 'classname'].includes(h)),
+            room: header.findIndex(h => ['phong', 'phongthi', 'room', 'roomnumber'].includes(h)),
             score: header.findIndex(h => ['diem', 'score', 'tongdiem'].includes(h)),
             note: header.findIndex(h => ['ghichu', 'note', 'remark'].includes(h))
           };
@@ -1433,7 +1436,7 @@ async function importRosterExcel(file) {
       if (headerIndex < 0) {
         // Backward compatibility: legacy files may contain only SBD in column A.
         headerIndex = 0;
-        cols = { stt: -1, sbd: 0, name: -1, className: -1, score: -1, note: -1 };
+        cols = { stt: -1, sbd: 0, name: -1, className: -1, room: -1, score: -1, note: -1 };
         const firstCell = String(rows[0]?.[0] ?? '').trim();
         dataStart = /^\d{1,8}$/.test(firstCell) ? 0 : 1;
       }
@@ -1446,6 +1449,7 @@ async function importRosterExcel(file) {
           sbd,
           name: cols.name >= 0 ? row?.[cols.name] : '',
           className: cols.className >= 0 ? row?.[cols.className] : '',
+          room: cols.room >= 0 ? row?.[cols.room] : '',
           score: cols.score >= 0 ? row?.[cols.score] : '',
           note: cols.note >= 0 ? row?.[cols.note] : ''
         });
@@ -1455,7 +1459,7 @@ async function importRosterExcel(file) {
     if (!rosterEntries.length) { toast('Không tìm thấy SBD hợp lệ. Hãy dùng cột SBD; tối đa 8 chữ số.'); return; }
     rosterSbd = rosterEntries.map(x => x.sbd);
     saveState(); renderRosterSummary(); recalculateAll();
-    toast(`Đã nạp ${rosterEntries.length} thí sinh trong Danh sách Họ và tên, SBD.`);
+    toast(`Đã nạp ${rosterEntries.length} thí sinh (Họ tên, SBD, Lớp, Phòng).`);
   } catch (err) {
     console.error(err); toast('Không đọc được Danh sách Họ và tên, SBD: ' + err.message);
   }
@@ -2528,46 +2532,116 @@ function sessionName(sessionId) {
   return sessions.find(s => s.id === sessionId)?.name || 'Phiên cũ';
 }
 
+function getSelectedResultSessionId() {
+  return String($('resultSessionSelect')?.value || '');
+}
+
+function getSelectedResultGroup() {
+  const raw = String($('resultGroupSelect')?.value || '__all__');
+  if (raw === '__all__' || raw === '__unassigned__') return { mode: raw, field: '', value: '' };
+  const divider = raw.indexOf('|');
+  if (divider < 0) return { mode: '__all__', field: '', value: '' };
+  let value = raw.slice(divider + 1);
+  try { value = decodeURIComponent(value); } catch (_) {}
+  return { mode: 'group', field: raw.slice(0, divider), value };
+}
+
+function getRecordGroupValue(record, field, rosterBySbd = null) {
+  const sessionRoster = rosterBySbd || new Map(getSessionRosterEntries(getRecordSession(record)).map(item => [item.sbd, item]));
+  const rosterValue = String(sessionRoster.get(normalizeSbd(record?.sbd))?.[field] || '').trim();
+  if (rosterValue) return rosterValue;
+  return String(record?.[field] || '').trim();
+}
+
+function getSessionGroupOptions(sessionId) {
+  const session = sessions.find(item => item.id === sessionId);
+  const roster = getSessionRosterEntries(session);
+  const rosterBySbd = new Map(roster.map(item => [item.sbd, item]));
+  const sessionRecords = records.filter(record => record.sessionId === sessionId);
+  const rooms = new Set();
+  const classes = new Set();
+  const recordsBySbd = new Map(sessionRecords.map(record => [normalizeSbd(record.sbd), record]));
+  let hasUngrouped = false;
+  roster.forEach(student => {
+    const linkedRecord = recordsBySbd.get(student.sbd);
+    const room = String(student.room || linkedRecord?.room || '').trim();
+    const className = String(student.className || linkedRecord?.className || '').trim();
+    if (room) rooms.add(room);
+    if (className) classes.add(className);
+    if (!room && !className) hasUngrouped = true;
+  });
+  sessionRecords.forEach(record => {
+    const room = getRecordGroupValue(record, 'room', rosterBySbd);
+    const className = getRecordGroupValue(record, 'className', rosterBySbd);
+    if (room) rooms.add(room);
+    if (className) classes.add(className);
+    if (!rosterBySbd.has(normalizeSbd(record.sbd)) && !room && !className) hasUngrouped = true;
+  });
+  const sortVi = (a, b) => a.localeCompare(b, 'vi', { numeric: true, sensitivity: 'base' });
+  return { rooms: [...rooms].sort(sortVi), classes: [...classes].sort(sortVi), hasUngrouped };
+}
+
 function refreshScopeChoices() {
-  const modeEl = $('resultScopeMode'), valueEl = $('resultScopeValue');
-  if (!modeEl || !valueEl) return;
-  const mode = modeEl.value || 'all';
-  const oldValue = valueEl.value || '__all__';
-  let values = [];
-  if (mode === 'session') values = sessions.map(s => ({ value: s.id, label: `${s.name} · ${s.subject}` }));
-  else if (mode === 'subject') values = [...new Set(records.map(r => r.subject || getRecordSession(r)?.subject || '—'))].sort((a, b) => a.localeCompare(b, 'vi')).map(v => ({ value: v, label: v }));
-  else {
-    const field = mode === 'room' ? 'room' : mode === 'class' ? 'className' : '';
-    if (field) values = [...new Set(records.map(r => String(r[field] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')).map(v => ({ value: v, label: v }));
+  const sessionEl = $('resultSessionSelect');
+  const groupEl = $('resultGroupSelect');
+  if (!sessionEl || !groupEl) return;
+
+  const previousSession = sessionEl.value;
+  const sessionOptions = sessions.map(session => ({ value: session.id, label: `${session.name} · ${session.subject}` }));
+  const selectedSession = sessionOptions.some(option => option.value === previousSession)
+    ? previousSession
+    : (sessionOptions.some(option => option.value === activeSessionId) ? activeSessionId : (sessionOptions[0]?.value || ''));
+
+  sessionEl.innerHTML = '<option value="">Chọn phiên làm việc</option>' +
+    sessionOptions.map(option => `<option value="${escapeHtml(option.value)}">${escapeHtml(option.label)}</option>`).join('');
+  sessionEl.value = selectedSession;
+
+  const previousGroup = groupEl.value || '__all__';
+  if (!selectedSession) {
+    groupEl.innerHTML = '<option value="__all__">Tất cả phòng/lớp trong phiên</option>';
+    groupEl.value = '__all__';
+    groupEl.disabled = true;
+    return;
   }
-  const allLabel = mode === 'session' ? 'Tất cả phiên' : mode === 'subject' ? 'Tất cả môn' : mode === 'room' ? 'Tất cả phòng' : mode === 'class' ? 'Tất cả lớp' : 'Tất cả';
-  valueEl.innerHTML = `<option value="__all__">${allLabel}</option>` + values.map(v => `<option value="${escapeHtml(v.value)}">${escapeHtml(v.label)}</option>`).join('');
-  valueEl.disabled = mode === 'all' || values.length === 0;
-  valueEl.value = values.some(v => v.value === oldValue) ? oldValue : '__all__';
+
+  const choices = getSessionGroupOptions(selectedSession);
+  let optionsHtml = '<option value="__all__">Tất cả phòng/lớp trong phiên</option>';
+  if (choices.rooms.length) optionsHtml += `<optgroup label="PHÒNG THI">${choices.rooms.map(value => `<option value="room|${encodeURIComponent(value)}">Phòng ${escapeHtml(value)}</option>`).join('')}</optgroup>`;
+  if (choices.classes.length) optionsHtml += `<optgroup label="LỚP">${choices.classes.map(value => `<option value="className|${encodeURIComponent(value)}">Lớp ${escapeHtml(value)}</option>`).join('')}</optgroup>`;
+  if (choices.hasUngrouped) optionsHtml += '<optgroup label="KHÁC"><option value="__unassigned__">Chưa phân phòng/lớp</option></optgroup>';
+  groupEl.innerHTML = optionsHtml;
+  const validValues = ['__all__', ...(choices.hasUngrouped ? ['__unassigned__'] : []), ...choices.rooms.map(value => `room|${encodeURIComponent(value)}`), ...choices.classes.map(value => `className|${encodeURIComponent(value)}`)];
+  groupEl.value = validValues.includes(previousGroup) ? previousGroup : '__all__';
+  groupEl.disabled = false;
+}
+
+function recordMatchesSelectedGroup(record, selection, rosterBySbd = null) {
+  if (selection.mode === '__all__') return true;
+  const room = getRecordGroupValue(record, 'room', rosterBySbd);
+  const className = getRecordGroupValue(record, 'className', rosterBySbd);
+  if (selection.mode === '__unassigned__') return !room && !className;
+  return String(getRecordGroupValue(record, selection.field, rosterBySbd)) === selection.value;
 }
 
 function getScopedRecords() {
-  const mode = $('resultScopeMode')?.value || 'all';
-  const value = $('resultScopeValue')?.value || '__all__';
-  if (mode === 'all') return records;
-  if (value === '__all__') {
-    if (mode === 'room') return records.filter(r => String(r.room || '').trim());
-    if (mode === 'class') return records.filter(r => String(r.className || '').trim());
-    return records;
-  }
-  if (mode === 'session') return records.filter(r => r.sessionId === value);
-  if (mode === 'subject') return records.filter(r => (r.subject || getRecordSession(r)?.subject) === value);
-  const field = mode === 'room' ? 'room' : 'className';
-  return records.filter(r => String(r[field] || '').trim() === value);
+  const sessionId = getSelectedResultSessionId();
+  if (!sessionId) return [];
+  const selection = getSelectedResultGroup();
+  const session = sessions.find(item => item.id === sessionId);
+  const rosterBySbd = new Map(getSessionRosterEntries(session).map(item => [item.sbd, item]));
+  return records.filter(record => record.sessionId === sessionId && recordMatchesSelectedGroup(record, selection, rosterBySbd));
 }
 
 function currentScopeLabel() {
-  const mode = $('resultScopeMode')?.value || 'all';
-  const value = $('resultScopeValue')?.value || '__all__';
-  if (value !== '__all__') return `${normalizeText(mode)}_${normalizeText(value)}`;
-  return ({ all: 'tat_ca', session: 'tat_ca_phien', subject: 'tat_ca_mon', room: 'tat_ca_phong', class: 'tat_ca_lop' })[mode] || 'tat_ca';
+  const sessionId = getSelectedResultSessionId();
+  const session = sessions.find(item => item.id === sessionId);
+  const group = getSelectedResultGroup();
+  const sessionPart = normalizeText(session?.name || 'phien');
+  let groupPart = 'tat_ca_phong_lop';
+  if (group.mode === '__unassigned__') groupPart = 'chua_phan_phong_lop';
+  else if (group.mode === 'group') groupPart = `${group.field === 'room' ? 'phong' : 'lop'}_${normalizeText(group.value)}`;
+  return `${sessionPart}_${groupPart}`;
 }
-
 function updateResultsUI() {
   refreshScopeChoices();
   const scoped = getScopedRecords();
@@ -2575,8 +2649,8 @@ function updateResultsUI() {
   const filtered = scoped.filter(r => !search
     || normalizeText(r.sbd).includes(search)
     || normalizeText(r.examCode).includes(search)
-    || normalizeText(r.room).includes(search)
-    || normalizeText(r.className).includes(search)
+    || normalizeText(getRecordGroupValue(r, 'room')).includes(search)
+    || normalizeText(getRecordGroupValue(r, 'className')).includes(search)
     || normalizeText(r.subject || '').includes(search)
     || normalizeText(sessionName(r.sessionId)).includes(search));
   $('resultsBody').innerHTML = filtered.length ? filtered.map((r) => {
@@ -2758,7 +2832,7 @@ function getRecordExceptionSummary(record) {
 function workbookRows(sourceRecords = getScopedRecords()) {
   const summary = [['STT', 'Phien lam viec', 'Mon thi', 'Loai phieu', 'Phong', 'Lop', 'So bao danh', 'Ma de', 'Phan I dung', 'Diem Phan I', 'Diem Phan II', 'Huong_Phan_II', 'Phan III dung', 'Diem Phan III', 'Tong diem', 'Diem toi da', 'Trang thai', 'Canh bao SBD', 'Ghi chu', 'Ngoai le cham diem']];
   sourceRecords.forEach((r, i) => summary.push([
-    i + 1, sessionName(r.sessionId), r.subject || getRecordSession(r)?.subject || '', FORM_TYPES[r.formType || getRecordSession(r)?.formType || 'BGD-TVL'], r.room || '', r.className || '', r.sbd || '', r.examCode || '',
+    i + 1, sessionName(r.sessionId), r.subject || getRecordSession(r)?.subject || '', FORM_TYPES[r.formType || getRecordSession(r)?.formType || 'BGD-TVL'], getRecordGroupValue(r, 'room'), getRecordGroupValue(r, 'className'), r.sbd || '', r.examCode || '',
     `${r.p1Correct ?? 0}/${r.p1Available ?? 0}`, r.p1Score ?? '', r.p2Score ?? '', r.p2Direction || '',
     `${r.p3Correct ?? 0}/${r.p3Available ?? 0}`, r.p3Score ?? '', r.score ?? '', r.maxScore ?? '',
     r.needsReview ? reviewStatusLabel(r) : (r.score == null ? 'Chua tinh' : 'Da cham'),
@@ -2775,7 +2849,7 @@ function workbookRows(sourceRecords = getScopedRecords()) {
   const detail = [detailHeader];
   sourceRecords.forEach((r, i) => {
     const cfg = getRecordConfig(r);
-    const row = [i + 1, sessionName(r.sessionId), r.subject || cfg.subject, FORM_TYPES[r.formType || getRecordSession(r)?.formType || 'BGD-TVL'], r.room || '', r.className || '', r.sbd || '', r.examCode || ''];
+    const row = [i + 1, sessionName(r.sessionId), r.subject || cfg.subject, FORM_TYPES[r.formType || getRecordSession(r)?.formType || 'BGD-TVL'], getRecordGroupValue(r, 'room'), getRecordGroupValue(r, 'className'), r.sbd || '', r.examCode || ''];
     for (let q = 0; q < maxP1; q++) row.push(q < cfg.p1 ? (r.p1?.[q] || '') : '');
     for (let q = 0; q < maxP2; q++) for (let j = 0; j < 4; j++) row.push(q < cfg.p2 && r.p2?.[q]?.[j] != null ? (r.p2[q][j] ? 'D' : 'S') : '');
     for (let q = 0; q < maxP3; q++) {
@@ -2811,30 +2885,35 @@ function exportExcel() {
 }
 
 function resolveRosterReportContext(scopedRecords = getScopedRecords()) {
-  if (!scopedRecords.length) throw new Error('Phạm vi đang chọn chưa có kết quả để lập bảng tổng hợp.');
-  const scopeMode = $('resultScopeMode')?.value || 'all';
-  const scopeValue = $('resultScopeValue')?.value || '__all__';
-  let session = null;
-  if (scopeMode === 'session' && scopeValue !== '__all__') {
-    session = sessions.find(item => item.id === scopeValue) || null;
-  }
-  const sessionIds = [...new Set(scopedRecords.map(record => record.sessionId).filter(Boolean))];
-  if (!session && sessionIds.length === 1) session = sessions.find(item => item.id === sessionIds[0]) || null;
-  if (!session && sessionIds.length > 1) {
-    throw new Error('Phạm vi có nhiều phiên làm việc. Hãy chọn một phiên cụ thể để bảng tổng hợp ghép đúng danh sách học sinh.');
-  }
-  if (!session) session = getActiveSession();
-  if (!session) throw new Error('Không xác định được phiên làm việc của danh sách.');
-  const roster = getSessionRosterEntries(session);
-  if (!roster.length) throw new Error('Phiên này chưa có danh sách Họ và tên, SBD. Hãy nạp danh sách tại Bước 1.');
-  const sessionRecords = scopedRecords.filter(record => !record.sessionId || record.sessionId === session.id);
-  const bySbd = new Map();
+  const sessionId = getSelectedResultSessionId();
+  const session = sessions.find(item => item.id === sessionId) || null;
+  if (!session) throw new Error('Hãy chọn phiên làm việc trước khi xuất kết quả.');
+  const allSessionRecords = records.filter(record => record.sessionId === session.id);
+  const allRoster = getSessionRosterEntries(session);
+  if (!allRoster.length) throw new Error('Phiên này chưa có danh sách Họ và tên, SBD. Hãy nạp danh sách tại Bước 1.');
+
+  const selection = getSelectedResultGroup();
+  const allRosterBySbd = new Map(allRoster.map(student => [student.sbd, student]));
+  const sessionRecords = allSessionRecords.filter(record => recordMatchesSelectedGroup(record, selection, allRosterBySbd));
+  const recordBySbd = new Map();
   sessionRecords.forEach((record, index) => {
     const sbd = normalizeSbd(record.sbd);
     if (!sbd) return;
-    const previous = bySbd.get(sbd);
-    if (!previous || index >= previous.index) bySbd.set(sbd, { record, index });
+    const previous = recordBySbd.get(sbd);
+    if (!previous || index >= previous.index) recordBySbd.set(sbd, { record, index });
   });
+
+  const roster = allRoster.filter(student => {
+    if (selection.mode === '__all__') return true;
+    const linkedRecord = recordBySbd.get(student.sbd)?.record || allSessionRecords.find(record => normalizeSbd(record.sbd) === student.sbd) || null;
+    const room = String(student.room || linkedRecord?.room || '').trim();
+    const className = String(student.className || linkedRecord?.className || '').trim();
+    if (selection.mode === '__unassigned__') return !room && !className;
+    const field = selection.field;
+    return String(student[field] || linkedRecord?.[field] || '').trim() === selection.value;
+  });
+  if (!roster.length) throw new Error('Không có học sinh trong danh sách thuộc phòng/lớp đang chọn.');
+
   const cfg = session.config || getRecordConfig(sessionRecords[0] || {});
   const point1 = Number(cfg.p1Point ?? 0.25);
   const point2 = Number(cfg.p2Point ?? 1);
@@ -2844,7 +2923,7 @@ function resolveRosterReportContext(scopedRecords = getScopedRecords()) {
   const maxP3 = Number(cfg.p3 || 0) * point3;
   const maxTotal = maxP1 + maxP2 + maxP3;
   const rows = roster.map((student, index) => {
-    const record = bySbd.get(student.sbd)?.record || null;
+    const record = recordBySbd.get(student.sbd)?.record || null;
     const hasScore = !!record && record.score != null && Number.isFinite(Number(record.score));
     const needsMark = !!record && (!!record.needsReview || !!record.warnings?.length);
     return {
@@ -2863,15 +2942,19 @@ function resolveRosterReportContext(scopedRecords = getScopedRecords()) {
       ]
     };
   });
-  const roomValues = [...new Set(sessionRecords.map(record => String(record.room || '').trim()).filter(Boolean))];
-  const classValues = [...new Set(sessionRecords.map(record => String(record.className || '').trim()).filter(Boolean))];
-  let groupLabel = 'Phạm vi kết quả';
-  if (scopeMode === 'room' && scopeValue !== '__all__') groupLabel = `Phòng thi ${scopeValue}`;
-  else if (scopeMode === 'class' && scopeValue !== '__all__') groupLabel = `Lớp ${scopeValue}`;
-  else if (roomValues.length === 1) groupLabel = `Phòng thi ${roomValues[0]}`;
-  else if (classValues.length === 1) groupLabel = `Lớp ${classValues[0]}`;
-  else if (roomValues.length > 1) groupLabel = 'Nhiều phòng thi';
-  else if (classValues.length > 1) groupLabel = 'Nhiều lớp';
+
+  const roomValues = [...new Set([
+    ...roster.map(student => String(student.room || recordBySbd.get(student.sbd)?.record?.room || '').trim()),
+    ...sessionRecords.map(record => String(record.room || '').trim())
+  ].filter(Boolean))];
+  const classValues = [...new Set([
+    ...roster.map(student => String(student.className || recordBySbd.get(student.sbd)?.record?.className || '').trim()),
+    ...sessionRecords.map(record => String(record.className || '').trim())
+  ].filter(Boolean))];
+  let groupLabel = 'Tất cả phòng/lớp trong phiên';
+  if (selection.mode === '__unassigned__') groupLabel = 'Chưa phân phòng/lớp';
+  else if (selection.mode === 'group') groupLabel = selection.field === 'room' ? `Phòng thi ${selection.value}` : `Lớp ${selection.value}`;
+
   const subject = session.subject || cfg.subject || 'Môn học';
   const gradeSource = `${session.name || ''} ${classValues.join(' ')}`;
   const gradeMatch = gradeSource.match(/\b(?:lớp\s*)?(10|11|12)(?=[A-Z]?\d|\b)/i);
@@ -2885,7 +2968,6 @@ function resolveRosterReportContext(scopedRecords = getScopedRecords()) {
     point1, point2, point3
   };
 }
-
 function reportNumber(value) {
   if (value == null || value === '' || !Number.isFinite(Number(value))) return '';
   return Number(value).toFixed(2).replace('.', ',');
@@ -2913,7 +2995,7 @@ function exportExcelByRoster() {
   try { data = resolveRosterReportContext(getScopedRecords()); }
   catch (error) { toast(error.message); return; }
   const headers = [
-    'STT', 'Họ và tên', 'SBD', 'Mã đề',
+    'STT', 'Họ và tên', 'SBD', 'Lớp', 'Phòng', 'Mã đề',
     `Phần I (${reportNumber(data.maxP1)} đ)`,
     `Phần II (${reportNumber(data.maxP2)} đ)`,
     `Phần III (${reportNumber(data.maxP3)} đ)`,
@@ -2927,7 +3009,7 @@ function exportExcelByRoster() {
     [], headers
   ];
   data.rows.forEach(row => rows.push([
-    row.stt, row.student.name || '', row.student.sbd, row.examCode,
+    row.stt, row.student.name || '', row.student.sbd, row.student.className || row.record?.className || '', row.student.room || row.record?.room || '', row.examCode,
     reportNumber(row.p1), reportNumber(row.p2), reportNumber(row.p3),
     row.total == null ? '' : reportNumber(row.total)
   ]));
@@ -2938,12 +3020,12 @@ function exportExcelByRoster() {
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws['!cols'] = [
-    { wch: 7 }, { wch: 30 }, { wch: 14 }, { wch: 10 },
+    { wch: 7 }, { wch: 30 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 10 },
     { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 13 }
   ];
   ws['!freeze'] = { xSplit: 0, ySplit: 4 };
-  ws['!merges'] = [0, 1].map(r => ({ s: { r, c: 0 }, e: { r, c: 7 } }));
-  ws['!autofilter'] = { ref: `A4:H${4 + data.rows.length}` };
+  ws['!merges'] = [0, 1].map(r => ({ s: { r, c: 0 }, e: { r, c: 9 } }));
+  ws['!autofilter'] = { ref: `A4:J${4 + data.rows.length}` };
   XLSX.utils.book_append_sheet(wb, ws, 'Bang tong hop diem');
   const guide = XLSX.utils.aoa_to_sheet([
     ['GHI CHÚ'],
@@ -2974,7 +3056,7 @@ async function exportImages(mode = 'both') {
       const formType = record.formType || getRecordSession(record)?.formType || 'BGD-TVL';
       const formOriginal = folderOriginal.folder(formType);
       const formOverlay = folderOverlay.folder(formType);
-      const base = `${String(count + 1).padStart(4, '0')}_${formType}_SES-${normalizeText(sessionName(record.sessionId))}_M-${normalizeText(record.subject || '')}_P-${normalizeText(record.room || 'chua-gan')}_L-${normalizeText(record.className || 'chua-gan')}_SBD-${record.sbd || 'khong-ro'}_MD-${record.examCode || '????'}`;
+      const base = `${String(count + 1).padStart(4, '0')}_${formType}_SES-${normalizeText(sessionName(record.sessionId))}_M-${normalizeText(record.subject || '')}_P-${normalizeText(getRecordGroupValue(record, 'room') || 'chua-gan')}_L-${normalizeText(getRecordGroupValue(record, 'className') || 'chua-gan')}_SBD-${record.sbd || 'khong-ro'}_MD-${record.examCode || '????'}`;
       if ((mode === 'both' || mode === 'original') && item.original) formOriginal.file(`${base}.${extensionFor(item.original.type)}`, item.original);
       if (mode === 'both' || mode === 'overlay') {
         const sourceOverlay = item.overlay || item.warped || item.original;
@@ -3264,8 +3346,8 @@ function wireEvents() {
   $('exportPdfBtn').addEventListener('click', exportMarkedImagesPdf);
   $('clearResultsBtn').addEventListener('click', clearResults);
   $('resultSearch').addEventListener('input', updateResultsUI);
-  $('resultScopeMode').addEventListener('change', () => { $('resultScopeValue').value = '__all__'; updateResultsUI(); });
-  $('resultScopeValue').addEventListener('change', updateResultsUI);
+  $('resultSessionSelect').addEventListener('change', () => { $('resultGroupSelect').value = '__all__'; refreshScopeChoices(); updateResultsUI(); });
+  $('resultGroupSelect').addEventListener('change', updateResultsUI);
   $('closeEditBtn').addEventListener('click', closeEdit);
   $('closeResultImageBtn').addEventListener('click', closeResultImage);
   $('resultImageModal').addEventListener('click', e => { if (e.target === $('resultImageModal')) closeResultImage(); });

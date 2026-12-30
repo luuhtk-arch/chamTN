@@ -1,4 +1,28 @@
-# Chấm TN V.1.1.037
+# Chấm TN V.1.1.038
+
+## Bộ lọc Kết quả tuần tự theo Phiên → Phòng/Lớp
+
+- Bước 3 thay bộ lọc phạm vi độc lập bằng hai lựa chọn tuần tự: chọn phiên trước, sau đó chọn phòng hoặc lớp thuộc phiên đó.
+- Lựa chọn `Tất cả phòng/lớp trong phiên` gom toàn bộ học sinh/phiếu của phiên vào một phạm vi xuất duy nhất.
+- Danh sách phòng/lớp lấy hợp nhất từ dữ liệu phiếu đã chấm và danh sách học sinh đã nạp; có thêm nhóm chưa phân phòng/lớp khi tồn tại.
+- Mẫu Excel Danh sách được mở rộng thành 5 cột: `STT, Họ và tên, SBD, Lớp, Phòng`. Trình nhập vẫn tương thích với mẫu cũ không có cột Phòng.
+- Bổ sung lưu/đọc thuộc tính `room` trong từng học sinh của danh sách phiên; không thay đổi dữ liệu hoặc kết quả chấm cũ.
+- Xuất Excel, xuất theo Họ tên/SBD, xuất bộ ảnh và PDF ảnh đã chấm dùng chung phạm vi phiên/phòng/lớp đang chọn. Khi xuất theo danh sách, học sinh chưa có phiếu vẫn xuất hiện đúng nhóm nếu danh sách có Lớp/Phòng.
+- Khi chọn tất cả phòng/lớp, tất cả học sinh trong phiên được xuất thành một file duy nhất.
+- Không thay đổi `scanner.worker.js`, thuật toán nhận dạng, thuật toán chấm điểm, điều kiện camera, ảnh lưu hay cấu trúc kết quả chấm.
+
+## Kiểm tra V.1.1.038
+
+- Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
+- Kiểm tra mẫu Excel 5 cột và khả năng nhập mẫu cũ không có cột Phòng.
+- Kiểm tra hai bộ chọn tuần tự, tùy chọn tất cả phòng/lớp, từng phòng, từng lớp và chưa phân nhóm.
+- Kiểm tra xuất bảng Excel theo SBD có các cột Lớp/Phòng; danh sách không có phiếu vẫn giữ dòng trong phạm vi được chọn.
+- Kiểm tra xuất Excel thường, ZIP ảnh và PDF ảnh đã chấm đều đọc chung phạm vi được chọn.
+- Xác nhận `scanner.worker.js` không đổi so với V.1.1.037.
+
+---
+
+
 
 ## Gỡ chức năng Bảng tổng hợp PDF
 
