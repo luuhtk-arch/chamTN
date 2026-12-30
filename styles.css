@@ -1993,3 +1993,62 @@ body.camera-live #scanLiveGroupContext b{min-width:0;overflow:hidden;text-overfl
 @media(max-height:620px) and (max-width:700px){
   body.camera-live .camera-stage{top:calc(100px + env(safe-area-inset-top,0px))!important;}
 }
+
+
+/* V.1.1.041 — clearer session/subject context and reduced camera guide text. */
+/* Before opening the camera: make the active session and subject easy to see. */
+body:not(.camera-live) .scan-session-context{
+  padding:14px 17px;
+  margin:4px 0 12px;
+  background:linear-gradient(112deg,#e7f5ec 0%,#f3f8f4 58%,#eaf3ef 100%);
+  border:1px solid #b9d9c7;
+  border-left:5px solid #21845f;
+  border-radius:13px;
+  box-shadow:0 5px 16px rgba(26,89,62,.10);
+}
+body:not(.camera-live) .scan-session-context .scan-session-label{
+  color:#527563;
+  font-size:10px;
+  letter-spacing:.11em;
+}
+body:not(.camera-live) .scan-session-context .scan-session-item b{
+  font-size:clamp(15px,1.35vw,18px);
+  line-height:1.25;
+  color:#123f30;
+}
+body:not(.camera-live) .scan-session-context .scan-session-subject b{color:#08764f;}
+body:not(.camera-live) .scan-session-context .scan-session-divider{height:34px;background:#c4dcd0;}
+body:not(.camera-live) .scan-session-context #scanTemplateName{font-size:10px;color:#6e8578;}
+
+/* While scanning: keep only larger text, not the emphasized pre-camera card. */
+body.camera-live .guide-center{display:none!important;}
+body.camera-live .scan-session-context{
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  padding:0 2px!important;
+}
+body.camera-live .scan-session-label{font-size:9px!important;}
+body.camera-live .scan-session-item b,
+body.camera-live #scanLiveGroupContext b{
+  font-size:clamp(14px,1.25vw,16px)!important;
+  line-height:1.25!important;
+  font-weight:900!important;
+}
+body.camera-live .scan-session-divider{height:28px!important;}
+@media(max-width:700px){
+  body:not(.camera-live) .scan-session-context{
+    padding:12px 13px;
+    gap:9px;
+    border-left-width:4px;
+  }
+  body:not(.camera-live) .scan-session-context .scan-session-item{display:block;}
+  body:not(.camera-live) .scan-session-context .scan-session-label{display:block;margin-bottom:4px;}
+  body:not(.camera-live) .scan-session-context .scan-session-item b{font-size:16px;}
+  body.camera-live .scan-session-context{padding:0 2px!important;}
+  body.camera-live .scan-session-item b,
+  body.camera-live #scanLiveGroupContext b{font-size:14px!important;}
+}

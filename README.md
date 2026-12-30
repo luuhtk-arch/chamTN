@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.040
+# Chấm TN V.1.1.041
 
 ## Bộ lọc Kết quả tuần tự theo Phiên → Phòng/Lớp
 
@@ -11,7 +11,7 @@
 - Khi chọn tất cả phòng/lớp, tất cả học sinh trong phiên được xuất thành một file duy nhất.
 - Không thay đổi `scanner.worker.js`, thuật toán nhận dạng, thuật toán chấm điểm, điều kiện camera, ảnh lưu hay cấu trúc kết quả chấm.
 
-## Kiểm tra V.1.1.040
+## Kiểm tra V.1.1.041
 
 - Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
 - Kiểm tra mẫu Excel 5 cột và khả năng nhập mẫu cũ không có cột Phòng.
@@ -344,7 +344,7 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Không thay đổi `scanner.worker.js` so với V.1.1.034.
 
 
-## V1.1.040 – Mẫu Excel đáp án và danh sách phòng/lớp đã nhập
+## V1.1.041 – Mẫu Excel đáp án và danh sách phòng/lớp đã nhập
 
 - Di chuyển nút “Tải mẫu Excel” đáp án ra Bước 1, đặt ngay cạnh “Nhập Excel”; không còn nằm trong hộp thoại nhập thủ công.
 - Khu vực Chấm bài có ô nhập phòng/lớp và danh sách chọn lại những giá trị đã nhập trước đó.
@@ -354,7 +354,7 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Tự ghi nhớ giá trị khi xác nhận nhập hoặc bắt đầu chụp; có thể tiếp tục nhập giá trị mới trực tiếp.
 - Không thay đổi `scanner.worker.js`, thuật toán nhận dạng, căn chỉnh, đọc đáp án hoặc chấm điểm.
 
-## Kiểm tra V.1.1.040
+## Kiểm tra V.1.1.041
 
 - Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
 - Kiểm tra mẫu Excel đáp án được chuyển đúng vị trí; ID `downloadKeyTemplate` chỉ xuất hiện một lần và listener vẫn gắn đúng nút.
@@ -365,16 +365,23 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Kiểm tra ZIP sau đóng gói.
 
 
-## V1.1.040 – Rút gọn thông tin khi camera đang hoạt động
+## V1.1.041 – Rút gọn thông tin khi camera đang hoạt động
 
 - Khi camera mở, ẩn hoàn toàn hàng nhập/chọn/xóa phòng hoặc lớp.
 - Chỉ hiển thị tên phiên và phòng/lớp đang chấm ở thẻ ngữ cảnh camera.
 - Các trường chọn, nhập và xóa phòng/lớp được khóa trong lúc camera hoạt động; khi đóng camera, quyền thao tác được khôi phục và trạng thái nút xóa được tính lại.
 - Không thay đổi thuật toán nhận dạng, quét và tính điểm.
 
-## Kiểm tra V1.1.040
+## Kiểm tra V1.1.041
 
 - Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
 - Kiểm tra ID giao diện không trùng lặp.
 - Kiểm tra CSS trạng thái camera: chỉ còn thông tin phiên và phòng/lớp; hàng điều khiển nhóm bị ẩn.
 - Xác nhận `scanner.worker.js` không thay đổi so với V1.1.039.
+
+
+## V.1.1.041 – Làm nổi bật thông tin phiên/môn và ẩn dòng hướng dẫn khi camera mở
+
+- Trước khi mở camera: tăng cỡ chữ thông tin Phiên/Môn, làm nổi bật bằng khung nền xanh nhạt và viền nhấn.
+- Khi camera hoạt động: ẩn dòng “Canh đủ 4/4 góc phiếu…” ở giữa khung camera; chỉ tăng cỡ chữ thông tin phiên và phòng/lớp, không dùng khung nền nổi bật.
+- Không thay đổi thuật toán nhận dạng, ổn định camera, xử lý ảnh hoặc tính điểm.
