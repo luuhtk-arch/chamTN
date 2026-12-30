@@ -244,6 +244,7 @@ function restoreLastSavedScanGroupForActiveSession() {
   $('scanRoom').value = scanContext.room;
   $('scanClass').value = scanContext.className;
   renderSavedScanGroups(value);
+  updateScanGroupDisplay();
 }
 
 function renderSavedScanGroups(preferValue = '') {
@@ -382,6 +383,28 @@ function saveState() {
   }
 }
 
+function updateScanGroupDisplay() {
+  const mode = scanContext?.mode === 'class' ? 'class' : (scanGroupMode === 'class' ? 'class' : 'room');
+  const value = mode === 'class'
+    ? String(scanContext?.className || $('scanGroupValue')?.value || '').trim()
+    : String(scanContext?.room || $('scanGroupValue')?.value || '').trim();
+  const label = $('scanGroupDisplayLabel');
+  const display = $('scanGroupDisplayValue');
+  if (label) label.textContent = mode === 'class' ? 'LỚP ĐANG CHẤM' : 'PHÒNG ĐANG CHẤM';
+  if (display) {
+    display.textContent = value || (mode === 'class' ? 'Chưa chọn lớp' : 'Chưa chọn phòng');
+    display.title = value;
+  }
+}
+
+function setScanGroupControlsLocked(locked) {
+  ['scanGroupMode', 'scanGroupValue', 'scanGroupSavedSelect', 'deleteScanGroupSavedBtn'].forEach(id => {
+    const control = $(id);
+    if (control) control.disabled = !!locked;
+  });
+  if (!locked) renderSavedScanGroups();
+}
+
 function renderSessionSelect() {
   const select = $('sessionSelect');
   if (!select) return;
@@ -407,6 +430,7 @@ function renderSessionSelect() {
   if (scanSubjectName) { scanSubjectName.textContent = subjectText; scanSubjectName.title = subjectText; }
   if (scanTemplateName) { scanTemplateName.textContent = FORM_TYPES[activeFormType] || FORM_TYPES['BGD-TVL']; scanTemplateName.title = scanTemplateName.textContent; }
   renderSavedScanGroups();
+  updateScanGroupDisplay();
 }
 
 function getGuideCornerContainment(candidate) {
@@ -846,7 +870,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.039');
+    worker = new Worker('./scanner.worker.js?v=1.1.040');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -1441,6 +1465,7 @@ function setScanGroupMode(mode, preserveValue = false) {
   $('scanClass').value = scanContext.className;
   if ($('scanGroupValue') && !preserveValue) $('scanGroupValue').value = '';
   renderSavedScanGroups(preserveValue ? value : '');
+  updateScanGroupDisplay();
   saveState();
 }
 
@@ -1452,6 +1477,7 @@ function updateScanGroupValue() {
   $('scanRoom').value = scanContext.room;
   $('scanClass').value = scanContext.className;
   renderSavedScanGroups(value);
+  updateScanGroupDisplay();
   saveState();
 }
 
@@ -2396,6 +2422,8 @@ async function startCamera() {
     selectedCameraCandidateCenter = null;
     latestCameraCandidate = null;
     cameraCandidates = [];
+    updateScanGroupDisplay();
+    setScanGroupControlsLocked(true);
     document.body.classList.add('camera-live');
     layoutCameraGuide();
     $('cameraSubline').textContent = `Đang nhận dạng theo ${FORM_TYPES[getActiveFormType()]} · nguồn camera nguyên bản ${cameraVideo.videoWidth}×${cameraVideo.videoHeight} · không xoay`;
@@ -2480,6 +2508,8 @@ function stopCamera() {
   cameraPostScanReadyAt = 0; autoCaptureBlockedUntil = 0;
   hideCameraResultBanner();
   document.body.classList.remove('camera-live');
+  setScanGroupControlsLocked(false);
+  updateScanGroupDisplay();
   const video = $('cameraVideo');
   video.pause();
   video.srcObject = null;
