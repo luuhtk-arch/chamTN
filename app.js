@@ -81,6 +81,7 @@ let rosterEntries = []; // {stt, sbd, name, className, room, score, note}
 let scanContext = { room: '', className: '', mode: 'room' };
 let activeFormType = 'BGD-HTK';
 let scanGroupMode = 'room';
+let savedScanGroupsBySession = {}; // { [sessionId]: { room: string[], class: string[] } }
 let activeCode = '0001';
 let keyTab = 'p1';
 let records = [];
@@ -204,6 +205,117 @@ function applySession(session) {
   if (!Object.keys(answerKeys).length) answerKeys = { '0001': emptyKey() };
 }
 
+function normalizeSavedScanGroups(raw) {
+  const output = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return output;
+  for (const [sessionId, groups] of Object.entries(raw)) {
+    if (!sessionId || !groups || typeof groups !== 'object') continue;
+    const normalized = { room: [], class: [] };
+    for (const mode of ['room', 'class']) {
+      const source = Array.isArray(groups[mode]) ? groups[mode] : [];
+      const seen = new Set();
+      for (const item of source) {
+        const value = String(item ?? '').trim().slice(0, 40);
+        const key = normalizeText(value);
+        if (!value || !key || seen.has(key)) continue;
+        seen.add(key);
+        normalized[mode].push(value);
+        if (normalized[mode].length >= 100) break;
+      }
+    }
+    output[sessionId] = normalized;
+  }
+  return output;
+}
+
+function getActiveSessionSavedGroups() {
+  if (!activeSessionId) return { room: [], class: [] };
+  if (!savedScanGroupsBySession[activeSessionId]) savedScanGroupsBySession[activeSessionId] = { room: [], class: [] };
+  return savedScanGroupsBySession[activeSessionId];
+}
+
+function restoreLastSavedScanGroupForActiveSession() {
+  const mode = scanGroupMode === 'class' ? 'class' : 'room';
+  const value = getActiveSessionSavedGroups()[mode]?.[0] || '';
+  $('scanGroupValue').value = value;
+  scanContext = { room: '', className: '', mode };
+  if (mode === 'room') scanContext.room = value;
+  else scanContext.className = value;
+  $('scanRoom').value = scanContext.room;
+  $('scanClass').value = scanContext.className;
+  renderSavedScanGroups(value);
+}
+
+function renderSavedScanGroups(preferValue = '') {
+  const select = $('scanGroupSavedSelect');
+  if (!select) return;
+  const mode = scanGroupMode === 'class' ? 'class' : 'room';
+  const title = mode === 'room' ? 'Phòng đã nhập' : 'Lớp đã nhập';
+  const placeholder = mode === 'room' ? 'Chọn phòng đã nhập' : 'Chọn lớp đã nhập';
+  const label = $('scanGroupSavedLabel');
+  if (label && label.childNodes.length) label.childNodes[0].textContent = title + '\n                ';
+  const list = getActiveSessionSavedGroups()[mode] || [];
+  select.innerHTML = `<option value="">${placeholder}</option>` + list.map(value =>
+    `<option value="${encodeURIComponent(value)}">${escapeHtml(value)}</option>`
+  ).join('');
+  const target = String(preferValue || $('scanGroupValue')?.value || '').trim();
+  const matched = list.find(value => normalizeText(value) === normalizeText(target));
+  select.value = matched ? encodeURIComponent(matched) : '';
+  const del = $('deleteScanGroupSavedBtn');
+  if (del) {
+    del.disabled = !matched;
+    del.title = mode === 'room' ? 'Xóa phòng đã chọn khỏi danh sách gợi ý' : 'Xóa lớp đã chọn khỏi danh sách gợi ý';
+    del.setAttribute('aria-label', mode === 'room' ? 'Xóa phòng đã lưu' : 'Xóa lớp đã lưu');
+  }
+}
+
+function rememberScanGroupValue(mode = scanGroupMode) {
+  const value = String($('scanGroupValue')?.value || '').trim().slice(0, 40);
+  if (!value || !activeSessionId) return false;
+  const normalizedMode = mode === 'class' ? 'class' : 'room';
+  const bucket = getActiveSessionSavedGroups()[normalizedMode];
+  const existing = bucket.find(item => normalizeText(item) === normalizeText(value));
+  if (existing) {
+    renderSavedScanGroups(existing);
+    return false;
+  }
+  bucket.unshift(value);
+  if (bucket.length > 100) bucket.length = 100;
+  if (normalizedMode === scanGroupMode) renderSavedScanGroups(value);
+  saveState();
+  return true;
+}
+
+function deleteSelectedSavedScanGroup() {
+  const select = $('scanGroupSavedSelect');
+  const selectedValue = String(select?.value || '');
+  if (!selectedValue) return;
+  let value = '';
+  try { value = decodeURIComponent(selectedValue); } catch (_) { value = selectedValue; }
+  const mode = scanGroupMode === 'class' ? 'class' : 'room';
+  const bucket = getActiveSessionSavedGroups()[mode];
+  const index = bucket.findIndex(item => normalizeText(item) === normalizeText(value));
+  if (index < 0) return;
+  bucket.splice(index, 1);
+  if (normalizeText($('scanGroupValue')?.value || '') === normalizeText(value)) {
+    $('scanGroupValue').value = '';
+    updateScanGroupValue();
+  }
+  renderSavedScanGroups();
+  saveState();
+  toast(`Đã xóa ${mode === 'room' ? 'phòng' : 'lớp'} “${value}” khỏi danh sách gợi ý. Phiếu đã chấm không bị xóa.`);
+}
+
+function selectSavedScanGroup() {
+  const selectedValue = String($('scanGroupSavedSelect')?.value || '');
+  if (!selectedValue) { renderSavedScanGroups(); return; }
+  let value = '';
+  try { value = decodeURIComponent(selectedValue); } catch (_) { value = selectedValue; }
+  $('scanGroupValue').value = value;
+  updateScanGroupValue();
+  renderSavedScanGroups(value);
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
@@ -214,6 +326,7 @@ function loadState() {
       return;
     }
     const saved = JSON.parse(raw);
+    savedScanGroupsBySession = normalizeSavedScanGroups(saved.savedScanGroupsBySession);
     records = Array.isArray(saved.records) ? saved.records : [];
     if (Array.isArray(saved.sessions) && saved.sessions.length) {
       sessions = saved.sessions.map(normalizeSessionObject);
@@ -261,7 +374,7 @@ function saveState() {
     persistActiveSession();
     localStorage.setItem(STORE_KEY, JSON.stringify({
       config, answerKeys, rosterSbd, rosterEntries, scanContext, activeCode, records,
-      sessions, activeSessionId
+      sessions, activeSessionId, savedScanGroupsBySession
     }));
   } catch (err) {
     console.warn('Không thể lưu đầy đủ vào localStorage:', err);
@@ -293,6 +406,7 @@ function renderSessionSelect() {
   if (scanSessionName) { scanSessionName.textContent = sessionNameText; scanSessionName.title = sessionNameText; }
   if (scanSubjectName) { scanSubjectName.textContent = subjectText; scanSubjectName.title = subjectText; }
   if (scanTemplateName) { scanTemplateName.textContent = FORM_TYPES[activeFormType] || FORM_TYPES['BGD-TVL']; scanTemplateName.title = scanTemplateName.textContent; }
+  renderSavedScanGroups();
 }
 
 function getGuideCornerContainment(candidate) {
@@ -601,9 +715,11 @@ function setActiveSessionFormType(formType) {
 
 function switchSession(sessionId) {
   if (!sessions.some(s => s.id === sessionId) || sessionId === activeSessionId) return;
+  rememberScanGroupValue(scanGroupMode);
   persistActiveSession();
   activeSessionId = sessionId;
   applySession(getActiveSession());
+  restoreLastSavedScanGroupForActiveSession();
   renderSessionSelect();
   renderConfig();
   updateKeyCodeSelect();
@@ -635,6 +751,7 @@ async function deleteSelectedSession() {
   const removedIds = sessionRecords.map(record => record.id);
   sessions = sessions.filter(item => item.id !== session.id);
   records = records.filter(record => record.sessionId !== session.id);
+  delete savedScanGroupsBySession[session.id];
 
   if (activeSessionId === session.id) {
     if (sessions.length) {
@@ -667,6 +784,7 @@ async function deleteSelectedSession() {
     $('lastScanCard').innerHTML = '<div class="empty-icon">▧</div><b>Chưa có phiếu</b><span>Ảnh và kết quả sẽ xuất hiện tại đây.</span>';
   }
 
+  restoreLastSavedScanGroupForActiveSession();
   renderSessionSelect();
   renderConfig();
   updateKeyCodeSelect();
@@ -704,9 +822,11 @@ function createNewSession() {
   };
   const id = makeSessionId();
   const session = normalizeSessionObject({ id, name, subject, formType, config: nextConfig, answerKeys: { '0001': emptyKey() }, activeCode: '0001' });
+  rememberScanGroupValue(scanGroupMode);
   sessions.push(session);
   activeSessionId = id;
   applySession(session);
+  restoreLastSavedScanGroupForActiveSession();
   renderSessionSelect(); renderConfig(); updateKeyCodeSelect(); renderKeyEditor(); renderRosterSummary();
   saveState(); updateResultsUI();
   closeCreateSessionModal();
@@ -726,7 +846,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.034');
+    worker = new Worker('./scanner.worker.js?v=1.1.039');
     worker.onmessage = (event) => {
       const { id, result, error, type } = event.data || {};
       const pending = workerPending.get(id);
@@ -1306,6 +1426,7 @@ function importMatrixRows(matrix, imported) {
 
 function setScanGroupMode(mode, preserveValue = false) {
   const nextMode = mode === 'class' ? 'class' : 'room';
+  if (!preserveValue && scanGroupMode !== nextMode) rememberScanGroupValue(scanGroupMode);
   const value = preserveValue ? String($('scanGroupValue')?.value || '').trim() : '';
   scanGroupMode = nextMode;
   scanContext = { room: '', className: '', mode: nextMode };
@@ -1319,6 +1440,7 @@ function setScanGroupMode(mode, preserveValue = false) {
   $('scanRoom').value = scanContext.room;
   $('scanClass').value = scanContext.className;
   if ($('scanGroupValue') && !preserveValue) $('scanGroupValue').value = '';
+  renderSavedScanGroups(preserveValue ? value : '');
   saveState();
 }
 
@@ -1329,6 +1451,7 @@ function updateScanGroupValue() {
   else scanContext.className = value;
   $('scanRoom').value = scanContext.room;
   $('scanClass').value = scanContext.className;
+  renderSavedScanGroups(value);
   saveState();
 }
 
@@ -2380,6 +2503,7 @@ async function captureAndScan(fromAuto = false) {
     toast('Phiếu chưa ổn định đủ 2/3 lần kiểm tra trong ít nhất 800 ms. Hãy giữ máy và phiếu yên thêm một chút.');
     return;
   }
+  rememberScanGroupValue();
   const video = $('cameraVideo');
   const canvas = $('cameraCanvas');
   // Copy the native video pixels 1:1. No rotate, flip, crop or portrait canvas.
@@ -3335,6 +3459,12 @@ function wireEvents() {
   });
   $('scanGroupMode').addEventListener('change', () => setScanGroupMode($('scanGroupMode').value, false));
   $('scanGroupValue').addEventListener('input', updateScanGroupValue);
+  $('scanGroupValue').addEventListener('change', () => rememberScanGroupValue());
+  $('scanGroupValue').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); rememberScanGroupValue(); $('scanGroupValue').blur(); }
+  });
+  $('scanGroupSavedSelect').addEventListener('change', selectSavedScanGroup);
+  $('deleteScanGroupSavedBtn').addEventListener('click', deleteSelectedSavedScanGroup);
   $('batchFiles').addEventListener('change', e => { if (e.target.files.length) processImageFiles(e.target.files); e.target.value = ''; });
   $('rescoreFiles').addEventListener('change', e => { if (e.target.files.length) processImageFiles(e.target.files, true); e.target.value = ''; });
   $('rescanSavedBtn').addEventListener('click', rescanSavedImages);

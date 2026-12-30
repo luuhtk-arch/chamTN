@@ -12,17 +12,17 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.038</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.038">
+  <title>Chấm TN · V.1.1.039</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.039">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.1.038"></script>
+  <script defer src="app.js?v=1.1.039"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/icon-192.png" alt="Logo Chấm TN" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.038</i></b><small>Copyright @ by TVL</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.039</i></b><small>Copyright @ by TVL</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -82,6 +82,7 @@
           <div class="answer-entry-actions" aria-label="Cách nhập đáp án">
             <button id="toggleManualAnswerBtn" class="button button-primary" type="button" aria-haspopup="dialog">Nhập thủ công</button>
             <label class="button button-quiet file-button answer-excel-button">Nhập Excel<input id="keyFileInput" type="file" accept=".xlsx,.xls,.csv" hidden></label>
+            <button id="downloadKeyTemplate" class="button button-quiet answer-template-button" type="button">↓ Tải mẫu Excel</button>
           </div>
           <div class="answer-session-note" id="answerSessionNote">Đáp án được lưu riêng theo phiên đang mở.</div>
         </div>
@@ -124,9 +125,15 @@
           </div>
           <div class="scan-context-row scan-group-row">
             <label>Chấm theo<select id="scanGroupMode" class="control"><option value="room">Phòng thi</option><option value="class">Lớp</option></select></label>
-            <label id="scanGroupLabel">Số phòng<input id="scanGroupValue" class="control" type="text" maxlength="40" placeholder="VD: 101 hoặc P.01"></label>
+            <label id="scanGroupLabel">Số phòng<input id="scanGroupValue" class="control" type="text" maxlength="40" placeholder="VD: 101 hoặc P.01" autocomplete="off"></label>
+            <div class="scan-group-history">
+              <label id="scanGroupSavedLabel">Phòng đã nhập
+                <select id="scanGroupSavedSelect" class="control" aria-label="Chọn phòng đã nhập trước đó"><option value="">Chọn phòng đã nhập</option></select>
+              </label>
+              <button id="deleteScanGroupSavedBtn" class="button button-quiet scan-group-delete" type="button" disabled title="Xóa mục đã chọn khỏi danh sách gợi ý">Xóa</button>
+            </div>
             <input id="scanRoom" type="hidden"><input id="scanClass" type="hidden">
-            <small>Phiếu chỉ được gắn theo một nhóm: phòng hoặc lớp.</small>
+            <small>Chọn lại phòng/lớp đã nhập trước đó hoặc nhập tên mới. Nút Xóa chỉ xóa mục khỏi danh sách gợi ý, không xóa phiếu đã chấm.</small>
           </div>
           <div class="camera-stage" id="cameraStage">
             <video id="cameraVideo" playsinline muted></video>
@@ -267,7 +274,6 @@
         <div class="answer-details-body">
           <div class="key-toolbar">
             <div><div class="panel-kicker">CHỈNH SỬA ĐÁP ÁN</div><h3>Nhập đáp án theo mã đề</h3><small id="keyCompletenessSummary">Đáp án chưa được nhập</small></div>
-            <div class="toolbar-actions"><button id="downloadKeyTemplate" class="button button-quiet" type="button">↓ Tải mẫu Excel</button></div>
           </div>
           <div class="key-tabs" role="tablist">
             <button class="key-tab active" data-keytab="p1" type="button">Phần I <small>Chọn A–D</small></button>

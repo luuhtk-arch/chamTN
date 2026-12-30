@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.038
+# Chấm TN V.1.1.039
 
 ## Bộ lọc Kết quả tuần tự theo Phiên → Phòng/Lớp
 
@@ -11,14 +11,16 @@
 - Khi chọn tất cả phòng/lớp, tất cả học sinh trong phiên được xuất thành một file duy nhất.
 - Không thay đổi `scanner.worker.js`, thuật toán nhận dạng, thuật toán chấm điểm, điều kiện camera, ảnh lưu hay cấu trúc kết quả chấm.
 
-## Kiểm tra V.1.1.038
+## Kiểm tra V.1.1.039
 
 - Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
 - Kiểm tra mẫu Excel 5 cột và khả năng nhập mẫu cũ không có cột Phòng.
 - Kiểm tra hai bộ chọn tuần tự, tùy chọn tất cả phòng/lớp, từng phòng, từng lớp và chưa phân nhóm.
 - Kiểm tra xuất bảng Excel theo SBD có các cột Lớp/Phòng; danh sách không có phiếu vẫn giữ dòng trong phạm vi được chọn.
 - Kiểm tra xuất Excel thường, ZIP ảnh và PDF ảnh đã chấm đều đọc chung phạm vi được chọn.
-- Xác nhận `scanner.worker.js` không đổi so với V.1.1.037.
+- Kiểm tra vị trí nút Tải mẫu Excel nằm cạnh Nhập Excel, không còn trong hộp thoại nhập đáp án.
+- Kiểm tra thêm, chọn, xóa gợi ý phòng/lớp; danh sách tách biệt theo phiên và lưu sau khi tải lại ứng dụng.
+- Xác nhận `scanner.worker.js` không thay đổi so với V.1.1.038.
 
 ---
 
@@ -340,3 +342,24 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Kiểm tra hàm ghép bảng tổng hợp: giữ thứ tự roster, nối kết quả theo SBD, thêm dấu `*` và ghi chú; giữ dòng trống điểm đối với học sinh chưa có phiếu.
 - Kiểm tra bộ dựng trang A4 và xuất PDF bằng PDF 1.4, một ảnh bảng trên mỗi trang; kiểm tra PDF bằng trình đọc và render lại trang.
 - Không thay đổi `scanner.worker.js` so với V.1.1.034.
+
+
+## V1.1.039 – Mẫu Excel đáp án và danh sách phòng/lớp đã nhập
+
+- Di chuyển nút “Tải mẫu Excel” đáp án ra Bước 1, đặt ngay cạnh “Nhập Excel”; không còn nằm trong hộp thoại nhập thủ công.
+- Khu vực Chấm bài có ô nhập phòng/lớp và danh sách chọn lại những giá trị đã nhập trước đó.
+- Nút “Xóa” chỉ gỡ mục khỏi danh sách gợi ý; không xóa dữ liệu phòng/lớp đã gắn trên phiếu đã chấm.
+- Lịch sử gợi ý được lưu riêng theo từng phiên, tách biệt Phòng và Lớp, tối đa 100 mục cho mỗi loại trong mỗi phiên.
+- Khi đổi hoặc tạo phiên, ứng dụng khôi phục giá trị gần nhất đã dùng trong phiên đó, không mang tên phòng/lớp từ phiên khác sang.
+- Tự ghi nhớ giá trị khi xác nhận nhập hoặc bắt đầu chụp; có thể tiếp tục nhập giá trị mới trực tiếp.
+- Không thay đổi `scanner.worker.js`, thuật toán nhận dạng, căn chỉnh, đọc đáp án hoặc chấm điểm.
+
+## Kiểm tra V.1.1.039
+
+- Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
+- Kiểm tra mẫu Excel đáp án được chuyển đúng vị trí; ID `downloadKeyTemplate` chỉ xuất hiện một lần và listener vẫn gắn đúng nút.
+- Kiểm tra thêm, chọn, xóa gợi ý Phòng/Lớp; danh sách tách biệt theo phiên và lưu trong `localStorage`.
+- Kiểm tra chuyển phiên/tao phiên sẽ phục hồi gợi ý gần nhất của phiên mới.
+- Kiểm tra 147 ID HTML không trùng lặp; các tham chiếu DOM mới đều có phần tử tương ứng.
+- Xác nhận `scanner.worker.js` giữ nguyên so với V.1.1.038.
+- Kiểm tra ZIP sau đóng gói.
