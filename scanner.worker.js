@@ -94,6 +94,27 @@ const TEMPLATE_PROFILES = {
     scoreOverlay: 'header-banner'
   }
 };
+
+// New HTK artwork: the digits 0-9 are printed beside the grid, not inside
+// the bubbles. Keep this as a distinct per-session profile so legacy sessions
+// continue using the original HTK coordinates and classifier unchanged.
+TEMPLATE_PROFILES['BGD-HTK-NEW'] = {
+  ...TEMPLATE_PROFILES['BGD-HTK'],
+  key: 'BGD-HTK-NEW',
+  label: 'Phiếu BGD-HTK (mẫu mới)',
+  idX: [1435, 1474, 1514, 1555, 1594, 1634, 1674, 1713],
+  codeX: [1793, 1832, 1871, 1910],
+  // For each digit row, the new bubbles sit about 16 native pixels below
+  // the corresponding identity guide bar. Per-row tick correction then
+  // follows paper skew/warp in the captured sheet.
+  idY: [328.5, 385.5, 442.5, 499.5, 556.5, 614, 672, 729, 786, 844.5],
+  identityReadMode: 'blank-bubble-grid'
+};
+
+function isHTKProfile(profile) {
+  return String(profile?.key || '').startsWith('BGD-HTK');
+}
+
 function getTemplateProfile(formType) {
   return TEMPLATE_PROFILES[formType] || TEMPLATE_PROFILES['BGD-TVL'];
 }
@@ -365,8 +386,8 @@ function getOuterFiducialPairs(markers, profile = getTemplateProfile()) {
 function matchCameraCorners(pairs, w, h, profile = getTemplateProfile()) {
   const targets = getCameraGuideTargets(w, h, profile);
   const byCorner = new Map(pairs.filter(p => p.corner != null).map(p => [p.corner, p]));
-  const toleranceX = Math.max(13, (targets[1].x - targets[0].x) * (profile.key === 'BGD-HTK' ? 0.085 : 0.055));
-  const toleranceY = Math.max(13, (targets[3].y - targets[0].y) * (profile.key === 'BGD-HTK' ? 0.08 : 0.04));
+  const toleranceX = Math.max(13, (targets[1].x - targets[0].x) * (isHTKProfile(profile) ? 0.085 : 0.055));
+  const toleranceY = Math.max(13, (targets[3].y - targets[0].y) * (isHTKProfile(profile) ? 0.08 : 0.04));
   return [0, 1, 2, 3].map(index => {
     const pair = byCorner.get(index);
     if (!pair) return false;
@@ -750,7 +771,7 @@ function fitLine(points, xKey, yKey) {
 
 function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
   const spec = profile.identityTicks;
-  if (profile.key !== 'BGD-HTK' || !spec) {
+  if (!isHTKProfile(profile) || !spec) {
     return { rowAdjustments: null, detected: 0, total: 0, anchors: [] };
   }
   const SX = profile.form.outW / profile.form.w;
@@ -997,6 +1018,54 @@ function classifyDigitColumn(scores) {
     selected, candidate, status, top: first.score, second: second.score,
     margin, baseline, contrast, noise,
     confidence: first.score > 0 ? clamp((contrast / Math.max(0.08, first.score)) * (margin / Math.max(0.08, first.score)), 0, 1) : 0
+  };
+}
+
+// Classifier for the revised HTK identity grid. Its bubbles are blank
+// (no digit glyph inside), so the ten alternatives can be scored against the
+// per-column median/noise baseline. It intentionally ignores weak secondary
+// signals caused by paper texture or nearby handwriting.
+function classifyHTKNewIdentityColumn(scores) {
+  const ranked = scores.map((score, i) => ({ ...score, i })).sort((a, b) => b.score - a.score);
+  const first = ranked[0] || { score: 0, i: -1, coverage: 0, mean: 0 };
+  const second = ranked[1] || { score: 0, i: -1, coverage: 0, mean: 0 };
+  const values = scores.map(s => s.score);
+  const baseline = median(values);
+  const noise = median(values.map(v => Math.abs(v - baseline)));
+  const contrast = first.score - baseline;
+  const margin = first.score - second.score;
+  const ratio = first.score > 0 ? second.score / first.score : 0;
+  const candidate = first.score >= 0.075 && contrast >= Math.max(0.04, noise * 2.2)
+    ? first.i : null;
+  let selected = null, status = 'EMPTY';
+
+  // Two substantial marks with similar strength are a genuine multi-mark.
+  if (first.score >= 0.22 && second.score >= 0.19 && margin < 0.085) {
+    status = 'DOUBLE';
+  } else if (first.score >= 0.17 && contrast >= Math.max(0.095, noise * 2.2)
+      && margin >= 0.055 && first.coverage >= 0.09) {
+    selected = first.i;
+    // A secondary trace is called an erasure only when it has enough ink
+    // coverage, not merely a slightly dark pixel score.
+    status = second.score >= 0.145 && ratio >= 0.24 && second.coverage >= 0.07
+      ? 'RESIDUE' : 'MARKED';
+  } else if (first.score >= 0.11 && contrast >= 0.06 && margin >= 0.04
+      && first.coverage >= 0.06) {
+    selected = first.i;
+    status = second.score >= 0.15 && ratio >= 0.28 && second.coverage >= 0.07
+      ? 'RESIDUE' : 'MARKED';
+  } else if (candidate != null) {
+    status = 'UNCERTAIN';
+  }
+
+  return {
+    selected, candidate, status, top: first.score, second: second.score,
+    margin, baseline, contrast, noise, secondRatio: ratio,
+    topMean: first.mean, secondMean: second.mean,
+    topCoverage: first.coverage, secondCoverage: second.coverage,
+    confidence: first.score > 0
+      ? clamp((contrast / Math.max(0.08, first.score)) * (margin / Math.max(0.08, first.score)), 0, 1)
+      : 0
   };
 }
 
@@ -1263,7 +1332,8 @@ function normalizeActiveCounts(input = {}) {
   };
 }
 
-async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL', selectedCandidate = null, readSbd = true) {
+async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts = null, requestedAnswerKeys = null, formType = 'BGD-TVL', selectedCandidate = null, readSbd = true, onRecognized = null) {
+  const scanStartedAt = performance.now();
   const profile = getTemplateProfile(formType);
   const activeCounts = normalizeActiveCounts(requestedCounts || {});
   // A camera capture explicitly passes 0 and is never rotated. Uploaded image
@@ -1331,20 +1401,25 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   // the identity grids to refine per-row SBD/code bubble centers. BGD-TVL
   // continues through the original, unchanged coordinate path.
   const identityGuides = detectHTKIdentityTicks(gray, w, h, profile);
-  const identityRowAdjustments = profile.key === 'BGD-HTK' ? identityGuides.rowAdjustments : null;
-  if (profile.key === 'BGD-HTK' && !identityRowAdjustments) {
+  const htkProfile = isHTKProfile(profile);
+  const identityRowAdjustments = htkProfile ? identityGuides.rowAdjustments : null;
+  if (htkProfile && !identityRowAdjustments) {
     addWarning(warnings, `Chỉ nhận diện được ${identityGuides.detected}/${identityGuides.total} vạch căn SBD/mã đề; vùng số đang dùng tọa độ chuẩn, cần kiểm tra kỹ SBD và mã đề.`);
   }
   // When SBD scanning is disabled, skip only the SBD grid. Exam-code reading
   // remains mandatory and all answer-area recognition follows the same path.
+  const identityClassifier = profile.identityReadMode === 'blank-bubble-grid'
+    ? classifyHTKNewIdentityColumn : classifyChoice;
   const sbdDigits = readSbd
-    ? readDigitColumns(gray, w, h, profile.idX, profile.idY, offsets, 'id', classifyChoice, profile, identityRowAdjustments)
+    ? readDigitColumns(gray, w, h, profile.idX, profile.idY, offsets, 'id', identityClassifier, profile, identityRowAdjustments)
     : [];
-  const codeDigits = readDigitColumns(gray, w, h, profile.codeX, profile.idY, offsets, 'id', classifyChoice, profile, identityRowAdjustments);
+  const codeDigits = readDigitColumns(gray, w, h, profile.codeX, profile.idY, offsets, 'id', identityClassifier, profile, identityRowAdjustments);
   const sbd = readSbd ? sbdDigits.map(d => d.value == null ? '?' : d.value).join('') : '';
   const examCode = codeDigits.map(d => d.value == null ? '?' : d.value).join('');
   if (readSbd && (!/^[0-9]{8}$/.test(sbd) || sbdDigits.some(d => ['DOUBLE', 'UNCERTAIN'].includes(d.status)))) addWarning(warnings, 'Số báo danh chưa đủ 8 số, có ô chưa đọc rõ hoặc tô nhiều đáp án.');
   if (!/^[0-9]{4}$/.test(examCode) || codeDigits.some(d => ['DOUBLE', 'UNCERTAIN'].includes(d.status))) addWarning(warnings, 'Mã đề chưa đủ 4 số, có ô chưa đọc rõ hoặc tô nhiều đáp án.');
+  if (readSbd && sbdDigits.some(d => d.status === 'RESIDUE')) addWarning(warnings, 'SBD có cột còn dấu vết tẩy; chữ số đậm nhất đã được chọn, cần kiểm tra lại.');
+  if (codeDigits.some(d => d.status === 'RESIDUE')) addWarning(warnings, 'Mã đề có cột còn dấu vết tẩy; chữ số đậm nhất đã được chọn, cần kiểm tra lại.');
 
   const p1 = [], p1Status = [];
   for (let q = 0; q < 40; q++) {
@@ -1391,9 +1466,17 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
 
   const answers = { sbd, examCode, p1, p1Status, p2, p2Status, p3, p3Status, p3Meta,
     idStates: { sbd: sbdDigits.map(d => d.status), code: codeDigits.map(d => d.status) },
-    diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)) } };
+    diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, identityReadMode: profile.identityReadMode || 'legacy-printed-digit', identitySbdColumns: sbdDigits.map(d => ({ value: d.value, status: d.status, top: d.top, second: d.second, margin: d.margin, baseline: d.baseline, contrast: d.contrast, confidence: d.confidence })), identityCodeColumns: codeDigits.map(d => ({ value: d.value, status: d.status, top: d.top, second: d.second, margin: d.margin, baseline: d.baseline, contrast: d.contrast, confidence: d.confidence })), activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)) } };
+  const recognitionMs = performance.now() - scanStartedAt;
+  const recognizedResult = { valid: true, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers,
+    perf: { recognitionMs } };
+  // Send the decoded answers before the more expensive overlay rendering and
+  // image encoding. The main thread can score and show the result while this
+  // worker continues preparing the annotated images.
+  if (typeof onRecognized === 'function') onRecognized(recognizedResult);
   const expectedKey = requestedAnswerKeys && requestedAnswerKeys[examCode] ? requestedAnswerKeys[examCode] : null;
 
+  const overlayRenderStartedAt = performance.now();
   const canvas = new OffscreenCanvas(w, h);
   const ctx = canvas.getContext('2d');
   ctx.putImageData(warped, 0, 0);
@@ -1493,11 +1576,18 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(24, 12, 490, 42);
   ctx.fillStyle = '#122033'; ctx.font = 'bold 20px sans-serif';
   ctx.fillText(`SBD: ${sbd}   Mã đề: ${examCode}`, 36, 40);
+  const overlayRenderMs = performance.now() - overlayRenderStartedAt;
+  const overlayEncodeStartedAt = performance.now();
   const overlayBlob = await canvas.convertToBlob({ type: 'image/png' });
+  const overlayEncodeMs = performance.now() - overlayEncodeStartedAt;
+  const warpedEncodeStartedAt = performance.now();
   const warpedCanvas = new OffscreenCanvas(w, h);
   warpedCanvas.getContext('2d').putImageData(warped, 0, 0);
   const warpedBlob = await warpedCanvas.convertToBlob({ type: 'image/jpeg', quality: 0.88 });
-  return { valid: true, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers, overlayBlob, warpedBlob };
+  const warpedEncodeMs = performance.now() - warpedEncodeStartedAt;
+  const perf = { recognitionMs, overlayRenderMs, overlayEncodeMs, warpedEncodeMs,
+    workerTotalMs: performance.now() - scanStartedAt };
+  return { valid: true, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers, overlayBlob, warpedBlob, perf };
 }
 
 self.onmessage = async (event) => {
@@ -1513,9 +1603,10 @@ self.onmessage = async (event) => {
       bitmap.close?.();
       self.postMessage({ id, type, result });
     } else if (type === 'scan') {
-      const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, readSbd !== false);
+      const result = await scanBitmap(bitmap, orientation, activeCounts, answerKeys, formType, selectedCandidate, readSbd !== false,
+        recognized => self.postMessage({ id, type, stage: 'recognized', result: recognized }));
       bitmap.close?.();
-      self.postMessage({ id, type, result });
+      self.postMessage({ id, type, stage: 'complete', result });
     } else {
       bitmap.close?.();
       throw new Error('Loại tác vụ không hợp lệ');
@@ -1527,4 +1618,4 @@ self.onmessage = async (event) => {
 };
 
 // Pure helpers are exposed for deterministic automated tests only.
-self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate, buildAdaptiveThresholdMap, findPreselectionComponents, getCameraGeometryResult, captureQualityForBitmap };
+self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, classifyHTKNewIdentityColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate, buildAdaptiveThresholdMap, findPreselectionComponents, getCameraGeometryResult, captureQualityForBitmap };

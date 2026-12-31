@@ -12,17 +12,17 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.041</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.041">
+  <title>Chấm TN · V.1.1.044</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.044">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="app.js?v=1.1.041"></script>
+  <script defer src="app.js?v=1.1.044"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/icon-192.png" alt="Logo Chấm TN" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.041</i></b><small>Copyright @ by TVL</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.044</i></b><small>Copyright @ by TVL</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -92,7 +92,7 @@
       <div class="legacy-session-state" hidden aria-hidden="true">
         <div id="activeSessionDetails" class="active-session-details"><div class="active-session-card" id="activeSessionSummary"></div></div>
         <div id="activeSessionConfigDetails" class="active-session-config-details">
-          <select id="activeSessionFormSelect"><option value="BGD-HTK" selected>Phiếu BGD-HTK</option><option value="BGD-TVL">Phiếu BGD-TVL</option></select>
+          <select id="activeSessionFormSelect"><option value="BGD-HTK-NEW" selected>Phiếu BGD-HTK (mẫu mới – ô tròn trống, số 0–9 bên cạnh)</option><option value="BGD-HTK">Phiếu BGD-HTK (mẫu cũ)</option><option value="BGD-TVL">Phiếu BGD-TVL</option></select>
           <div id="subjectSummary"></div>
           <input id="countP1"><input id="countP2"><input id="countP3"><div id="scoringNote"></div>
         </div>
@@ -173,6 +173,7 @@
             <div class="quality-item"><span>Nhận diện mốc</span><b id="markerQuality">Chưa có</b></div>
             <div class="quality-item"><span>Độ nét</span><b id="sharpnessQuality">Chưa có</b></div>
             <div class="quality-item"><span>Căn chỉnh</span><b id="alignQuality">Chưa có</b></div>
+            <div class="quality-item quality-item-perf"><span>Thời gian xử lý</span><b id="scanPerf">Chưa có</b></div>
             <div class="divider"></div>
           </div>
           <div class="panel-kicker">PHIẾU VỪA CHẤM</div>
@@ -199,7 +200,7 @@
       <div class="panel results-panel">
         <div class="results-toolbar"><div><div class="panel-kicker">DANH SÁCH BÀI CHẤM</div><h3>Kết quả từng thí sinh</h3></div><div class="result-actions"><input id="resultSearch" class="control search-control" type="search" placeholder="Tìm SBD / mã đề / phòng / lớp"><label class="scope-field"><span>1. Chọn phiên</span><select id="resultSessionSelect" class="control scope-control result-session-control" aria-label="Bước 1: Chọn phiên làm việc"><option value="">Chọn phiên làm việc</option></select></label><label class="scope-field"><span>2. Chọn phòng hoặc lớp</span><select id="resultGroupSelect" class="control scope-control result-group-control" aria-label="Bước 2: Chọn phòng hoặc lớp" disabled><option value="__all__">Tất cả phòng/lớp trong phiên</option></select></label><button id="exportExcelBtn" class="button button-primary" type="button">↓ Xuất Excel</button><button id="exportRosterExcelBtn" class="button button-quiet" type="button">↓ Xuất theo Họ và tên, SBD</button><button id="exportImagesBtn" class="button button-quiet" type="button">↓ Xuất bộ ảnh</button><button id="exportPdfBtn" class="button button-primary" type="button">↓ Xuất PDF ảnh đã chấm</button></div></div>
         <div class="table-wrap"><table class="results-table"><thead><tr><th scope="col">SBD</th><th scope="col">Điểm</th><th scope="col">Trạng thái</th><th scope="col">Ảnh</th></tr></thead><tbody id="resultsBody"><tr><td colspan="4" class="table-empty">Chưa có dữ liệu. Hãy chấm ảnh ở Bước 2.</td></tr></tbody></table></div>
-        <div class="table-foot"><span id="tableFootText">Kết quả được lưu trên trình duyệt hiện tại.</span><button id="clearResultsBtn" class="text-button danger-text" type="button">Xóa kết quả phiên này</button></div>
+        <div class="table-foot"><span id="tableFootText">Kết quả được lưu trên trình duyệt hiện tại.</span><button id="clearResultsBtn" class="text-button danger-text" type="button" disabled title="Hãy chọn một phòng hoặc lớp cụ thể để xóa.">Xóa kết quả phòng/lớp này</button></div>
       </div>
       <div class="panel export-panel"><div class="export-panel-label"><div class="panel-kicker">LƯU TRỮ & ĐỐI SOÁT</div></div><div class="export-actions"><button id="exportOriginalsBtn" class="button button-quiet" type="button">Ảnh gốc</button><button id="exportOverlaysBtn" class="button button-quiet" type="button">Ảnh đã chấm</button><label class="button button-quiet file-button">Chấm lại từ ảnh gốc<input id="rescoreFiles" type="file" accept="image/*" multiple hidden></label></div></div>
       <div class="bottom-actions"><button class="button button-quiet" data-goto="2" type="button">← Quay lại chấm bài</button><span class="subtle-copy">Nhấn vào một dòng để chỉnh sửa thông tin hoặc đáp án.</span></div>
@@ -213,7 +214,7 @@
         <label class="workflow-field">Tên phiên làm việc<input id="newSessionName" class="control" maxlength="70" placeholder="VD: Kiểm tra học kỳ I - 12A" required></label>
         <div class="workflow-form-grid">
           <label class="workflow-field">Môn thi<select id="newSessionSubjectSelect" class="control"></select></label>
-          <label class="workflow-field">Loại phiếu<select id="newSessionFormSelect" class="control"><option value="BGD-HTK" selected>Phiếu BGD-HTK</option><option value="BGD-TVL">Phiếu BGD-TVL</option></select></label>
+          <label class="workflow-field">Loại phiếu<select id="newSessionFormSelect" class="control"><option value="BGD-HTK-NEW" selected>Phiếu BGD-HTK (mẫu mới – ô tròn trống, số 0–9 bên cạnh)</option><option value="BGD-HTK">Phiếu BGD-HTK (mẫu cũ)</option><option value="BGD-TVL">Phiếu BGD-TVL</option></select></label>
         </div>
         <div id="newCustomFields" class="new-custom-fields workflow-config-fields">
           <div class="custom-fields-title">Số câu hỏi và điểm từng phần</div>
@@ -242,7 +243,7 @@
         <label class="workflow-field">Tên phiên làm việc<input id="editSessionName" class="control" maxlength="70" required></label>
         <div class="workflow-form-grid">
           <label class="workflow-field">Môn thi<select id="editSessionSubjectSelect" class="control"></select></label>
-          <label class="workflow-field">Loại phiếu<select id="editSessionFormSelect" class="control"><option value="BGD-HTK" selected>Phiếu BGD-HTK</option><option value="BGD-TVL">Phiếu BGD-TVL</option></select></label>
+          <label class="workflow-field">Loại phiếu<select id="editSessionFormSelect" class="control"><option value="BGD-HTK-NEW" selected>Phiếu BGD-HTK (mẫu mới – ô tròn trống, số 0–9 bên cạnh)</option><option value="BGD-HTK">Phiếu BGD-HTK (mẫu cũ)</option><option value="BGD-TVL">Phiếu BGD-TVL</option></select></label>
         </div>
         <div class="new-custom-fields workflow-config-fields">
           <div class="custom-fields-title">Số câu hỏi và điểm từng phần</div>
@@ -325,6 +326,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <div class="help-modal" id="helpModal" aria-hidden="true"><div class="help-card"><button id="closeHelpBtn" class="icon-btn" type="button">×</button><div class="eyebrow">HƯỚNG DẪN NHANH</div><section class="help-templates" aria-label="Tải mẫu phiếu"><div class="help-templates-heading">TẢI MẪU PHIẾU TRẮC NGHIỆM</div><div class="help-template-actions"><a class="button button-primary help-template-link" href="./assets/phieu-BGD-HTK.pdf" download="Phieu-BGD-HTK.pdf">↓ Tải phiếu BGD-HTK</a><a class="button button-quiet help-template-link" href="./assets/phieu-BGD-TVL.pdf" download="Phieu-BGD-TVL.pdf">↓ Tải phiếu BGD-TVL</a></div></section><h3>Quy trình chấm phiếu</h3><ol><li>Chọn môn, số câu và nhập đáp án theo từng mã đề hoặc nạp file Excel.</li><li>Chọn một cách phân loại: Phòng thi hoặc Lớp; nhập tên phòng/lớp, giữ điện thoại và phiếu theo chiều dọc, mở camera và canh các ô vuông đen ngoài phiếu vào 4 ô viền trong suốt. Ô nào khớp sẽ chuyển xanh lá chuối. App dùng trực tiếp hướng hình ảnh do điện thoại cung cấp, không xoay hoặc ép hướng.</li><li>Khi xác nhận đủ 4/4 góc, đủ mốc và ảnh rõ, app tự chấm nếu bật “Tự động”. Nếu phát hiện nhiều phiếu gần tương đương, chạm chọn đúng phiếu trước khi chấm. Phiếu thiếu góc sẽ không được chấm. Có thể tắt để chụp thủ công. Sau khi chấm, app phát âm báo và chờ phiếu kế tiếp.</li><li>Kiểm tra các cảnh báo màu cam/đỏ; nhấn vào dòng kết quả để sửa SBD, mã đề hoặc câu trả lời.</li><li>Xuất Excel và bộ ảnh gốc/ảnh đã chấm để lưu trữ, đối soát.</li></ol><p class="help-foot">Ảnh và đáp án được xử lý trong trình duyệt. Không gửi ảnh lên máy chủ của ứng dụng.</p></div></div>
+  <div class="help-modal" id="helpModal" aria-hidden="true"><div class="help-card"><button id="closeHelpBtn" class="icon-btn" type="button">×</button><div class="eyebrow">HƯỚNG DẪN NHANH</div><section class="help-templates" aria-label="Tải mẫu phiếu"><div class="help-templates-heading">TẢI MẪU PHIẾU TRẮC NGHIỆM</div><div class="help-template-actions"><a class="button button-primary help-template-link" href="./assets/phieu-BGD-HTK.pdf" download="Phieu-BGD-HTK-mau-cu.pdf">↓ Tải phiếu BGD-HTK mẫu cũ</a><a class="button button-quiet help-template-link" href="./assets/phieu-BGD-TVL.pdf" download="Phieu-BGD-TVL.pdf">↓ Tải phiếu BGD-TVL</a></div></section><p class="help-note">Phiếu BGD-HTK mẫu mới có vòng tròn trống và số 0–9 in bên cạnh: chọn “Phiếu BGD-HTK (mẫu mới)” khi tạo phiên. Tệp tải ở trên là mẫu HTK cũ.</p><h3>Quy trình chấm phiếu</h3><ol><li>Chọn môn, số câu và nhập đáp án theo từng mã đề hoặc nạp file Excel.</li><li>Chọn một cách phân loại: Phòng thi hoặc Lớp; nhập tên phòng/lớp, giữ điện thoại và phiếu theo chiều dọc, mở camera và canh các ô vuông đen ngoài phiếu vào 4 ô viền trong suốt. Ô nào khớp sẽ chuyển xanh lá chuối. App dùng trực tiếp hướng hình ảnh do điện thoại cung cấp, không xoay hoặc ép hướng.</li><li>Khi xác nhận đủ 4/4 góc, đủ mốc và ảnh rõ, app tự chấm nếu bật “Tự động”. Nếu phát hiện nhiều phiếu gần tương đương, chạm chọn đúng phiếu trước khi chấm. Phiếu thiếu góc sẽ không được chấm. Có thể tắt để chụp thủ công. Sau khi chấm, app phát âm báo và chờ phiếu kế tiếp.</li><li>Kiểm tra các cảnh báo màu cam/đỏ; nhấn vào dòng kết quả để sửa SBD, mã đề hoặc câu trả lời.</li><li>Xuất Excel và bộ ảnh gốc/ảnh đã chấm để lưu trữ, đối soát.</li></ol><p class="help-foot">Ảnh và đáp án được xử lý trong trình duyệt. Không gửi ảnh lên máy chủ của ứng dụng.</p></div></div>
 </body>
 </html>

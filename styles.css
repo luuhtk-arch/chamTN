@@ -635,10 +635,10 @@ body.camera-live .scan-context-row select{height:33px;margin-top:3px;padding:0 9
 
 
 /* V1.11: camera alignment guides for the selected answer-sheet template. */
-body[data-form-type="BGD-HTK"] .guide-corner.tl{left:calc(3.20% - 28px)!important;top:calc(1.83% - 34px)!important;}
-body[data-form-type="BGD-HTK"] .guide-corner.tr{right:calc(2.73% - 28px)!important;top:calc(1.80% - 34px)!important;}
-body[data-form-type="BGD-HTK"] .guide-corner.br{right:calc(2.73% - 28px)!important;bottom:calc(3.05% - 34px)!important;}
-body[data-form-type="BGD-HTK"] .guide-corner.bl{left:calc(3.20% - 28px)!important;bottom:calc(3.05% - 34px)!important;}
+body[data-form-type="BGD-HTK"] .guide-corner.tl,body[data-form-type="BGD-HTK-NEW"] .guide-corner.tl{left:calc(3.20% - 28px)!important;top:calc(1.83% - 34px)!important;}
+body[data-form-type="BGD-HTK"] .guide-corner.tr,body[data-form-type="BGD-HTK-NEW"] .guide-corner.tr{right:calc(2.73% - 28px)!important;top:calc(1.80% - 34px)!important;}
+body[data-form-type="BGD-HTK"] .guide-corner.br,body[data-form-type="BGD-HTK-NEW"] .guide-corner.br{right:calc(2.73% - 28px)!important;bottom:calc(3.05% - 34px)!important;}
+body[data-form-type="BGD-HTK"] .guide-corner.bl,body[data-form-type="BGD-HTK-NEW"] .guide-corner.bl{left:calc(3.20% - 28px)!important;bottom:calc(3.05% - 34px)!important;}
 #newSessionFormSelect{font-weight:700;border-color:#b9d1c2;background:#f5faf6;}
 #scanTemplateName{display:block;color:#b7dba6;font-size:10px;font-weight:700;margin-top:2px;}
 @media(max-width:700px){#scanTemplateName{font-size:9px;}}
@@ -2052,3 +2052,11 @@ body.camera-live .scan-session-divider{height:28px!important;}
   body.camera-live .scan-session-item b,
   body.camera-live #scanLiveGroupContext b{font-size:14px!important;}
 }
+
+/* V1.1.042 — new HTK blank-bubble identity grid uses the same outer sheet guide. */
+
+/* V1.1.043 – allow the scan timing diagnostics to wrap on narrow screens. */
+.quality-item-perf{align-items:flex-start;gap:10px}.quality-item-perf b{max-width:72%;text-align:right;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
+
+/* Disabled scoped-delete action: select one room/class before removing results. */
+.text-button:disabled{opacity:.42;cursor:not-allowed;pointer-events:none}

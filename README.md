@@ -1,4 +1,4 @@
-# Chấm TN V.1.1.041
+# Chấm TN V.1.1.044
 
 ## Bộ lọc Kết quả tuần tự theo Phiên → Phòng/Lớp
 
@@ -385,3 +385,48 @@ Bản này bổ sung một lớp tiền xử lý để phát hiện và chọn v
 - Trước khi mở camera: tăng cỡ chữ thông tin Phiên/Môn, làm nổi bật bằng khung nền xanh nhạt và viền nhấn.
 - Khi camera hoạt động: ẩn dòng “Canh đủ 4/4 góc phiếu…” ở giữa khung camera; chỉ tăng cỡ chữ thông tin phiên và phòng/lớp, không dùng khung nền nổi bật.
 - Không thay đổi thuật toán nhận dạng, ổn định camera, xử lý ảnh hoặc tính điểm.
+
+
+## V.1.1.042 – Bộ nhận dạng riêng cho BGD-HTK mẫu mới
+
+- Bổ sung lựa chọn mẫu phiếu theo từng phiên: BGD-HTK mẫu cũ, BGD-HTK mẫu mới (vòng tròn trống, số 0–9 in bên cạnh) và BGD-TVL.
+- Giữ nguyên profile BGD-HTK cũ để các phiên cũ tiếp tục đọc đúng mẫu đã dùng.
+- Tạo profile BGD-HTK-NEW riêng, cập nhật tâm 8 cột SBD, 4 cột mã đề và 10 hàng số theo ảnh phiếu mới người dùng cung cấp.
+- Dùng bộ phân loại chữ số chuyên dụng cho lưới vòng tròn trống: chuẩn hóa theo trung vị/nhiễu của 10 ô trong cùng cột, dùng độ đậm, độ phủ, tương phản và độ chênh giữa hai ứng viên.
+- Tiếp tục khai thác 11 vạch định vị bên phải vùng SBD/mã đề để hiệu chỉnh hàng.
+- Bổ sung chẩn đoán điểm cao nhất/thứ hai, độ chênh và độ tin cậy cho từng cột SBD/mã đề.
+- Không thay đổi các vùng đáp án Phần I, II, III, thuật toán chấm điểm và BGD-TVL.
+- Phiên mới mặc định vẫn chọn HTK mẫu cũ để bảo toàn tương thích; người dùng chọn rõ HTK mẫu mới cho phiếu có vòng tròn trống.
+- Kiểm tra trên ảnh phiếu HTK mẫu mới người dùng cung cấp sau hiệu chỉnh phối cảnh: đọc SBD `56100079`, mã đề `0104`; nhận diện đủ `11/11` vạch định vị. Một cột SBD còn dấu vết ở ô thứ hai được giữ số đậm nhất và phát cảnh báo `RESIDUE`.
+- Kiểm tra phân loại tổng hợp cho lưới 10 chữ số: một ô đơn được tô → `MARKED`; một ô vượt trội kèm tín hiệu phụ phù hợp vết tẩy → `RESIDUE`; hai ô tô tương đương → `DOUBLE`.
+- Kiểm tra cú pháp JavaScript, JSON manifest, ID giao diện không trùng và toàn bộ tài nguyên tĩnh được tham chiếu đều tồn tại.
+
+
+
+## V.1.1.044 – Ưu tiên hiện điểm sau khi đọc ô
+
+- Worker gửi một sự kiện `recognized` ngay sau khi hoàn tất căn chỉnh và đọc SBD, mã đề, Phần I, II, III; sau đó tiếp tục dựng ảnh đánh dấu và mã hóa ảnh ở phía Worker.
+- Main thread kiểm tra điều kiện từ chối chấm và gọi `resultFromScan()` đúng một lần ngay khi nhận sự kiện `recognized`; với camera, điểm được hiển thị trong banner trong lúc ảnh tiếp tục hoàn thiện.
+- Khi Worker hoàn tất, ứng dụng dùng lại bản ghi đã tính điểm sớm, không gọi `scoreRecord()` lần thứ hai.
+- Bỏ gọi `recalculateAll()` sau mỗi phiếu mới. Ứng dụng chỉ thêm/cập nhật bản ghi vừa chấm, lưu trạng thái một lần, cập nhật bộ đếm và chỉ dựng lại bảng nếu người dùng đang ở bước Kết quả.
+- Ảnh overlay, ảnh đã nắn, chèn điểm và lưu IndexedDB vẫn được hoàn tất đầy đủ sau khi điểm đã hiện. Nếu bước hoàn thiện ảnh gặp lỗi sau khi đã nhận dạng, ứng dụng vẫn giữ bản ghi điểm và lưu ảnh gốc làm phương án dự phòng, kèm cảnh báo.
+- Bổ sung chẩn đoán: thời gian từ lúc bắt đầu đến khi hiện điểm, nhận dạng, tính điểm, mã hóa ảnh, hoàn thiện ảnh, lưu IndexedDB và lưu dữ liệu phiên.
+- Không thay đổi hàm `scoreRecord()`, công thức điểm, ngoại lệ chấm, bộ nhận dạng HTK cũ/mới, TVL hoặc quy tắc phân loại ô.
+
+## Kiểm tra V.1.1.044
+
+- Kiểm tra cú pháp `app.js`, `scanner.worker.js`, `sw.js` và JSON manifest.
+- Kiểm tra luồng Worker có hai giai đoạn: `recognized` không kết thúc request; `complete` mới resolve Promise.
+- Kiểm tra luồng `processPhoto()` tái sử dụng bản ghi đã chấm sớm, không gọi `recalculateAll()` sau chấm và không tính lại bản ghi lần thứ hai.
+- Kiểm tra đường dự phòng: nếu hoàn thiện ảnh lỗi sau sự kiện nhận dạng, bản ghi điểm vẫn được giữ và lưu ảnh gốc nếu IndexedDB hoạt động.
+- Bổ sung hàng chẩn đoán thời gian xử lý; kiểm tra ID giao diện không trùng lặp và tài nguyên tĩnh tồn tại.
+- Không thử nghiệm trực tiếp trên điện thoại trong bản phát triển này; cần đo thực tế trên thiết bị sử dụng để so sánh thời gian hiện điểm.
+
+## V.1.1.044 – Mặc định HTK mẫu mới và xóa kết quả theo phòng/lớp
+
+- Đưa `Phiếu BGD-HTK (mẫu mới – ô tròn trống, số 0–9 bên cạnh)` lên đầu danh sách lựa chọn và đặt làm mặc định khi tạo phiên mới. Phiên cũ vẫn giữ loại phiếu đã lưu; không tự chuyển mẫu.
+- Đổi thao tác xóa ở Bước 3 thành `Xóa kết quả phòng/lớp này`. Thao tác chỉ hoạt động khi đã chọn một phòng hoặc lớp cụ thể (hoặc nhóm chưa phân phòng/lớp) trong phiên đang lọc.
+- Khi đang chọn `Tất cả phòng/lớp trong phiên`, nút xóa bị vô hiệu hóa và hướng dẫn chọn một nhóm cụ thể; không còn đường xóa toàn bộ phiên từ nút này.
+- Xóa chỉ các bản ghi và ảnh thuộc nhóm đang chọn; giữ nguyên các phòng/lớp khác, danh sách học sinh, cấu hình phiên và đáp án.
+- Khi ảnh phiếu vừa chấm thuộc nhóm bị xóa, làm mới thẻ phiếu vừa chấm từ bản ghi còn lại; nếu không thuộc nhóm bị xóa thì giữ nguyên.
+- Không thay đổi scanner.worker.js, thuật toán nhận dạng, tính điểm, camera hoặc chức năng xuất.
