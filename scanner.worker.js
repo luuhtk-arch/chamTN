@@ -2,14 +2,15 @@
  * OMR worker for the supplied Vietnamese answer sheet.
  * Runs outside the UI thread. Geometry is based on the user's 2025 form.
  * The worker uses a perspective homography, local square anchors, per-bubble
- * ring snapping, illumination-normalized fill scoring and 3-state decisions.
+ * confidence-aware ring positioning, local-plane illumination normalization,
+ * pencil-2B fill features, regional quality diagnostics and 3-state decisions.
  */
 'use strict';
 
 const TEMPLATE_PROFILES = {
   'BGD-TVL': {
     key: 'BGD-TVL', label: 'Phiếu BGD-TVL',
-    form: { w: 1863, h: 2705, outW: 1100, outH: 1598 },
+    form: { w: 1863, h: 2705, outW: 1400, outH: 2034 },
     outerMarkers: [
       [61.5, 73, 0], [1235, 73, null], [1796.5, 73, 1],
       [61.5, 832.5, null], [1227, 832.5, null], [1796.5, 832.5, null],
@@ -41,7 +42,7 @@ const TEMPLATE_PROFILES = {
   'BGD-HTK': {
     key: 'BGD-HTK', label: 'Phiếu BGD-HTK',
     // Coordinates measured from the user's 1-page PDF rendered at 2048 x 2924.
-    form: { w: 2048, h: 2924, outW: 1100, outH: 1571 },
+    form: { w: 2048, h: 2924, outW: 1400, outH: 1999 },
     // Ten large black square fiducials: five horizontal pairs around the page.
     outerMarkers: [
       [65.5, 53.5, 0], [1992, 52.5, 1],
@@ -131,10 +132,15 @@ function makeRotatedData(bitmap, angle, maxWidth) {
   const rawW = swap ? bitmap.height : bitmap.width;
   const rawH = swap ? bitmap.width : bitmap.height;
   const scale = Math.min(1, maxWidth / rawW);
+  // Higher-quality resampling is important when retaining fine graphite detail.
+  // The source is never enlarged; this only downsamples oversized camera frames.
+  // (The target analysis width is 1800 px for final scans.)
   const w = Math.max(1, Math.round(rawW * scale));
   const h = Math.max(1, Math.round(rawH * scale));
   const canvas = new OffscreenCanvas(w, h);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.save();
   if (angle === 0) {
     ctx.drawImage(bitmap, 0, 0, w, h);
@@ -730,8 +736,9 @@ function getCameraGuideTargets(w, h, profile = getTemplateProfile()) {
 
 function findLocalAnchorOffsets(warped, profile = getTemplateProfile()) {
   const g = grayscale(warped);
-  const comps = connectedSquareComponents(g, warped.width, warped.height, 105, 7, 23)
-    .filter(c => c.w <= 20 && c.h <= 20);
+  const outputScale = profile.form.outW / 1100;
+  const comps = connectedSquareComponents(g, warped.width, warped.height, 105, Math.max(1, Math.round(7 * outputScale)), Math.max(2, Math.round(23 * outputScale)))
+    .filter(c => c.w <= 20 * outputScale && c.h <= 20 * outputScale);
   const offsets = [];
   const used = new Set();
   const groupCounts = { id: 0, p1: 0, p2: 0, p3: 0 };
@@ -745,7 +752,7 @@ function findLocalAnchorOffsets(warped, profile = getTemplateProfile()) {
       const d = Math.hypot(c.x - ex, c.y - ey);
       if (d < bestD) { bestIndex = i; bestD = d; }
     }
-    if (bestIndex >= 0 && bestD <= 12) {
+    if (bestIndex >= 0 && bestD <= 12 * outputScale) {
       used.add(bestIndex);
       const best = comps[bestIndex];
       offsets.push({ x: ex, y: ey, dx: best.x - ex, dy: best.y - ey, zone });
@@ -776,6 +783,7 @@ function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
   }
   const SX = profile.form.outW / profile.form.w;
   const SY = profile.form.outH / profile.form.h;
+  const outputScale = profile.form.outW / 1100;
   const expectedX = spec.x * SX;
   const halfX = Math.max(8, Math.round(spec.searchHalfWidth * SX));
   const halfY = Math.max(5, Math.round(spec.searchHalfHeight * SY));
@@ -801,11 +809,11 @@ function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
     if (bestRow < 0 || bestScore < minDark) continue;
 
     // Use the full horizontal bar's vertical centroid, not its top edge.
-    const rowCut = Math.max(3, bestScore * 0.42);
+    const rowCut = Math.max(3 * outputScale, bestScore * 0.42);
     let yWeight = 0, ySum = 0;
     for (let y = y0; y <= y1; y++) {
       const score = rowScores[y - y0];
-      if (score >= rowCut && Math.abs(y - bestRow) <= 5) {
+      if (score >= rowCut && Math.abs(y - bestRow) <= 5 * outputScale) {
         const weight = Math.max(1, score - rowCut * 0.35);
         ySum += y * weight; yWeight += weight;
       }
@@ -819,14 +827,14 @@ function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
     let bestColScore = 0, bestCol = -1;
     for (let x = x0; x <= x1; x++) {
       let score = 0;
-      for (let y = Math.max(y0, cy - 3); y <= Math.min(y1, cy + 3); y++) {
+      for (let y = Math.max(y0, cy - Math.round(3 * outputScale)); y <= Math.min(y1, cy + Math.round(3 * outputScale)); y++) {
         if (gray[y * w + x] < threshold) score++;
       }
       colScores[x - x0] = score;
       if (score > bestColScore) { bestColScore = score; bestCol = x; }
     }
-    if (bestCol < 0 || bestColScore < 3) continue;
-    const colCut = Math.max(2, bestColScore * 0.42);
+    if (bestCol < 0 || bestColScore < 3 * outputScale) continue;
+    const colCut = Math.max(2 * outputScale, bestColScore * 0.42);
     // Select the full contiguous horizontal stroke. Restricting around the
     // first maximum biases the center to the left because many bar pixels
     // share the same projection score.
@@ -889,8 +897,8 @@ function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
     // Piecewise interpolation preserves local row-specific drift instead of
     // applying one global shift to all ten digit rows.
     return {
-      dx: clamp(interpolateResidual(baseY, 'x'), -7, 7),
-      dy: clamp(interpolateResidual(baseY, 'y'), -7, 7)
+      dx: clamp(interpolateResidual(baseY, 'x'), -7 * outputScale, 7 * outputScale),
+      dy: clamp(interpolateResidual(baseY, 'y'), -7 * outputScale, 7 * outputScale)
     };
   });
   return {
@@ -899,7 +907,7 @@ function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
   };
 }
 
-function localCorrection(x, y, offsets, zone = '') {
+function localCorrection(x, y, offsets, zone = '', outputScale = 1) {
   if (!offsets.length) return [0, 0];
   const zoneOffsets = zone ? offsets.filter(o => o.zone === zone) : [];
   const pool = zoneOffsets.length ? zoneOffsets : offsets;
@@ -907,10 +915,10 @@ function localCorrection(x, y, offsets, zone = '') {
     .sort((a, b) => a.d2 - b.d2).slice(0, Math.min(4, pool.length));
   let sx = 0, sy = 0, sw = 0;
   for (const item of nearest) {
-    const weight = 1 / (item.d2 + 100);
+    const weight = 1 / (item.d2 + 100 * outputScale * outputScale);
     sx += item.o.dx * weight; sy += item.o.dy * weight; sw += weight;
   }
-  return [clamp(sx / Math.max(sw, 1e-9), -7, 7), clamp(sy / Math.max(sw, 1e-9), -7, 7)];
+  return [clamp(sx / Math.max(sw, 1e-9), -7 * outputScale, 7 * outputScale), clamp(sy / Math.max(sw, 1e-9), -7 * outputScale, 7 * outputScale)];
 }
 
 function ringEdgeScore(gray, w, h, x, y, radius) {
@@ -926,146 +934,481 @@ function ringEdgeScore(gray, w, h, x, y, radius) {
   return count ? total / count : 0;
 }
 
+function fitLocalBackgroundPlane(samples) {
+  if (!samples.length) return { intercept: 190, bx: 0, by: 0, noise: 8 };
+  let active = samples.slice();
+  let intercept = median(active.map(s => s.value)), bx = 0, by = 0, noise = 0;
+  // The annulus is sampled around the complete bubble. A local plane follows
+  // smooth shadow/illumination gradients; robust trimming prevents a few
+  // printed pixels or nearby graphite specks from biasing the paper estimate.
+  for (let pass = 0; pass < 2; pass++) {
+    let sx2 = 0, sy2 = 0, sxv = 0, syv = 0;
+    for (const sample of active) {
+      sx2 += sample.dx * sample.dx;
+      sy2 += sample.dy * sample.dy;
+      sxv += sample.dx * (sample.value - intercept);
+      syv += sample.dy * (sample.value - intercept);
+    }
+    bx = sx2 > 1 ? sxv / sx2 : 0;
+    by = sy2 > 1 ? syv / sy2 : 0;
+    intercept = median(active.map(s => s.value - bx * s.dx - by * s.dy));
+    const residuals = active.map(s => s.value - (intercept + bx * s.dx + by * s.dy));
+    const residualCenter = median(residuals);
+    const deviations = residuals.map(v => Math.abs(v - residualCenter));
+    noise = 1.4826 * median(deviations);
+    if (pass === 0 && active.length >= 12) {
+      const limit = Math.max(8, noise * 3.2);
+      const filtered = active.filter((s, i) => deviations[i] <= limit);
+      if (filtered.length >= 12 && filtered.length < active.length) active = filtered;
+    }
+  }
+  return { intercept, bx: clamp(bx, -8, 8), by: clamp(by, -8, 8), noise: clamp(noise, 1, 28) };
+}
+
 function measureBubble(gray, w, h, nativeX, nativeY, offsets, zone = '', profile = getTemplateProfile(), extraOffset = null) {
   const SX = profile.form.outW / profile.form.w, SY = profile.form.outH / profile.form.h;
   const baseX = nativeX * SX, baseY = nativeY * SY;
-  const [corrX, corrY] = localCorrection(baseX, baseY, offsets, zone);
+  const outputScale = profile.form.outW / 1100;
+  const [corrX, corrY] = localCorrection(baseX, baseY, offsets, zone, outputScale);
   const px = baseX + corrX + (extraOffset?.dx || 0), py = baseY + corrY + (extraOffset?.dy || 0);
-  const radius = 8.7;
-  let best = { x: px, y: py, edge: -1 };
-  // Individual ring snapping is the final row/column drift correction.
-  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+  const radius = 8.7 * outputScale;
+  const baseEdge = ringEdgeScore(gray, w, h, px, py, radius);
+  let best = { x: px, y: py, edge: baseEdge };
+  // Ring snapping is used only when a real edge peak is distinguishable from
+  // noise. On a blurred/faded ring, retain the geometry-derived center rather
+  // than chasing the largest random contrast inside the 7x7 search window.
+  let peak = { x: px, y: py, edge: baseEdge };
+  const snapWindow = Math.max(1, Math.round(3 * outputScale));
+  for (let dy = -snapWindow; dy <= snapWindow; dy++) for (let dx = -snapWindow; dx <= snapWindow; dx++) {
     const edge = ringEdgeScore(gray, w, h, px + dx, py + dy, radius);
-    if (edge > best.edge) best = { x: px + dx, y: py + dy, edge };
+    if (edge > peak.edge) peak = { x: px + dx, y: py + dy, edge };
   }
-  // Estimate local illumination from the annulus, rather than using one global threshold.
+  const snapGain = peak.edge - baseEdge;
+  if (peak.edge >= 11 && (snapGain >= 2.5 || baseEdge < 8)) best = peak;
+  const edgeConfidence = clamp((best.edge - 6) / 18, 0, 1);
+
+  // Sample a complete annulus and estimate a local illumination plane. This
+  // compensates for gradual shadows and multi-lamp brightness gradients even
+  // when the whole local paper area is darker than the former fixed 90 floor.
   const bgSamples = [];
-  for (let i = 0; i < 24; i++) {
-    const a = i * Math.PI / 12;
-    const x = Math.round(best.x + Math.cos(a) * 11.1), y = Math.round(best.y + Math.sin(a) * 11.1);
-    if (x >= 0 && y >= 0 && x < w && y < h) bgSamples.push(gray[y * w + x]);
+  for (let i = 0; i < 32; i++) {
+    const a = i * Math.PI / 16;
+    const dx = Math.cos(a) * 11.1 * outputScale, dy = Math.sin(a) * 11.1 * outputScale;
+    const x = Math.round(best.x + dx), y = Math.round(best.y + dy);
+    if (x >= 0 && y >= 0 && x < w && y < h) bgSamples.push({ dx, dy, value: gray[y * w + x] });
   }
-  const bg = Math.max(90, median(bgSamples));
-  let sum = 0, darkCount = 0, n = 0, variance = 0;
+  const background = fitLocalBackgroundPlane(bgSamples);
+  const bg = clamp(background.intercept, 35, 255);
+  let sum = 0, darkCount = 0, strongCount = 0, n = 0, variance = 0, clippedCount = 0, glareCount = 0;
   const vals = [];
-  const r = 5.8;
-  for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+  const quadrants = [0, 0, 0, 0];
+  const quadrantTotal = [0, 0, 0, 0];
+  const r = 5.8 * outputScale;
+  const sampleExtent = Math.ceil(r);
+  for (let dy = -sampleExtent; dy <= sampleExtent; dy++) for (let dx = -sampleExtent; dx <= sampleExtent; dx++) {
     if (dx * dx + dy * dy > r * r) continue;
     const x = Math.round(best.x + dx), y = Math.round(best.y + dy);
     if (x < 0 || y < 0 || x >= w || y >= h) continue;
-    const val = clamp((bg - gray[y * w + x]) / bg, 0, 1);
+    const pixel = gray[y * w + x];
+    const localBg = clamp(background.intercept + background.bx * dx + background.by * dy, 35, 255);
+    const denominator = Math.max(70, localBg);
+    const val = clamp((localBg - pixel) / denominator, 0, 1);
+    const noiseCut = clamp((background.noise * 2.6) / denominator, 0.10, 0.22);
     vals.push(val); sum += val; n++;
-    if (val > 0.20) darkCount++;
+    const q = (dy < 0 ? 0 : 2) + (dx >= 0 ? 1 : 0);
+    quadrantTotal[q]++;
+    if (val > noiseCut) { darkCount++; quadrants[q]++; }
+    if (val > Math.max(0.27, noiseCut * 1.8)) strongCount++;
+    if (pixel >= 250) clippedCount++;
+    if (pixel >= 245 && pixel - localBg >= 16) glareCount++;
   }
   const mean = n ? sum / n : 0;
   for (const v of vals) variance += (v - mean) ** 2;
   const texture = n ? Math.sqrt(variance / n) : 0;
   const coverage = n ? darkCount / n : 0;
-  // Soft score combines mean darkness and the share of dark pixels.
+  const strongCoverage = n ? strongCount / n : 0;
+  const highlightFraction = n ? clippedCount / n : 0;
+  const glareFraction = n ? glareCount / n : 0;
+  const activeQuadrants = quadrants.filter((v, i) => v / Math.max(1, quadrantTotal[i]) >= 0.08).length;
+  // Keep the historic score scale and 62/38 weighting; only improve the
+  // underlying illumination normalization and locally adaptive ink mask.
   const score = mean * 0.62 + coverage * 0.38;
-  return { x: best.x, y: best.y, score, mean, coverage, texture, edge: best.edge };
+  return {
+    x: best.x, y: best.y, score, mean, coverage, texture, edge: best.edge,
+    edgeConfidence, snapGain, background: bg, backgroundNoise: background.noise,
+    backgroundGradient: Math.hypot(background.bx, background.by) * outputScale,
+    strongCoverage, highlightFraction, glareFraction, activeQuadrants
+  };
+}
+
+function summarizeBubbleQuality(bubbles) {
+  const items = (bubbles || []).filter(Boolean);
+  if (!items.length) return { samples: 0, medianEdge: 0, weakEdgeFraction: 0, medianBackground: 0, backgroundRange: 0, clippedFraction: 0 };
+  const edges = items.map(v => Number(v.edge) || 0);
+  const backgrounds = items.map(v => Number(v.background) || 0).sort((a, b) => a - b);
+  const clipped = items.map(v => Number(v.highlightFraction) || 0);
+  const glare = items.map(v => Number(v.glareFraction) || 0).sort((a, b) => a - b);
+  const gradients = items.map(v => Number(v.backgroundGradient) || 0).sort((a, b) => a - b);
+  const noises = items.map(v => Number(v.backgroundNoise) || 0).sort((a, b) => a - b);
+  const percentile = (a, q) => a[Math.min(a.length - 1, Math.max(0, Math.floor((a.length - 1) * q)))];
+  return {
+    samples: items.length,
+    medianEdge: Number(median(edges).toFixed(1)),
+    weakEdgeFraction: Number((edges.filter(v => v < 10).length / items.length).toFixed(3)),
+    medianBackground: Number(median(backgrounds).toFixed(1)),
+    medianBackgroundNoise: Number(median(noises).toFixed(1)),
+    medianBackgroundGradient: Number(median(gradients).toFixed(2)),
+    backgroundRange: Number((percentile(backgrounds, 0.9) - percentile(backgrounds, 0.1)).toFixed(1)),
+    clippedFraction: Number((clipped.reduce((a, b) => a + b, 0) / clipped.length).toFixed(3)),
+    glareP90: Number(percentile(glare, 0.9).toFixed(3))
+  };
+}
+
+function findSeverelyUnclearZones(imageQuality) {
+  // Evaluate SBD and exam-code grids independently so a poor patch in one
+  // region does not hide which identity field needs a retake.
+  const identityEntries = imageQuality?.identitySbd || imageQuality?.identityCode
+    ? [['identitySbd', 'SBD'], ['identityCode', 'mã đề']]
+    : [['identity', 'SBD/mã đề']];
+  const entries = [...identityEntries, ['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III']];
+  return entries
+    .filter(([key]) => {
+      const q = imageQuality?.[key];
+      return q?.samples >= 24 && q.medianEdge < 2.2
+        && q.weakEdgeFraction >= 0.98 && q.medianBackgroundNoise >= 18;
+    })
+    .map(([, label]) => label);
+}
+
+function addImageQualityWarnings(warnings, imageQuality) {
+  const identityEntries = imageQuality?.identitySbd || imageQuality?.identityCode
+    ? [['identitySbd', 'SBD'], ['identityCode', 'mã đề']]
+    : [['identity', 'SBD/mã đề']];
+  const entries = [...identityEntries, ['p1', 'Phần I'], ['p2', 'Phần II'], ['p3', 'Phần III']];
+  for (const [key, label] of entries) {
+    const q = imageQuality?.[key];
+    if (!q?.samples) continue;
+    if (q.medianEdge < 6.5 && q.weakEdgeFraction >= 0.75) {
+      addWarning(warnings, `${label}: viền ô in có tương phản thấp; các ô không chắc chắn sẽ được đánh dấu để rà soát.`);
+    }
+    if (q.medianBackgroundNoise > 15 && q.medianBackgroundGradient > 3.5) {
+      addWarning(warnings, `${label}: nền có bóng/nhiễu cục bộ mạnh; cần rà soát các ô được đánh dấu vàng.`);
+    }
+    if (q.glareP90 > 0.20 || (q.medianBackground > 250 && q.clippedFraction > 0.82 && q.medianEdge < 10)) {
+      addWarning(warnings, `${label}: có vùng lóa mạnh; nét chì nhạt tại vùng này có thể bị mất chi tiết.`);
+    }
+  }
+}
+
+// Very faint, sparse graphite after erasing is intentionally ignored rather
+// than shown yellow. This also means a genuinely very light, tiny 2B mark can
+// be missed; that trade-off follows the classroom pattern that students
+// generally fill dark and very light fills are uncommon.
+function isDiscardableLightGraphite(mark) {
+  if (!mark) return false;
+  const score = Number(mark.score) || 0;
+  const coverage = Number(mark.coverage) || 0;
+  const strongCoverage = Number(mark.strongCoverage) || 0;
+  const activeQuadrants = Number(mark.activeQuadrants) || 0;
+  return score >= 0.075 && score < 0.22
+    && coverage < 0.11
+    && strongCoverage < 0.012
+    && activeQuadrants <= 1;
+}
+
+// Yellow is reserved for a visible, sparse graphite trace. Dust-like marks
+// and very weak isolated 2B marks are filtered separately and do not produce
+// a warning or enter answer construction.
+function isLikelyErasureTrace(mark) {
+  if (!mark) return false;
+  const score = Number(mark.score) || 0;
+  const coverage = Number(mark.coverage) || 0;
+  const strongCoverage = Number(mark.strongCoverage) || 0;
+  const activeQuadrants = Number(mark.activeQuadrants) || 0;
+  return score >= 0.22 && score < 0.34
+    && coverage >= 0.105 && coverage < 0.18
+    && strongCoverage < 0.018
+    && activeQuadrants <= 1;
+}
+
+// A second bubble becomes yellow only when there is strong evidence of a
+// darker, well-formed current answer and the weaker bubble contains mostly
+// low-intensity residual graphite. Small light 2B marks are not enough to
+// trigger yellow. Yellow residue never enters answer construction/scoring.
+function isClearlyWeakerResidual(strong, weak) {
+  if (!strong || !weak) return false;
+  const strongScore = Number(strong.score) || 0;
+  const weakScore = Number(weak.score) || 0;
+  const strongCoverage = Number(strong.coverage) || 0;
+  const weakCoverage = Number(weak.coverage) || 0;
+  const strongCore = Number(strong.strongCoverage) || 0;
+  const weakCore = Number(weak.strongCoverage) || 0;
+  const strongQuadrants = Number(strong.activeQuadrants) || 0;
+  if (strongScore < 0.24 || strongCoverage < 0.10 || strongCore < 0.035 || strongQuadrants < 2) return false;
+  if (weakScore < 0.20 || weakCoverage < 0.09) return false;
+  // The secondary mark must have substantially less dark core than the
+  // dominant mark; a broad, genuinely filled light 2B answer is not yellowed.
+  if (weakCore > Math.max(0.018, strongCore * 0.50)) return false;
+  const gap = strongScore - weakScore;
+  const ratio = weakScore / Math.max(0.001, strongScore);
+  return ratio <= 0.62 && gap >= Math.max(0.10, strongScore * 0.30);
+}
+
+function isComparableDoublePair(first, second, minRatio = 0.78) {
+  if (!first || !second) return false;
+  const firstScore = Number(first.score) || 0;
+  const secondScore = Number(second.score) || 0;
+  if (firstScore <= 0 || secondScore <= 0) return false;
+  const scoreRatio = secondScore / firstScore;
+  const coverageRatio = (Number(second.coverage) || 0) / Math.max(0.001, Number(first.coverage) || 0);
+  const coreRatio = (Number(second.strongCoverage) || 0) / Math.max(0.001, Number(first.strongCoverage) || 0);
+  return scoreRatio >= minRatio && coverageRatio >= 0.62 && coreRatio >= 0.38;
+}
+
+function rankBubbleEvidence(scores) {
+  const ranked = scores.map((mark, i) => ({ ...mark, i }))
+    .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+  const ignoredDust = ranked.filter(isDiscardableLightGraphite);
+  const ignoredDustIndices = new Set(ignoredDust.map(mark => mark.i));
+  const eligible = ranked.filter(mark => !ignoredDustIndices.has(mark.i));
+  const traces = eligible.filter(isLikelyErasureTrace);
+  const coherent = eligible.filter(mark => (Number(mark.score) || 0) >= 0.075 && !isLikelyErasureTrace(mark));
+  const firstRaw = coherent[0] || null;
+  const weakerResidues = firstRaw
+    ? coherent.slice(1).filter(mark => isClearlyWeakerResidual(firstRaw, mark))
+    : [];
+  const residueMarks = [...traces, ...weakerResidues]
+    .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+  const residueIndexSet = new Set(weakerResidues.map(mark => mark.i));
+  const candidates = coherent.filter(mark => !residueIndexSet.has(mark.i));
+  const empty = { score: 0, i: -1, coverage: 0, mean: 0, strongCoverage: 0, activeQuadrants: 0 };
+  const first = candidates[0] || empty;
+  const second = candidates[1] || empty;
+  const residue = residueMarks[0] || null;
+  return {
+    first, second, trace: residue,
+    traceOnly: residueMarks.length > 0 && candidates.length === 0,
+    traceCount: residueMarks.length,
+    weakerResidueCount: weakerResidues.length,
+    ignoredDustCount: ignoredDust.length,
+    residueIndices: residueMarks.map(mark => mark.i)
+  };
+}
+
+// SBD and exam-code columns use a dedicated, more sensitive classifier.
+// Keep its thresholds separate from answer bubbles so reducing yellow residue
+// warnings in Parts I/II/III cannot make identity digits harder to read.
+const IDENTITY_SENSITIVITY = Object.freeze({
+  sbd: Object.freeze({
+    minScore: 0.155, minContrast: 0.048, minMargin: 0.042,
+    minCoverage: 0.055, minStrongCoverage: 0.007, minQuadrants: 2,
+    candidateScore: 0.105, candidateContrast: 0.030, candidateCoverage: 0.035,
+    doubleFirst: 0.205, doubleSecond: 0.155, doubleMargin: 0.060
+  }),
+  code: Object.freeze({
+    minScore: 0.150, minContrast: 0.045, minMargin: 0.038,
+    minCoverage: 0.052, minStrongCoverage: 0.006, minQuadrants: 2,
+    candidateScore: 0.102, candidateContrast: 0.028, candidateCoverage: 0.034,
+    doubleFirst: 0.200, doubleSecond: 0.152, doubleMargin: 0.058
+  })
+});
+
+function isIdentityDiscardableDust(mark) {
+  if (!mark) return false;
+  const score = Number(mark.score) || 0;
+  const coverage = Number(mark.coverage) || 0;
+  const strongCoverage = Number(mark.strongCoverage) || 0;
+  const activeQuadrants = Number(mark.activeQuadrants) || 0;
+  // Identity grids are intentionally more sensitive than answer bubbles.
+  // Only near-background specks are discarded; light but spatially distributed
+  // 2B fills remain candidates for column-relative evaluation.
+  return score < 0.095 && coverage < 0.035
+    && strongCoverage < 0.004 && activeQuadrants <= 1;
+}
+
+function rankIdentityBubbleEvidence(scores) {
+  const ranked = (scores || []).map((mark, i) => ({ ...mark, i }))
+    .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+  const eligible = ranked.filter(mark => !isIdentityDiscardableDust(mark));
+  const empty = { score: 0, i: -1, coverage: 0, mean: 0, strongCoverage: 0, activeQuadrants: 0 };
+  return {
+    first: eligible[0] || empty,
+    second: eligible[1] || empty,
+    ignoredDustCount: ranked.length - eligible.length
+  };
+}
+
+function classifyIdentityDigitColumn(scores, region = 'sbd') {
+  const cfg = IDENTITY_SENSITIVITY[region] || IDENTITY_SENSITIVITY.sbd;
+  const ranked = rankIdentityBubbleEvidence(scores);
+  const first = ranked.first, second = ranked.second;
+  const values = (scores || []).map(s => Number(s?.score) || 0);
+  const baseline = median(values);
+  const noise = median(values.map(v => Math.abs(v - baseline)));
+  const contrast = first.score - baseline;
+  const margin = first.score - second.score;
+  const coverage = Number(first.coverage) || 0;
+  const strongCoverage = Number(first.strongCoverage) || 0;
+  const activeQuadrants = Number(first.activeQuadrants) || 0;
+  const spatialEvidence = activeQuadrants >= cfg.minQuadrants
+    || strongCoverage >= cfg.minStrongCoverage;
+  const double = first.score >= cfg.doubleFirst && second.score >= cfg.doubleSecond
+    && margin < cfg.doubleMargin && isComparableDoublePair(first, second, 0.78);
+  const selectedEvidence = first.score >= cfg.minScore
+    && contrast >= Math.max(cfg.minContrast, noise * 1.55)
+    && margin >= cfg.minMargin
+    && coverage >= cfg.minCoverage
+    && spatialEvidence;
+  const candidateEvidence = first.score >= cfg.candidateScore
+    && contrast >= Math.max(cfg.candidateContrast, noise * 1.35)
+    && coverage >= cfg.candidateCoverage;
+  let selected = null, candidate = null, status = 'EMPTY';
+  if (double) {
+    status = 'DOUBLE';
+  } else if (selectedEvidence && (first.edgeConfidence ?? 1) >= 0.12) {
+    selected = first.i;
+    status = 'MARKED';
+  } else if (candidateEvidence) {
+    candidate = first.i;
+    status = 'UNCERTAIN';
+  }
+  return {
+    selected, candidate, status, top: first.score, second: second.score,
+    margin, baseline, contrast, noise,
+    topMean: first.mean, secondMean: second.mean,
+    topCoverage: first.coverage, secondCoverage: second.coverage,
+    confidence: first.score > 0
+      ? clamp((contrast / Math.max(0.06, first.score)) * (margin / Math.max(0.06, first.score)), 0, 1) : 0,
+    residueCandidate: null, residueOnly: false, identityRegion: region,
+    sensitivity: cfg, ignoredDustCount: ranked.ignoredDustCount
+  };
 }
 
 function classifyChoice(scores) {
-  const sorted = scores.map((s, i) => ({ ...s, i })).sort((a, b) => b.score - a.score);
-  const first = sorted[0] || { score: 0, i: -1 };
-  const second = sorted[1] || { score: 0, i: -1 };
-  let status = 'EMPTY', selected = null;
-  if (first.score >= 0.23 && second.score >= 0.20 && first.score - second.score < 0.13) {
+  const ranked = rankBubbleEvidence(scores);
+  const first = ranked.first, second = ranked.second;
+  let status = 'EMPTY', selected = null, candidate = null;
+  if (ranked.traceOnly) {
+    status = 'RESIDUE';
+    candidate = ranked.trace.i;
+  } else if (first.score >= 0.075 && first.score < 0.48 && (first.edgeConfidence ?? 1) < 0.22) {
+    status = 'UNCERTAIN';
+    candidate = first.i;
+  } else if (first.score >= 0.23 && second.score >= 0.20 && first.score - second.score < 0.13
+      && isComparableDoublePair(first, second, 0.78)) {
     status = 'DOUBLE';
-  } else if (first.score >= 0.23 && first.score - second.score >= 0.11) {
+  } else if (first.score >= 0.23) {
+    // Prefer the dominant mark; a weak secondary mark is ignored unless it
+    // meets the stricter residual criteria above.
     selected = first.i;
-    // Slightly less sensitive residue flag: ignore very faint secondary traces.
-    status = second.score >= 0.11 ? 'RESIDUE' : 'MARKED';
+    status = ranked.trace ? 'RESIDUE' : 'MARKED';
+  } else if (first.score >= 0.17 && ranked.trace
+      && (first.score - ranked.trace.score) >= 0.05 && first.coverage >= 0.07) {
+    // A moderate 2B fill can still be accepted when it is clearly darker than
+    // the residual trace in the same question; the residual stays warning-only.
+    selected = first.i;
+    status = 'RESIDUE';
   } else if (first.score >= 0.11) {
     status = 'UNCERTAIN';
+    candidate = first.i;
   }
-  return { selected, status, top: first.score, second: second.score, margin: first.score - second.score };
+  return { selected, candidate, status, top: first.score, second: second.score,
+    margin: first.score - second.score, residueCandidate: ranked.trace?.i ?? null,
+    residueOnly: ranked.traceOnly };
 }
 
 function classifyDigitColumn(scores) {
-  // Ten digits are alternatives in one column. Use both absolute ink and
-  // separation from the other nine bubbles. A unique mid-strength mark is
-  // retained as an answer; it is flagged as RESIDUE only when a second bubble
-  // also carries a visible signal consistent with an erased previous choice.
-  const ranked = scores.map((score, i) => ({ ...score, i })).sort((a, b) => b.score - a.score);
-  const first = ranked[0] || { score: 0, i: -1, coverage: 0, mean: 0 };
-  const second = ranked[1] || { score: 0, i: -1 };
+  const ranked = rankBubbleEvidence(scores);
+  const first = ranked.first, second = ranked.second;
   const values = scores.map(s => s.score);
   const baseline = median(values);
   const deviations = values.map(v => Math.abs(v - baseline));
   const noise = median(deviations);
   const contrast = first.score - baseline;
   const margin = first.score - second.score;
-  const candidate = first.score >= 0.075 && contrast >= Math.max(0.04, noise * 2.2)
-    ? first.i : null;
+  const candidate = ranked.traceOnly ? ranked.trace.i :
+    (first.score >= 0.075 && contrast >= Math.max(0.04, noise * 2.2) ? first.i : null);
   let selected = null, status = 'EMPTY';
-
-  // Two comparably dark bubbles are a genuine double response.
-  if (first.score >= 0.22 && second.score >= 0.16 && margin < 0.075) {
+  if (ranked.traceOnly) {
+    status = 'RESIDUE';
+  } else if (first.score >= 0.075 && first.score < 0.48 && (first.edgeConfidence ?? 1) < 0.22) {
+    status = 'UNCERTAIN';
+  } else if (first.score >= 0.22 && second.score >= 0.16 && margin < 0.075
+      && isComparableDoublePair(first, second, 0.78)) {
     status = 'DOUBLE';
-  } else if (first.score >= 0.17 && contrast >= 0.095 && margin >= 0.055) {
+  } else if (first.score >= 0.17 && contrast >= 0.095 && (margin >= 0.055 || ranked.trace)) {
     selected = first.i;
-    status = second.score >= 0.105 ? 'RESIDUE' : 'MARKED';
-  } else if (first.score >= 0.11 && contrast >= 0.065 && margin >= 0.04 && first.coverage >= 0.07) {
-    // Keep a single moderate-strength digit, but only flag erasure when a second bubble has a visible signal.
+    status = ranked.trace ? 'RESIDUE' : 'MARKED';
+  } else if (first.score >= 0.11 && contrast >= 0.065 && (margin >= 0.04 || ranked.trace) && first.coverage >= 0.07) {
     selected = first.i;
-    status = second.score >= 0.085 ? 'RESIDUE' : 'MARKED';
+    status = ranked.trace ? 'RESIDUE' : 'MARKED';
   } else if (candidate != null) {
     status = 'UNCERTAIN';
   }
-  return {
-    selected, candidate, status, top: first.score, second: second.score,
-    margin, baseline, contrast, noise,
-    confidence: first.score > 0 ? clamp((contrast / Math.max(0.08, first.score)) * (margin / Math.max(0.08, first.score)), 0, 1) : 0
-  };
+  return { selected, candidate, status, top: first.score, second: second.score,
+    margin, baseline, contrast, noise, secondRatio: first.score > 0 ? second.score / first.score : 0,
+    topMean: first.mean, secondMean: second.mean,
+    topCoverage: first.coverage, secondCoverage: second.coverage,
+    confidence: first.score > 0 ? clamp((contrast / Math.max(0.08, first.score)) * (margin / Math.max(0.08, first.score)), 0, 1) : 0,
+    residueCandidate: ranked.trace?.i ?? null, residueOnly: ranked.traceOnly };
 }
 
 // Classifier for the revised HTK identity grid. Its bubbles are blank
 // (no digit glyph inside), so the ten alternatives can be scored against the
 // per-column median/noise baseline. It intentionally ignores weak secondary
 // signals caused by paper texture or nearby handwriting.
-function classifyHTKNewIdentityColumn(scores) {
-  const ranked = scores.map((score, i) => ({ ...score, i })).sort((a, b) => b.score - a.score);
-  const first = ranked[0] || { score: 0, i: -1, coverage: 0, mean: 0 };
-  const second = ranked[1] || { score: 0, i: -1, coverage: 0, mean: 0 };
-  const values = scores.map(s => s.score);
+function classifyHTKNewIdentityColumn(scores, region = 'sbd') {
+  // Blank-bubble HTK artwork benefits from the same regional sensitivity as
+  // legacy identity grids, while retaining its own lower thresholds because
+  // no printed digit glyph is inside these circles.
+  const cfg = region === 'code'
+    ? { ...IDENTITY_SENSITIVITY.code, minScore: 0.138, minContrast: 0.040, minMargin: 0.033,
+        minCoverage: 0.047, minStrongCoverage: 0.005, candidateScore: 0.095,
+        candidateContrast: 0.024, candidateCoverage: 0.030, doubleFirst: 0.185,
+        doubleSecond: 0.140, doubleMargin: 0.060 }
+    : { ...IDENTITY_SENSITIVITY.sbd, minScore: 0.142, minContrast: 0.042, minMargin: 0.035,
+        minCoverage: 0.048, minStrongCoverage: 0.0055, candidateScore: 0.098,
+        candidateContrast: 0.026, candidateCoverage: 0.031, doubleFirst: 0.190,
+        doubleSecond: 0.145, doubleMargin: 0.062 };
+  const ranked = rankIdentityBubbleEvidence(scores);
+  const first = ranked.first, second = ranked.second;
+  const values = (scores || []).map(s => Number(s?.score) || 0);
   const baseline = median(values);
   const noise = median(values.map(v => Math.abs(v - baseline)));
   const contrast = first.score - baseline;
   const margin = first.score - second.score;
-  const ratio = first.score > 0 ? second.score / first.score : 0;
-  const candidate = first.score >= 0.075 && contrast >= Math.max(0.04, noise * 2.2)
-    ? first.i : null;
-  let selected = null, status = 'EMPTY';
-
-  // Two substantial marks with similar strength are a genuine multi-mark.
-  if (first.score >= 0.22 && second.score >= 0.19 && margin < 0.085) {
+  const coverage = Number(first.coverage) || 0;
+  const strongCoverage = Number(first.strongCoverage) || 0;
+  const activeQuadrants = Number(first.activeQuadrants) || 0;
+  const spatialEvidence = activeQuadrants >= cfg.minQuadrants
+    || strongCoverage >= cfg.minStrongCoverage;
+  const double = first.score >= cfg.doubleFirst && second.score >= cfg.doubleSecond
+    && margin < cfg.doubleMargin && isComparableDoublePair(first, second, 0.78);
+  const selectedEvidence = first.score >= cfg.minScore
+    && contrast >= Math.max(cfg.minContrast, noise * 1.50)
+    && margin >= cfg.minMargin && coverage >= cfg.minCoverage && spatialEvidence;
+  const candidateEvidence = first.score >= cfg.candidateScore
+    && contrast >= Math.max(cfg.candidateContrast, noise * 1.30)
+    && coverage >= cfg.candidateCoverage;
+  let selected = null, candidate = null, status = 'EMPTY';
+  if (double) {
     status = 'DOUBLE';
-  } else if (first.score >= 0.17 && contrast >= Math.max(0.095, noise * 2.2)
-      && margin >= 0.055 && first.coverage >= 0.09) {
+  } else if (selectedEvidence && (first.edgeConfidence ?? 1) >= 0.11) {
     selected = first.i;
-    // A secondary trace is called an erasure only when it has enough ink
-    // coverage, not merely a slightly dark pixel score.
-    status = second.score >= 0.145 && ratio >= 0.24 && second.coverage >= 0.07
-      ? 'RESIDUE' : 'MARKED';
-  } else if (first.score >= 0.11 && contrast >= 0.06 && margin >= 0.04
-      && first.coverage >= 0.06) {
-    selected = first.i;
-    status = second.score >= 0.15 && ratio >= 0.28 && second.coverage >= 0.07
-      ? 'RESIDUE' : 'MARKED';
-  } else if (candidate != null) {
+    status = 'MARKED';
+  } else if (candidateEvidence) {
+    candidate = first.i;
     status = 'UNCERTAIN';
   }
-
   return {
     selected, candidate, status, top: first.score, second: second.score,
-    margin, baseline, contrast, noise, secondRatio: ratio,
+    margin, baseline, contrast, noise, secondRatio: first.score > 0 ? second.score / first.score : 0,
     topMean: first.mean, secondMean: second.mean,
     topCoverage: first.coverage, secondCoverage: second.coverage,
     confidence: first.score > 0
-      ? clamp((contrast / Math.max(0.08, first.score)) * (margin / Math.max(0.08, first.score)), 0, 1)
-      : 0
+      ? clamp((contrast / Math.max(0.06, first.score)) * (margin / Math.max(0.06, first.score)), 0, 1) : 0,
+    residueCandidate: null, residueOnly: false, identityRegion: region,
+    sensitivity: cfg, ignoredDustCount: ranked.ignoredDustCount
   };
 }
 
@@ -1110,6 +1453,7 @@ function decodeShortAnswerColumns(columns) {
   ).filter(i => i >= 0);
   const tokensByColumn = active.map(c => c.token ?? null);
   const candidateTokensByColumn = active.map(c => c.token ?? c.candidateToken ?? null);
+  const residueTokensByColumn = active.map(c => c.residueCandidateToken ?? null);
 
   const validateTokens = (tokens) => {
     if (!tokens.length || tokens.length > 4 || tokens.some(t => t == null)) {
@@ -1174,7 +1518,7 @@ function decodeShortAnswerColumns(columns) {
   return {
     answer, candidateAnswer, status, invalidReason, lastSelected, candidateLastSelected,
     warningOnlyColumns, yellowWarningOnly: warningOnlyColumns.length > 0,
-    tokensByColumn, candidateTokensByColumn, columnStatuses: active.map(c => c.status),
+    tokensByColumn, candidateTokensByColumn, residueTokensByColumn, columnStatuses: active.map(c => c.status),
     digits: digitsByColumn.filter(v => v != null).join(''),
     digitsByColumn, candidateDigitsByColumn, digitStatuses,
     digitConfidenceByColumn: active.map(c => Number((c.confidence || 0).toFixed(3))),
@@ -1202,13 +1546,16 @@ function readShortAnswer(gray, w, h, xs, ys, offsets, profile = getTemplateProfi
     specialScore = special?.score ?? null;
     return {
       token: tokenFor(choice.selected), candidateToken: tokenFor(choice.candidate),
+      residueCandidateToken: tokenFor(choice.residueCandidate),
       status: choice.status, selectedIndex: choice.selected, candidateIndex: choice.candidate,
       top: choice.top, second: choice.second, margin: choice.margin,
       confidence: choice.confidence, baseline: choice.baseline, contrast: choice.contrast,
       digitScores, specialScore, specialToken, bubbles: options
     };
   });
-  return decodeShortAnswerColumns(columns);
+  const decoded = decodeShortAnswerColumns(columns);
+  decoded._bubbleQuality = columns.flatMap(column => column.bubbles || []);
+  return decoded;
 }
 
 function p3ColumnOverlayMode(meta, columnIndex) {
@@ -1232,6 +1579,8 @@ function p3BubbleOverlayColor(meta, columnIndex, optionToken) {
   if (mode === 'UNUSED') return null;
   const token = meta?.tokensByColumn?.[columnIndex] ?? null;
   const candidate = meta?.candidateTokensByColumn?.[columnIndex] ?? null;
+  const residue = meta?.residueTokensByColumn?.[columnIndex] ?? null;
+  if (residue != null && residue === optionToken) return '#e58a18';
   if (mode === 'ANSWER') return token === optionToken ? '#16834a' : '#aab5ae';
   if (mode === 'CANDIDATE') return candidate === optionToken ? '#e58a18' : '#aab5ae';
   return '#d74343';
@@ -1344,7 +1693,8 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     : Number.isInteger(preferredOrientation) && [90, 180, 270].includes(Number(preferredOrientation))
       ? [Number(preferredOrientation)]
       : [0, 90, 180, 270];
-  const best = chooseOrientation(bitmap, 1400, angles, profile);
+  // Cap the source-side analysis at 1800 px; smaller originals stay native.
+  const best = chooseOrientation(bitmap, 1800, angles, profile);
   const warnings = [];
   const minimumFiducials = profile.cameraMinFiducials || 5;
   const candidateSet = findSheetCandidates(best.image, profile);
@@ -1408,48 +1758,59 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   }
   // When SBD scanning is disabled, skip only the SBD grid. Exam-code reading
   // remains mandatory and all answer-area recognition follows the same path.
-  const identityClassifier = profile.identityReadMode === 'blank-bubble-grid'
-    ? classifyHTKNewIdentityColumn : classifyChoice;
+  const identityClassifierFor = region => profile.identityReadMode === 'blank-bubble-grid'
+    ? scores => classifyHTKNewIdentityColumn(scores, region)
+    : scores => classifyIdentityDigitColumn(scores, region);
   const sbdDigits = readSbd
-    ? readDigitColumns(gray, w, h, profile.idX, profile.idY, offsets, 'id', identityClassifier, profile, identityRowAdjustments)
+    ? readDigitColumns(gray, w, h, profile.idX, profile.idY, offsets, 'id', identityClassifierFor('sbd'), profile, identityRowAdjustments)
     : [];
-  const codeDigits = readDigitColumns(gray, w, h, profile.codeX, profile.idY, offsets, 'id', identityClassifier, profile, identityRowAdjustments);
+  const codeDigits = readDigitColumns(gray, w, h, profile.codeX, profile.idY, offsets, 'id', identityClassifierFor('code'), profile, identityRowAdjustments);
   const sbd = readSbd ? sbdDigits.map(d => d.value == null ? '?' : d.value).join('') : '';
   const examCode = codeDigits.map(d => d.value == null ? '?' : d.value).join('');
+  const identitySbdBubbleScores = (readSbd ? sbdDigits : []).flatMap(d => d.bubbles || []);
+  const identityCodeBubbleScores = codeDigits.flatMap(d => d.bubbles || []);
+  const identityBubbleScores = [...identitySbdBubbleScores, ...identityCodeBubbleScores];
+  const p1BubbleScores = [], p2BubbleScores = [], p3BubbleScores = [];
   if (readSbd && (!/^[0-9]{8}$/.test(sbd) || sbdDigits.some(d => ['DOUBLE', 'UNCERTAIN'].includes(d.status)))) addWarning(warnings, 'Số báo danh chưa đủ 8 số, có ô chưa đọc rõ hoặc tô nhiều đáp án.');
   if (!/^[0-9]{4}$/.test(examCode) || codeDigits.some(d => ['DOUBLE', 'UNCERTAIN'].includes(d.status))) addWarning(warnings, 'Mã đề chưa đủ 4 số, có ô chưa đọc rõ hoặc tô nhiều đáp án.');
-  if (readSbd && sbdDigits.some(d => d.status === 'RESIDUE')) addWarning(warnings, 'SBD có cột còn dấu vết tẩy; chữ số đậm nhất đã được chọn, cần kiểm tra lại.');
-  if (codeDigits.some(d => d.status === 'RESIDUE')) addWarning(warnings, 'Mã đề có cột còn dấu vết tẩy; chữ số đậm nhất đã được chọn, cần kiểm tra lại.');
+  if (readSbd && sbdDigits.some(d => d.status === 'RESIDUE')) addWarning(warnings, sbdDigits.some(d => d.status === 'RESIDUE' && d.selected == null) ? 'SBD có cột chỉ còn dấu chì mờ/có thể là vết tẩy; cột đó không được tự chọn, cần kiểm tra lại.' : 'SBD có cột còn dấu vết tẩy bên cạnh chữ số đã chọn; cần kiểm tra lại.');
+  if (codeDigits.some(d => d.status === 'RESIDUE')) addWarning(warnings, codeDigits.some(d => d.status === 'RESIDUE' && d.selected == null) ? 'Mã đề có cột chỉ còn dấu chì mờ/có thể là vết tẩy; cột đó không được tự chọn, cần kiểm tra lại.' : 'Mã đề có cột còn dấu vết tẩy bên cạnh chữ số đã chọn; cần kiểm tra lại.');
 
-  const p1 = [], p1Status = [];
+  const p1 = [], p1Status = [], p1ResidueCandidates = [];
   for (let q = 0; q < 40; q++) {
-    if (q >= activeCounts.p1) { p1.push(null); p1Status.push('UNUSED'); continue; }
+    if (q >= activeCounts.p1) { p1.push(null); p1Status.push('UNUSED'); p1ResidueCandidates.push(null); continue; }
     const block = Math.floor(q / 10), row = q % 10;
     const g = scoreSingleGroup(gray, w, h, profile.p1X[block], profile.p1Y[row], offsets, 'p1', classifyChoice, profile);
+    p1BubbleScores.push(...g.bubbles);
     p1.push(g.selected == null ? null : 'ABCD'[g.selected]);
     p1Status.push(g.status);
-    if (g.status === 'RESIDUE') addWarning(warnings, `Phần I câu ${q + 1}: có dấu vết tẩy ở ô lựa chọn khác.`);
+    p1ResidueCandidates.push(g.residueCandidate ?? null);
+    if (g.status === 'RESIDUE') addWarning(warnings, g.selected == null ? `Phần I câu ${q + 1}: chỉ còn dấu chì mờ/có thể là vết tẩy; không tự tính là đáp án.` : `Phần I câu ${q + 1}: có dấu vết tẩy ở lựa chọn khác; đáp án đậm/rõ hơn được giữ lại.`);
     if (g.status === 'DOUBLE' || g.status === 'UNCERTAIN') addWarning(warnings, `Phần I câu ${q + 1}: cần xác nhận lại lựa chọn.`);
   }
 
-  const p2 = [], p2Status = [];
+  const p2 = [], p2Status = [], p2ResidueCandidates = [];
   for (let q = 0; q < 8; q++) {
-    if (q >= activeCounts.p2) { p2.push(Array(4).fill(null)); p2Status.push(Array(4).fill('UNUSED')); continue; }
-    const rowAnswers = [], rowStates = [];
+    if (q >= activeCounts.p2) { p2.push(Array(4).fill(null)); p2Status.push(Array(4).fill('UNUSED')); p2ResidueCandidates.push(Array(4).fill(null)); continue; }
+    const rowAnswers = [], rowStates = [], rowResidues = [];
     for (let part = 0; part < 4; part++) {
       const g = scoreSingleGroup(gray, w, h, profile.p2X[q], profile.p2Y[part], offsets, 'p2', classifyChoice, profile);
+      p2BubbleScores.push(...g.bubbles);
       rowAnswers.push(g.selected == null ? null : g.selected === 0);
       rowStates.push(g.status);
-      if (g.status === 'RESIDUE') addWarning(warnings, `Phần II câu ${q + 1}${'abcd'[part]}: có dấu vết tẩy.`);
+      rowResidues.push(g.residueCandidate ?? null);
+      if (g.status === 'RESIDUE') addWarning(warnings, g.selected == null ? `Phần II câu ${q + 1}${'abcd'[part]}: chỉ còn dấu chì mờ/có thể là vết tẩy; không tự tính là đáp án.` : `Phần II câu ${q + 1}${'abcd'[part]}: có dấu vết tẩy ở lựa chọn khác; dấu rõ hơn được giữ lại.`);
       if (g.status === 'DOUBLE' || g.status === 'UNCERTAIN') addWarning(warnings, `Phần II câu ${q + 1}${'abcd'[part]}: cần xác nhận Đúng/Sai.`);
     }
-    p2.push(rowAnswers); p2Status.push(rowStates);
+    p2.push(rowAnswers); p2Status.push(rowStates); p2ResidueCandidates.push(rowResidues);
   }
 
   const p3 = [], p3Status = [], p3Meta = [];
   for (let q = 0; q < 6; q++) {
     if (q >= activeCounts.p3) { p3.push(''); p3Status.push('UNUSED'); p3Meta.push(null); continue; }
     const decoded = readShortAnswer(gray, w, h, profile.p3X[q], profile.p3Y, offsets, profile);
+    p3BubbleScores.push(...(decoded._bubbleQuality || []));
+    delete decoded._bubbleQuality;
     p3.push(decoded.answer);
     p3Status.push(decoded.status);
     p3Meta.push(decoded);
@@ -1464,9 +1825,28 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     }
   }
 
-  const answers = { sbd, examCode, p1, p1Status, p2, p2Status, p3, p3Status, p3Meta,
+  const imageQuality = {
+    // Keep aggregate identity quality for compatibility, while preserving
+    // separate SBD and exam-code diagnostics and warning decisions.
+    identity: summarizeBubbleQuality(identityBubbleScores),
+    identitySbd: summarizeBubbleQuality(identitySbdBubbleScores),
+    identityCode: summarizeBubbleQuality(identityCodeBubbleScores),
+    p1: summarizeBubbleQuality(p1BubbleScores),
+    p2: summarizeBubbleQuality(p2BubbleScores),
+    p3: summarizeBubbleQuality(p3BubbleScores)
+  };
+  addImageQualityWarnings(warnings, imageQuality);
+  const severelyUnclearZones = findSeverelyUnclearZones(imageQuality);
+  if (severelyUnclearZones.length) {
+    const reason = `Ảnh chưa đủ rõ tại ${severelyUnclearZones.join(', ')} (viền ô quá mờ/tương phản thấp). Chấm TN chưa chấm và không lưu kết quả; hãy giữ máy chắc, lấy nét lại, tăng ánh sáng tản đều và tránh bóng che phiếu.`;
+    addWarning(warnings, reason);
+    return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length,
+      orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null,
+      diagnostics: { imageQuality, sharpness: Math.round(analyzeBlur(gray, w, h)) } };
+  }
+  const answers = { sbd, examCode, p1, p1Status, p1ResidueCandidates, p2, p2Status, p2ResidueCandidates, p3, p3Status, p3Meta,
     idStates: { sbd: sbdDigits.map(d => d.status), code: codeDigits.map(d => d.status) },
-    diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, identityReadMode: profile.identityReadMode || 'legacy-printed-digit', identitySbdColumns: sbdDigits.map(d => ({ value: d.value, status: d.status, top: d.top, second: d.second, margin: d.margin, baseline: d.baseline, contrast: d.contrast, confidence: d.confidence })), identityCodeColumns: codeDigits.map(d => ({ value: d.value, status: d.status, top: d.top, second: d.second, margin: d.margin, baseline: d.baseline, contrast: d.contrast, confidence: d.confidence })), activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)) } };
+    diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, identityReadMode: profile.identityReadMode || 'legacy-printed-digit', identitySbdColumns: sbdDigits.map(d => ({ value: d.value, status: d.status, top: d.top, second: d.second, margin: d.margin, baseline: d.baseline, contrast: d.contrast, confidence: d.confidence })), identityCodeColumns: codeDigits.map(d => ({ value: d.value, status: d.status, top: d.top, second: d.second, margin: d.margin, baseline: d.baseline, contrast: d.contrast, confidence: d.confidence })), imageQuality, activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)) } };
   const recognitionMs = performance.now() - scanStartedAt;
   const recognizedResult = { valid: true, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers,
     perf: { recognitionMs } };
@@ -1481,13 +1861,14 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   const ctx = canvas.getContext('2d');
   ctx.putImageData(warped, 0, 0);
   const SX = profile.form.outW / profile.form.w, SY = profile.form.outH / profile.form.h;
+  const outputScale = profile.form.outW / 1100;
   const drawBubble = (x, y, color, r = 10) => {
-    ctx.beginPath(); ctx.arc(x * SX, y * SY, r, 0, Math.PI * 2);
-    ctx.strokeStyle = color; ctx.lineWidth = 2.3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x * SX, y * SY, r * outputScale, 0, Math.PI * 2);
+    ctx.strokeStyle = color; ctx.lineWidth = 2.3 * outputScale; ctx.stroke();
   };
   const drawWrongX = (x, y, r = 7.2) => {
     ctx.save();
-    ctx.strokeStyle = '#8b35c9'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+    ctx.strokeStyle = '#8b35c9'; ctx.lineWidth = 3.2 * outputScale; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo((x - r) * SX, (y - r) * SY); ctx.lineTo((x + r) * SX, (y + r) * SY);
     ctx.moveTo((x + r) * SX, (y - r) * SY); ctx.lineTo((x - r) * SX, (y + r) * SY);
     ctx.stroke(); ctx.restore();
@@ -1505,36 +1886,54 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   // Light-blue square ticks show where the internal printed anchors were
   // detected and used for block-specific local correction.
   ctx.save();
-  ctx.strokeStyle = '#1687d9'; ctx.lineWidth = 2;
+  ctx.strokeStyle = '#1687d9'; ctx.lineWidth = 2 * outputScale;
   for (const anchor of offsets) {
     const ax = anchor.x + anchor.dx, ay = anchor.y + anchor.dy;
-    ctx.strokeRect(ax - 4.5, ay - 4.5, 9, 9);
+    ctx.strokeRect(ax - 4.5 * outputScale, ay - 4.5 * outputScale, 9 * outputScale, 9 * outputScale);
   }
   ctx.restore();
   if (readSbd) {
     for (let col = 0; col < sbdDigits.length; col++) {
       for (let digit = 0; digit < 10; digit++) {
-        const selected = sbdDigits[col].status === 'MARKED' && sbdDigits[col].value === String(digit);
-        drawBubble(profile.idX[col], profile.idY[digit], selected ? '#16834a' : colorFor(sbdDigits[col].status), 7.5);
+        const state = sbdDigits[col];
+        const selected = state.selected === digit && state.selected != null;
+        const isResidue = state.residueCandidate === digit;
+        const color = isResidue ? '#e58a18' : selected ? '#16834a'
+          : state.status === 'UNCERTAIN' || state.status === 'DOUBLE' ? '#e58a18' : '#aab5ae';
+        drawBubble(profile.idX[col], profile.idY[digit], color, 7.5);
       }
     }
   }
   for (let col = 0; col < codeDigits.length; col++) {
     for (let digit = 0; digit < 10; digit++) {
-      const selected = codeDigits[col].status === 'MARKED' && codeDigits[col].value === String(digit);
-      drawBubble(profile.codeX[col], profile.idY[digit], selected ? '#16834a' : colorFor(codeDigits[col].status), 7.5);
+      const state = codeDigits[col];
+      const selected = state.selected === digit && state.selected != null;
+      const isResidue = state.residueCandidate === digit;
+      const color = isResidue ? '#e58a18' : selected ? '#16834a'
+        : state.status === 'UNCERTAIN' || state.status === 'DOUBLE' ? '#e58a18' : '#aab5ae';
+      drawBubble(profile.codeX[col], profile.idY[digit], color, 7.5);
     }
   }
   for (let q = 0; q < activeCounts.p1; q++) {
     const b = Math.floor(q / 10), r = q % 10;
-    for (let c = 0; c < 4; c++) drawBubble(profile.p1X[b][c], profile.p1Y[r], p1Status[q] === 'MARKED' && p1[q] === 'ABCD'[c] ? '#16834a' : colorFor(p1Status[q]), 10);
+    for (let c = 0; c < 4; c++) {
+      const selected = p1[q] === 'ABCD'[c] && p1[q] != null;
+      const residue = p1ResidueCandidates[q] === c;
+      const color = residue ? '#e58a18' : selected ? '#16834a'
+        : ['DOUBLE', 'UNCERTAIN'].includes(p1Status[q]) ? '#e58a18' : '#aab5ae';
+      drawBubble(profile.p1X[b][c], profile.p1Y[r], color, 10);
+    }
     const expected = String(expectedKey?.p1?.[q] ?? '').trim().toUpperCase();
     const selected = String(p1[q] ?? '').toUpperCase();
     if (selected && /^[ABCD]$/.test(expected) && selected !== expected) drawWrongX(profile.p1X[b]['ABCD'.indexOf(selected)], profile.p1Y[r]);
   }
   for (let q = 0; q < activeCounts.p2; q++) for (let r = 0; r < 4; r++) for (let c = 0; c < 2; c++) {
     const st = p2Status[q][r];
-    drawBubble(profile.p2X[q][c], profile.p2Y[r], p2[q][r] != null && (p2[q][r] === (c === 0)) ? '#16834a' : colorFor(st), 10);
+    const selected = p2[q][r] != null && (p2[q][r] === (c === 0));
+    const residue = p2ResidueCandidates[q][r] === c;
+    const color = residue ? '#e58a18' : selected ? '#16834a'
+      : ['DOUBLE', 'UNCERTAIN'].includes(st) ? '#e58a18' : '#aab5ae';
+    drawBubble(profile.p2X[q][c], profile.p2Y[r], color, 10);
   }
   if (expectedKey) {
     for (let q = 0; q < activeCounts.p2; q++) for (let r = 0; r < 4; r++) {
@@ -1573,9 +1972,9 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
       });
     }
   }
-  ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(24, 12, 490, 42);
-  ctx.fillStyle = '#122033'; ctx.font = 'bold 20px sans-serif';
-  ctx.fillText(`SBD: ${sbd}   Mã đề: ${examCode}`, 36, 40);
+  ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(24 * outputScale, 12 * outputScale, 490 * outputScale, 42 * outputScale);
+  ctx.fillStyle = '#122033'; ctx.font = `bold ${20 * outputScale}px sans-serif`;
+  ctx.fillText(`SBD: ${sbd}   Mã đề: ${examCode}`, 36 * outputScale, 40 * outputScale);
   const overlayRenderMs = performance.now() - overlayRenderStartedAt;
   const overlayEncodeStartedAt = performance.now();
   const overlayBlob = await canvas.convertToBlob({ type: 'image/png' });
@@ -1618,4 +2017,4 @@ self.onmessage = async (event) => {
 };
 
 // Pure helpers are exposed for deterministic automated tests only.
-self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, classifyHTKNewIdentityColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate, buildAdaptiveThresholdMap, findPreselectionComponents, getCameraGeometryResult, captureQualityForBitmap };
+self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, classifyIdentityDigitColumn, classifyHTKNewIdentityColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate, buildAdaptiveThresholdMap, findPreselectionComponents, getCameraGeometryResult, captureQualityForBitmap, measureBubble, summarizeBubbleQuality, fitLocalBackgroundPlane, findSeverelyUnclearZones, addImageQualityWarnings, isDiscardableLightGraphite, isLikelyErasureTrace, isClearlyWeakerResidual, isComparableDoublePair, rankBubbleEvidence, rankIdentityBubbleEvidence, IDENTITY_SENSITIVITY };

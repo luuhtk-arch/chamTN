@@ -873,7 +873,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.044');
+    worker = new Worker('./scanner.worker.js?v=1.1.053');
     worker.onmessage = (event) => {
       const { id, result, error, type, stage } = event.data || {};
       const pending = workerPending.get(id);
@@ -991,13 +991,13 @@ async function addScoreSummaryOverlay(sourceBlob, record) {
       // BGD-HTK has no printed score box. Put an added strip above the sheet,
       // never over the printed signature fields or answer bubbles. If an
       // overlay already has the strip, crop it before drawing the updated one.
-      const baseHeight = 1571;
-      const bannerHeight = 124;
+      const scale = width / 1100;
+      const baseHeight = Math.round(1571 * scale);
+      const bannerHeight = Math.round(124 * scale);
       const alreadyHasBanner = Math.abs(height - (baseHeight + bannerHeight)) <= 2;
       if (!alreadyHasBanner && Math.abs(height - baseHeight) > 36) return sourceBlob;
       canvas.width = width;
       canvas.height = baseHeight + bannerHeight;
-      const scale = width / 1100;
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bitmap, 0, alreadyHasBanner ? bannerHeight : 0, width, baseHeight, 0, bannerHeight, width, baseHeight);
@@ -2064,7 +2064,10 @@ function hasAnyScoringKeyData(key, exceptionRaw) {
 }
 
 function getScanRefusalMessage(scan, answerKeyMap, exceptionMap, readSbd = true) {
-  if (!scan?.valid) return 'Chưa nhận diện được phiếu đầy đủ 4 góc. Kiểm tra và quét lại!';
+  if (!scan?.valid) {
+    const qualityReason = (scan?.warnings || []).find(message => /Ảnh chưa đủ rõ tại/.test(String(message)));
+    return qualityReason || 'Chưa nhận diện được phiếu đầy đủ 4 góc. Kiểm tra và quét lại!';
+  }
   const answers = scan.answers || {};
   const states = answers.idStates || {};
   const codeReadable = isReadableIdentityDigits(answers.examCode, 4, states.code || []);
@@ -2131,6 +2134,12 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
   let frozenContext = null;
   let frozenId = options.id || recordId();
   let frozenFormType = options.formType || activeFormType || 'BGD-TVL';
+  let usageEventSent = false;
+  const trackScanEvent = (eventType) => {
+    if (usageEventSent) return;
+    usageEventSent = true;
+    try { window.ChamTNStats?.track(eventType, { formType: frozenFormType }); } catch (_) { /* Statistics must never affect grading. */ }
+  };
   $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đang căn chỉnh và đọc ô…</span>';
 
   const upsertRecordWithoutRecalculation = (record) => {
@@ -2209,6 +2218,7 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
       const refusal = getScanRefusalMessage(partialScan, scanKeys, sessionForScan?.scoringExceptions || scoringExceptions, readSbd);
       if (refusal) {
         earlyRefusalMessage = refusal;
+        trackScanEvent('scan_rejected');
         if (options.cameraCapture) {
           lastCameraIdentityRejected = true;
           showCameraIdentityError(refusal);
@@ -2222,6 +2232,7 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
       // PNG/JPEG encoding continue in the worker.
       const scoreStartedAt = performance.now();
       earlyRecord = resultFromScan(partialScan, frozenId, filename || 'phieu.jpg', frozenContext);
+      trackScanEvent('scan_success');
       if (options.cameraCapture && options.readSbd === false) earlyRecord.sbd = '';
       // scoreRecord() already applies the session's SBD review rules, so do
       // not repeat that validation here.
@@ -2240,6 +2251,7 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
       scan, scanKeys, sessionForScan?.scoringExceptions || scoringExceptions, readSbd
     );
     if (refusalMessage) {
+      trackScanEvent('scan_rejected');
       if (options.cameraCapture) {
         lastCameraIdentityRejected = true;
         if (!earlyRefusalMessage) showCameraIdentityError(refusalMessage);
@@ -2299,6 +2311,7 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
     return record;
   } catch (err) {
     if (earlyRecord && recognizedScan) return await fallbackCommitAfterImageFailure(err);
+    trackScanEvent('scan_error');
     console.error(err);
     toast('Không xử lý được ảnh: ' + err.message);
     $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Lỗi xử lý ảnh</span>';
@@ -2554,7 +2567,7 @@ function layoutCameraGuide() {
   guide.style.left = `${contentLeft + (contentW - guideW) / 2}px`;
   guide.style.top = `${contentTop + (contentH - guideH) / 2}px`;
 
-  $('cameraSubline').textContent = `${FORM_TYPES[formType] || 'Phiếu đang chọn'} · nguồn camera nguyên bản ${video.videoWidth}×${video.videoHeight} · không xoay`;
+  $('cameraSubline').textContent = `${FORM_TYPES[formType] || 'Phiếu đang chọn'} · nguồn ${video.videoWidth}×${video.videoHeight} · nhận dạng tối đa 1800 px`;
   renderSheetCandidateOverlay();
 }
 
@@ -2565,11 +2578,16 @@ async function startCamera() {
   try {
     initWorker();
     const cameraVideo = $('cameraVideo');
-    // Ask only for the rear-facing camera. Do not impose aspect ratio,
-    // resolution, orientation or software rotation on the device stream.
+    // Prefer a higher native capture resolution while keeping every constraint
+    // optional. Devices that cannot provide it may return their best available
+    // mode; never upscale a low-resolution stream in software.
     cameraStream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: 'environment' }, frameRate: { ideal: 30, max: 30 } }
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 }, height: { ideal: 1440 },
+        frameRate: { ideal: 30, max: 30 }
+      }
     });
     cameraVideo.srcObject = cameraStream;
     cameraVideo.playsInline = true;
@@ -2584,7 +2602,7 @@ async function startCamera() {
     setScanGroupControlsLocked(true);
     document.body.classList.add('camera-live');
     layoutCameraGuide();
-    $('cameraSubline').textContent = `Đang nhận dạng theo ${FORM_TYPES[getActiveFormType()]} · nguồn camera nguyên bản ${cameraVideo.videoWidth}×${cameraVideo.videoHeight} · không xoay`;
+    $('cameraSubline').textContent = `Đang nhận dạng theo ${FORM_TYPES[getActiveFormType()]} · nguồn ${cameraVideo.videoWidth}×${cameraVideo.videoHeight} · nhận dạng tối đa 1800 px`;
     $('startCameraBtn').disabled = true;
     $('stopCameraBtn').disabled = false;
     $('captureBtn').disabled = true;
