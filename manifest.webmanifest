@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Chấm TN",
   "short_name": "Chấm TN",
-  "description": "Chấm TN V.1.1.056 — ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ Phiếu BGD-TVL và BGD-HTK mẫu cũ/mới.",
+  "description": "Chấm TN V.1.1.057 — ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ Phiếu BGD-TVL và BGD-HTK mẫu cũ/mới.",
   "lang": "vi",
   "start_url": "./?source=installed-app",
   "scope": "./",
@@ -11,8 +11,8 @@
     "standalone",
     "minimal-ui"
   ],
-  "background_color": "#173a75",
-  "theme_color": "#173a75",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0f4c81",
   "orientation": "any",
   "icons": [
     {

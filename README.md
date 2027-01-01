@@ -1,6 +1,6 @@
-# Chấm TN V.1.1.056
+# Chấm TN V.1.1.057
 
-## V.1.1.056 – Bỏ xác nhận thủ công SBD/mã đề
+## V.1.1.057 – Bỏ xác nhận thủ công SBD/mã đề
 
 - Đã loại bỏ hộp thoại cho phép giáo viên nhập SBD/mã đề thay cho kết quả nhận dạng của camera.
 - Khi SBD hoặc mã đề không đọc đủ tin cậy, ứng dụng thông báo nguyên nhân và yêu cầu căn lại/chụp lại; không tự chấm và không lưu kết quả của lần quét đó.
