@@ -90,7 +90,8 @@ const TEMPLATE_PROFILES = {
       searchHalfHeight: 24,
       threshold: 165,
       minRowDark: 7,
-      minAnchors: 6
+      minAnchors: 4,
+      minSpanRatio: 0.46
     },
     scoreOverlay: 'header-banner'
   }
@@ -776,6 +777,27 @@ function fitLine(points, xKey, yKey) {
   return { slope, intercept: meanY - slope * meanX };
 }
 
+function estimateIdentityRowAdjustmentsFromAnchors(profile, offsets) {
+  // BGD-TVL does not print the HTK side tick bars, but it has two internal
+  // square anchors alongside the identity block. Use their measured residuals
+  // to estimate a conservative linear row drift for the SBD/code rows.
+  const points = (offsets || []).filter(item => item.zone === 'id')
+    .sort((a, b) => a.y - b.y);
+  if (points.length < 2 || Math.abs(points[points.length - 1].y - points[0].y) < 80) return null;
+  const first = points[0], last = points[points.length - 1];
+  const outputScale = profile.form.outW / 1100;
+  const interpolate = (y, key) => {
+    const t = clamp((y - first.y) / Math.max(1, last.y - first.y), 0, 1);
+    const a = Number(first[key]) || 0, b = Number(last[key]) || 0;
+    return clamp(a + (b - a) * t, -7 * outputScale, 7 * outputScale);
+  };
+  const SY = profile.form.outH / profile.form.h;
+  return profile.idY.map(nativeY => {
+    const y = nativeY * SY;
+    return { dx: interpolate(y, 'dx'), dy: interpolate(y, 'dy') };
+  });
+}
+
 function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
   const spec = profile.identityTicks;
   if (!isHTKProfile(profile) || !spec) {
@@ -789,7 +811,7 @@ function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
   const halfY = Math.max(5, Math.round(spec.searchHalfHeight * SY));
   const x0 = clamp(Math.round(expectedX - halfX), 0, w - 2);
   const x1 = clamp(Math.round(expectedX + halfX), x0 + 1, w - 1);
-  const threshold = spec.threshold || 165;
+  const fallbackThreshold = spec.threshold || 165;
   const minDark = Math.max(5, Math.round(spec.minRowDark * SX / (1100 / 2048)));
   const anchors = [];
 
@@ -798,10 +820,21 @@ function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
     const y0 = clamp(Math.round(expectedY - halfY), 0, h - 2);
     const y1 = clamp(Math.round(expectedY + halfY), y0 + 1, h - 1);
     const rowScores = new Int16Array(y1 - y0 + 1);
+    const rowThresholds = new Uint8Array(y1 - y0 + 1);
     let bestScore = 0, bestRow = -1;
     for (let y = y0; y <= y1; y++) {
-      let score = 0;
+      // Estimate the local paper level from the margins of the search window,
+      // away from the expected horizontal bar. This adapts to shadows and
+      // mild glare without interpreting a completely clipped bar as present.
       const offset = y * w;
+      const marginWidth = Math.max(3, Math.round((x1 - x0 + 1) * 0.14));
+      const margins = [];
+      for (let x = x0; x < Math.min(x1 + 1, x0 + marginWidth); x++) margins.push(gray[offset + x]);
+      for (let x = Math.max(x0, x1 - marginWidth + 1); x <= x1; x++) margins.push(gray[offset + x]);
+      const localPaper = margins.length ? median(margins) : fallbackThreshold + 35;
+      const threshold = clamp(Math.round(localPaper - Math.max(20, localPaper * 0.12)), 72, 222);
+      rowThresholds[y - y0] = threshold;
+      let score = 0;
       for (let x = x0; x <= x1; x++) if (gray[offset + x] < threshold) score++;
       rowScores[y - y0] = score;
       if (score > bestScore) { bestScore = score; bestRow = y; }
@@ -828,12 +861,12 @@ function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
     for (let x = x0; x <= x1; x++) {
       let score = 0;
       for (let y = Math.max(y0, cy - Math.round(3 * outputScale)); y <= Math.min(y1, cy + Math.round(3 * outputScale)); y++) {
-        if (gray[y * w + x] < threshold) score++;
+        if (gray[y * w + x] < rowThresholds[y - y0]) score++;
       }
       colScores[x - x0] = score;
       if (score > bestColScore) { bestColScore = score; bestCol = x; }
     }
-    if (bestCol < 0 || bestColScore < 3 * outputScale) continue;
+    if (bestCol < 0 || bestColScore < Math.max(1.5, 1.8 * outputScale)) continue;
     const colCut = Math.max(2 * outputScale, bestColScore * 0.42);
     // Select the full contiguous horizontal stroke. Restricting around the
     // first maximum biases the center to the left because many bar pixels
@@ -869,8 +902,13 @@ function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
     });
   }
 
-  if (anchors.length < (spec.minAnchors || 6)) {
-    return { rowAdjustments: null, detected: anchors.length, total: spec.y.length, anchors };
+  const requiredAnchors = spec.minAnchors || 4;
+  const anchorSpan = anchors.length > 1
+    ? (Math.max(...anchors.map(a => a.expectedY)) - Math.min(...anchors.map(a => a.expectedY)))
+      / Math.max(1, (spec.y[spec.y.length - 1] - spec.y[0]) * SY)
+    : 0;
+  if (anchors.length < requiredAnchors || anchorSpan < (spec.minSpanRatio || 0.46)) {
+    return { rowAdjustments: null, detected: anchors.length, total: spec.y.length, anchors, anchorSpan };
   }
 
   // Fit the residual field from all usable ticks. This corrects the slight
@@ -897,8 +935,8 @@ function detectHTKIdentityTicks(gray, w, h, profile = getTemplateProfile()) {
     // Piecewise interpolation preserves local row-specific drift instead of
     // applying one global shift to all ten digit rows.
     return {
-      dx: clamp(interpolateResidual(baseY, 'x'), -7 * outputScale, 7 * outputScale),
-      dy: clamp(interpolateResidual(baseY, 'y'), -7 * outputScale, 7 * outputScale)
+      dx: clamp(interpolateResidual(baseY, 'x'), -9 * outputScale, 9 * outputScale),
+      dy: clamp(interpolateResidual(baseY, 'y'), -9 * outputScale, 9 * outputScale)
     };
   });
   return {
@@ -978,13 +1016,14 @@ function measureBubble(gray, w, h, nativeX, nativeY, offsets, zone = '', profile
   // noise. On a blurred/faded ring, retain the geometry-derived center rather
   // than chasing the largest random contrast inside the 7x7 search window.
   let peak = { x: px, y: py, edge: baseEdge };
-  const snapWindow = Math.max(1, Math.round(3 * outputScale));
+  const snapWindow = Math.max(1, Math.round((zone === 'id' ? 5 : 3) * outputScale));
   for (let dy = -snapWindow; dy <= snapWindow; dy++) for (let dx = -snapWindow; dx <= snapWindow; dx++) {
     const edge = ringEdgeScore(gray, w, h, px + dx, py + dy, radius);
     if (edge > peak.edge) peak = { x: px + dx, y: py + dy, edge };
   }
   const snapGain = peak.edge - baseEdge;
-  if (peak.edge >= 11 && (snapGain >= 2.5 || baseEdge < 8)) best = peak;
+  const identityZone = zone === 'id';
+  if (peak.edge >= (identityZone ? 9.5 : 11) && (snapGain >= (identityZone ? 1.8 : 2.5) || baseEdge < (identityZone ? 9 : 8))) best = peak;
   const edgeConfidence = clamp((best.edge - 6) / 18, 0, 1);
 
   // Sample a complete annulus and estimate a local illumination plane. This
@@ -1597,6 +1636,72 @@ function analyzeBlur(gray, w, h) {
   return sum2 / Math.max(1, n) - mean * mean;
 }
 
+function pointInsideQuad(x, y, quad) {
+  let inside = false;
+  for (let i = 0, j = quad.length - 1; i < quad.length; j = i++) {
+    const a = quad[i], b = quad[j];
+    const crosses = ((a.y > y) !== (b.y > y))
+      && (x < (b.x - a.x) * (y - a.y) / ((b.y - a.y) || 1e-9) + a.x);
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function analyzeCaptureRegion(gray, w, h, quad) {
+  if (!Array.isArray(quad) || quad.length !== 4) return { sharpness: 0, clippedFraction: 0, samples: 0 };
+  const minX = clamp(Math.floor(Math.min(...quad.map(p => p.x))), 1, w - 2);
+  const maxX = clamp(Math.ceil(Math.max(...quad.map(p => p.x))), minX + 1, w - 2);
+  const minY = clamp(Math.floor(Math.min(...quad.map(p => p.y))), 1, h - 2);
+  const maxY = clamp(Math.ceil(Math.max(...quad.map(p => p.y))), minY + 1, h - 2);
+  let sum = 0, sum2 = 0, count = 0, clipped = 0;
+  // A two-pixel stride keeps preview checks inexpensive while sampling the
+  // identity grid itself instead of relying only on whole-page sharpness.
+  for (let y = minY; y <= maxY; y += 2) for (let x = minX; x <= maxX; x += 2) {
+    if (!pointInsideQuad(x, y, quad)) continue;
+    const i = y * w + x;
+    const lap = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - w] - gray[i + w];
+    sum += lap; sum2 += lap * lap; count++;
+    if (gray[i] >= 252) clipped++;
+  }
+  const mean = sum / Math.max(1, count);
+  return {
+    sharpness: count ? sum2 / count - mean * mean : 0,
+    clippedFraction: count ? clipped / count : 0,
+    samples: count
+  };
+}
+
+function analyzeIdentityCaptureRegions(gray, w, h, profile, sheetCorners) {
+  if (!Array.isArray(sheetCorners) || sheetCorners.length !== 4) return null;
+  const markerTargets = profile.outerMarkers || [];
+  if (!markerTargets.length || !profile.idY?.length) return null;
+  const minX = Math.min(...markerTargets.map(m => m[0]));
+  const maxX = Math.max(...markerTargets.map(m => m[0]));
+  const minY = Math.min(...markerTargets.map(m => m[1]));
+  const maxY = Math.max(...markerTargets.map(m => m[1]));
+  const interpolate = (u, v) => {
+    const [tl, tr, br, bl] = sheetCorners;
+    return {
+      x: ((1-u)*(1-v)*tl.x + u*(1-v)*tr.x + u*v*br.x + (1-u)*v*bl.x) * w,
+      y: ((1-u)*(1-v)*tl.y + u*(1-v)*tr.y + u*v*br.y + (1-u)*v*bl.y) * h
+    };
+  };
+  const region = (columns) => {
+    if (!Array.isArray(columns) || !columns.length) return { sharpness: 0, clippedFraction: 0, samples: 0 };
+    const padX = 24, padY = 24;
+    const x0 = Math.min(...columns) - padX, x1 = Math.max(...columns) + padX;
+    const y0 = profile.idY[0] - padY, y1 = profile.idY[profile.idY.length - 1] + padY;
+    const quad = [
+      interpolate((x0-minX)/(maxX-minX), (y0-minY)/(maxY-minY)),
+      interpolate((x1-minX)/(maxX-minX), (y0-minY)/(maxY-minY)),
+      interpolate((x1-minX)/(maxX-minX), (y1-minY)/(maxY-minY)),
+      interpolate((x0-minX)/(maxX-minX), (y1-minY)/(maxY-minY))
+    ];
+    return analyzeCaptureRegion(gray, w, h, quad);
+  };
+  return { sbd: region(profile.idX), code: region(profile.codeX) };
+}
+
 function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = null) {
   const profile = getTemplateProfile(formType);
   // Camera is kept in the native orientation. Reuse this one grayscale image
@@ -1624,6 +1729,9 @@ function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = 
   else if (!geometryOk) reason = 'Hình học phiếu chưa khớp mẫu · căn thẳng và đặt trọn phiếu vào khung';
   else reason = `Đã xác nhận đủ 4/4 góc · ${selected.fiducialCount}/${profile.outerMarkers.length} mốc · ${profile.label}`;
   const previewSharpness = Math.round(analyzeBlur(gray, frame.w, frame.h));
+  const identityQuality = selected
+    ? analyzeIdentityCaptureRegions(gray, frame.w, frame.h, profile, selected.corners)
+    : null;
   return {
     ok: geometryOk, geometryOk, ambiguous: choice.ambiguous, selectedLost: !!choice.selectedLost,
     candidates: contenders.map((candidate, index) => ({ index, corners: candidate.corners,
@@ -1639,7 +1747,7 @@ function getCameraGeometryResult(bitmap, formType = 'BGD-TVL', selectedCenter = 
     matchedCornerCount: selected ? 4 : 0, enoughCornersMatched: !!selected,
     stabilityPoints: selected?.stabilityPoints || null, ratio: Number(ratio.toFixed(3)),
     frameWidth: frame.w, frameHeight: frame.h, sharpness: previewSharpness,
-    previewSharpness, reason
+    identityQuality, previewSharpness, reason
   };
 }
 
@@ -1749,12 +1857,19 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
 
   // BGD-HTK only: use the 11 dedicated black horizontal guide bars beside
   // the identity grids to refine per-row SBD/code bubble centers. BGD-TVL
-  // continues through the original, unchanged coordinate path.
+  // uses its two nearby internal square anchors for a conservative row drift.
   const identityGuides = detectHTKIdentityTicks(gray, w, h, profile);
   const htkProfile = isHTKProfile(profile);
-  const identityRowAdjustments = htkProfile ? identityGuides.rowAdjustments : null;
+  const tvlIdentityAdjustments = !htkProfile
+    ? estimateIdentityRowAdjustmentsFromAnchors(profile, offsets) : null;
+  const identityRowAdjustments = htkProfile
+    ? identityGuides.rowAdjustments
+    : tvlIdentityAdjustments;
+  const identityAdjustmentSource = htkProfile
+    ? (identityRowAdjustments ? 'adaptive-htk-ticks' : 'homography-fallback')
+    : (identityRowAdjustments ? 'tvl-internal-anchors' : 'homography-fallback');
   if (htkProfile && !identityRowAdjustments) {
-    addWarning(warnings, `Chỉ nhận diện được ${identityGuides.detected}/${identityGuides.total} vạch căn SBD/mã đề; vùng số đang dùng tọa độ chuẩn, cần kiểm tra kỹ SBD và mã đề.`);
+    addWarning(warnings, `Chỉ nhận diện được ${identityGuides.detected}/${identityGuides.total} vạch căn SBD/mã đề hoặc các vạch phân bố chưa đủ rộng; vùng số đang dùng tọa độ chuẩn, cần kiểm tra kỹ SBD và mã đề.`);
   }
   // When SBD scanning is disabled, skip only the SBD grid. Exam-code reading
   // remains mandatory and all answer-area recognition follows the same path.
@@ -1765,6 +1880,20 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
     ? readDigitColumns(gray, w, h, profile.idX, profile.idY, offsets, 'id', identityClassifierFor('sbd'), profile, identityRowAdjustments)
     : [];
   const codeDigits = readDigitColumns(gray, w, h, profile.codeX, profile.idY, offsets, 'id', identityClassifierFor('code'), profile, identityRowAdjustments);
+  const identityQualityPrecheck = {
+    identitySbd: summarizeBubbleQuality((readSbd ? sbdDigits : []).flatMap(d => d.bubbles || [])),
+    identityCode: summarizeBubbleQuality(codeDigits.flatMap(d => d.bubbles || []))
+  };
+  const severeIdentityZones = findSeverelyUnclearZones(identityQualityPrecheck);
+  if (severeIdentityZones.length) {
+    addWarning(warnings, `Vùng ${severeIdentityZones.join(', ')} quá mờ để tự xác nhận; app sẽ giữ phần trả lời và yêu cầu giáo viên nhập lại thông tin định danh.`);
+  }
+  if (severeIdentityZones.includes('SBD')) {
+    for (const digit of sbdDigits) { digit.value = null; digit.selected = null; digit.status = 'UNCERTAIN'; }
+  }
+  if (severeIdentityZones.includes('mã đề')) {
+    for (const digit of codeDigits) { digit.value = null; digit.selected = null; digit.status = 'UNCERTAIN'; }
+  }
   const sbd = readSbd ? sbdDigits.map(d => d.value == null ? '?' : d.value).join('') : '';
   const examCode = codeDigits.map(d => d.value == null ? '?' : d.value).join('');
   const identitySbdBubbleScores = (readSbd ? sbdDigits : []).flatMap(d => d.bubbles || []);
@@ -1837,8 +1966,14 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   };
   addImageQualityWarnings(warnings, imageQuality);
   const severelyUnclearZones = findSeverelyUnclearZones(imageQuality);
-  if (severelyUnclearZones.length) {
-    const reason = `Ảnh chưa đủ rõ tại ${severelyUnclearZones.join(', ')} (viền ô quá mờ/tương phản thấp). Chấm TN chưa chấm và không lưu kết quả; hãy giữ máy chắc, lấy nét lại, tăng ánh sáng tản đều và tránh bóng che phiếu.`;
+  const severeAnswerZones = severelyUnclearZones.filter(zone => zone !== 'SBD' && zone !== 'mã đề');
+  // Identity-only blur/glare is kept separate from answer-zone quality.
+  // Digits that remain uncertain are returned with UNCERTAIN states; the main
+  // thread refuses the scan and asks the teacher to reposition/re-scan. No
+  // manual identity override is offered. Severe blur in answer zones remains
+  // a hard refusal.
+  if (severeAnswerZones.length) {
+    const reason = `Ảnh chưa đủ rõ tại ${severeAnswerZones.join(', ')} (viền ô quá mờ/tương phản thấp). Chấm TN chưa chấm và không lưu kết quả; hãy giữ máy chắc, lấy nét lại, tăng ánh sáng tản đều và tránh bóng che phiếu.`;
     addWarning(warnings, reason);
     return { valid: false, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length,
       orientation: best.angle, answers: null, overlayBlob: null, warpedBlob: null,
@@ -1846,7 +1981,7 @@ async function scanBitmap(bitmap, preferredOrientation = null, requestedCounts =
   }
   const answers = { sbd, examCode, p1, p1Status, p1ResidueCandidates, p2, p2Status, p2ResidueCandidates, p3, p3Status, p3Meta,
     idStates: { sbd: sbdDigits.map(d => d.status), code: codeDigits.map(d => d.status) },
-    diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityRowAdjustments: identityRowAdjustments || null, identityReadMode: profile.identityReadMode || 'legacy-printed-digit', identitySbdColumns: sbdDigits.map(d => ({ value: d.value, status: d.status, top: d.top, second: d.second, margin: d.margin, baseline: d.baseline, contrast: d.contrast, confidence: d.confidence })), identityCodeColumns: codeDigits.map(d => ({ value: d.value, status: d.status, top: d.top, second: d.second, margin: d.margin, baseline: d.baseline, contrast: d.contrast, confidence: d.confidence })), imageQuality, activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)) } };
+    diagnostics: { markerCount: best.markers.length, outerFiducials: fiducials.length, localAnchors: offsets.length, localAnchorGroups: groupCounts, identityGuideBars: identityGuides.detected, identityGuideBarsExpected: identityGuides.total, identityGridRefined: !!identityRowAdjustments, identityAdjustmentSource, severeIdentityZones, identityRowAdjustments: identityRowAdjustments || null, identityReadMode: profile.identityReadMode || 'legacy-printed-digit', identitySbdColumns: sbdDigits.map(d => ({ value: d.value, status: d.status, top: d.top, second: d.second, margin: d.margin, baseline: d.baseline, contrast: d.contrast, confidence: d.confidence })), identityCodeColumns: codeDigits.map(d => ({ value: d.value, status: d.status, top: d.top, second: d.second, margin: d.margin, baseline: d.baseline, contrast: d.contrast, confidence: d.confidence })), imageQuality, activeCounts, orientation: best.angle, sharpness: Math.round(analyzeBlur(gray, w, h)) } };
   const recognitionMs = performance.now() - scanStartedAt;
   const recognizedResult = { valid: true, warnings, markerCount: best.markers.length, fiducialCount: fiducials.length, orientation: best.angle, answers,
     perf: { recognitionMs } };
@@ -2017,4 +2152,4 @@ self.onmessage = async (event) => {
 };
 
 // Pure helpers are exposed for deterministic automated tests only.
-self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, classifyIdentityDigitColumn, classifyHTKNewIdentityColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate, buildAdaptiveThresholdMap, findPreselectionComponents, getCameraGeometryResult, captureQualityForBitmap, measureBubble, summarizeBubbleQuality, fitLocalBackgroundPlane, findSeverelyUnclearZones, addImageQualityWarnings, isDiscardableLightGraphite, isLikelyErasureTrace, isClearlyWeakerResidual, isComparableDoublePair, rankBubbleEvidence, rankIdentityBubbleEvidence, IDENTITY_SENSITIVITY };
+self.__OMR_TEST__ = { readShortAnswer, decodeShortAnswerColumns, p3ColumnOverlayMode, p3BubbleOverlayColor, normalizeActiveCounts, classifyDigitColumn, classifyIdentityDigitColumn, classifyHTKNewIdentityColumn, detectHTKIdentityTicks, readDigitColumns, classifyChoice, getTemplateProfile, findSheetCandidates, buildPairsFromCorners, chooseSheetCandidate, buildAdaptiveThresholdMap, findPreselectionComponents, getCameraGeometryResult, captureQualityForBitmap, analyzeIdentityCaptureRegions, analyzeCaptureRegion, measureBubble, summarizeBubbleQuality, fitLocalBackgroundPlane, findSeverelyUnclearZones, addImageQualityWarnings, estimateIdentityRowAdjustmentsFromAnchors, isDiscardableLightGraphite, isLikelyErasureTrace, isClearlyWeakerResidual, isComparableDoublePair, rankBubbleEvidence, rankIdentityBubbleEvidence, IDENTITY_SENSITIVITY };

@@ -12,19 +12,19 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.053</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.053">
+  <title>Chấm TN · V.1.1.056</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.056">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="usage-stats-config.js?v=1.1.053"></script>
-  <script defer src="usage-stats.js?v=1.1.053"></script>
-  <script defer src="app.js?v=1.1.053"></script>
+  <script defer src="usage-stats-config.js?v=1.1.056"></script>
+  <script defer src="usage-stats.js?v=1.1.056"></script>
+  <script defer src="app.js?v=1.1.056"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/icon-192.png" alt="Logo Chấm TN" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.053</i></b><small>Copyright @ by TVL</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.056</i></b><small>Copyright @ by TVL</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -38,7 +38,7 @@
       <div>
         <div class="eyebrow">CÔNG CỤ DÀNH CHO GIÁO VIÊN</div>
         <h1>Chấm phiếu nhanh, <em>soát lỗi chắc.</em></h1>
-        <p>Nhận dạng phiếu bằng các ô vuông đen, tự căn chỉnh ảnh và đưa trường hợp nghi ngờ vào hàng chờ xác nhận.</p>
+        <p>Nhận dạng phiếu bằng các ô vuông đen, tự căn chỉnh ảnh; thông báo và yêu cầu quét lại khi thông tin định danh hoặc ảnh chưa đủ tin cậy.</p>
       </div>
       <div class="intro-note"><span class="note-icon">✦</span><span><b>Phiếu TLTN 2025</b><small>SBD 8 số · Mã đề 4 số · 3 phần</small></span></div>
     </section>
@@ -151,7 +151,7 @@
               <div class="guide-corner tr" data-corner="1"></div>
               <div class="guide-corner br" data-corner="2"></div>
               <div class="guide-corner bl" data-corner="3"></div>
-              <div class="guide-center" id="guideCenter"><span>Canh đủ 4/4 góc phiếu</span><small>Nếu có nhiều phiếu, chạm chọn đúng khung · chỉ chấm khi đủ 4 góc</small></div>
+              <div class="guide-center" id="guideCenter"><span>Đưa trọn phiếu vào vùng camera</span><small>Khung góc chỉ để căn vị trí · app cần nhận diện đủ 4 góc thực tế</small></div>
             </div>
             <div class="camera-overlay-status" id="qualityStatus"><span class="status-dot"></span><span>Chờ camera</span></div>
             <div class="camera-result-banner" id="cameraResultBanner" role="status" aria-live="polite" hidden>
@@ -328,6 +328,6 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <div class="help-modal" id="helpModal" aria-hidden="true"><div class="help-card"><button id="closeHelpBtn" class="icon-btn" type="button">×</button><div class="eyebrow">HƯỚNG DẪN NHANH</div><section class="help-templates" aria-label="Tải mẫu phiếu"><div class="help-templates-heading">TẢI MẪU PHIẾU TRẮC NGHIỆM</div><div class="help-template-actions"><a class="button button-primary help-template-link" href="./assets/phieu-BGD-HTK.pdf" download="Phieu-BGD-HTK-mau-cu.pdf">↓ Tải phiếu BGD-HTK mẫu cũ</a><a class="button button-quiet help-template-link" href="./assets/phieu-BGD-TVL.pdf" download="Phieu-BGD-TVL.pdf">↓ Tải phiếu BGD-TVL</a></div></section><p class="help-note">Phiếu BGD-HTK mẫu mới có vòng tròn trống và số 0–9 in bên cạnh: chọn “Phiếu BGD-HTK (mẫu mới)” khi tạo phiên. Tệp tải ở trên là mẫu HTK cũ.</p><h3>Quy trình chấm phiếu</h3><ol><li>Chọn môn, số câu và nhập đáp án theo từng mã đề hoặc nạp file Excel.</li><li>Chọn một cách phân loại: Phòng thi hoặc Lớp; nhập tên phòng/lớp, giữ điện thoại và phiếu theo chiều dọc, mở camera và canh các ô vuông đen ngoài phiếu vào 4 ô viền trong suốt. Ô nào khớp sẽ chuyển xanh lá chuối. App dùng trực tiếp hướng hình ảnh do điện thoại cung cấp, không xoay hoặc ép hướng.</li><li>Khi xác nhận đủ 4/4 góc, đủ mốc và ảnh rõ, app tự chấm nếu bật “Tự động”. Nếu phát hiện nhiều phiếu gần tương đương, chạm chọn đúng phiếu trước khi chấm. Phiếu thiếu góc sẽ không được chấm. Có thể tắt để chụp thủ công. Sau khi chấm, app phát âm báo và chờ phiếu kế tiếp.</li><li>Kiểm tra các cảnh báo màu cam/đỏ; nhấn vào dòng kết quả để sửa SBD, mã đề hoặc câu trả lời.</li><li>Xuất Excel và bộ ảnh gốc/ảnh đã chấm để lưu trữ, đối soát.</li></ol><p class="help-foot">Ảnh và đáp án được xử lý trong trình duyệt. Không gửi ảnh lên máy chủ của ứng dụng.</p></div></div>
+  <div class="help-modal" id="helpModal" aria-hidden="true"><div class="help-card"><button id="closeHelpBtn" class="icon-btn" type="button">×</button><div class="eyebrow">HƯỚNG DẪN NHANH</div><section class="help-templates" aria-label="Tải mẫu phiếu"><div class="help-templates-heading">TẢI MẪU PHIẾU TRẮC NGHIỆM</div><div class="help-template-actions"><a class="button button-primary help-template-link" href="./assets/phieu-BGD-HTK.pdf" download="Phieu-BGD-HTK-mau-cu.pdf">↓ Tải phiếu BGD-HTK mẫu cũ</a><a class="button button-quiet help-template-link" href="./assets/phieu-BGD-TVL.pdf" download="Phieu-BGD-TVL.pdf">↓ Tải phiếu BGD-TVL</a></div></section><p class="help-note">Phiếu BGD-HTK mẫu mới có vòng tròn trống và số 0–9 in bên cạnh: chọn “Phiếu BGD-HTK (mẫu mới)” khi tạo phiên. Tệp tải ở trên là mẫu HTK cũ.</p><h3>Quy trình chấm phiếu</h3><ol><li>Chọn môn, số câu và nhập đáp án theo từng mã đề hoặc nạp file Excel.</li><li>Chọn một cách phân loại: Phòng thi hoặc Lớp; nhập tên phòng/lớp, giữ điện thoại và phiếu theo chiều dọc, mở camera và canh các ô vuông đen ngoài phiếu vào 4 ô viền trong suốt. Ô nào khớp sẽ chuyển xanh lá chuối. App dùng trực tiếp hướng hình ảnh do điện thoại cung cấp, không xoay hoặc ép hướng.</li><li>Khi xác nhận đủ 4/4 góc, đủ mốc và ảnh rõ, app tự chấm nếu bật “Tự động”. Khi chụp, app lấy 3 khung liên tiếp và chọn ảnh rõ nhất. Nếu phát hiện nhiều phiếu gần tương đương, chạm chọn đúng phiếu trước khi chấm. Phiếu thiếu góc sẽ không được chấm. Có thể tắt để chụp thủ công. Sau khi chấm, app phát âm báo và chờ phiếu kế tiếp.</li><li>Nếu SBD hoặc mã đề chưa đọc chắc chắn, app cho phép giáo viên nhập lại thông tin theo phiếu gốc; mã đề phải khớp với đáp án của phiên. Kiểm tra các cảnh báo màu cam/đỏ; nhấn vào dòng kết quả để sửa SBD, mã đề hoặc câu trả lời.</li><li>Xuất Excel và bộ ảnh gốc/ảnh đã chấm để lưu trữ, đối soát.</li></ol><p class="help-foot">Ảnh và đáp án được xử lý trong trình duyệt. Không gửi ảnh lên máy chủ của ứng dụng.</p></div></div>
 </body>
 </html>

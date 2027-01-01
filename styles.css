@@ -2060,3 +2060,23 @@ body.camera-live .scan-session-divider{height:28px!important;}
 
 /* Disabled scoped-delete action: select one room/class before removing results. */
 .text-button:disabled{opacity:.42;cursor:not-allowed;pointer-events:none}
+
+
+/* V.1.1.054: guide rectangles are visual aids (not a capture gate).
+   Size increased by ~30%; border stroke reduced by 50%; keep centers fixed. */
+:root{--guide-target-w:73px;--guide-target-h:88px;}
+.guide-corner{
+  width:var(--guide-target-w)!important;
+  height:var(--guide-target-h)!important;
+  border-width:2px!important;
+}
+.guide-corner.tl{left:calc(3.30% - 36.5px)!important;top:calc(2.70% - 44px)!important;right:auto!important;bottom:auto!important;}
+.guide-corner.tr{right:calc(3.57% - 36.5px)!important;top:calc(2.70% - 44px)!important;left:auto!important;bottom:auto!important;}
+.guide-corner.br{right:calc(3.57% - 36.5px)!important;bottom:calc(2.68% - 44px)!important;left:auto!important;top:auto!important;}
+.guide-corner.bl{left:calc(3.30% - 36.5px)!important;bottom:calc(2.68% - 44px)!important;right:auto!important;top:auto!important;}
+body[data-form-type="BGD-HTK"] .guide-corner.tl,body[data-form-type="BGD-HTK-NEW"] .guide-corner.tl{left:calc(3.20% - 36.5px)!important;top:calc(1.83% - 44px)!important;}
+body[data-form-type="BGD-HTK"] .guide-corner.tr,body[data-form-type="BGD-HTK-NEW"] .guide-corner.tr{right:calc(2.73% - 36.5px)!important;top:calc(1.80% - 44px)!important;}
+body[data-form-type="BGD-HTK"] .guide-corner.br,body[data-form-type="BGD-HTK-NEW"] .guide-corner.br{right:calc(2.73% - 36.5px)!important;bottom:calc(3.05% - 44px)!important;}
+body[data-form-type="BGD-HTK"] .guide-corner.bl,body[data-form-type="BGD-HTK-NEW"] .guide-corner.bl{left:calc(3.20% - 36.5px)!important;bottom:calc(3.05% - 44px)!important;}
+@media(max-width:600px){.guide-corner{border-width:1.5px!important;}}
+

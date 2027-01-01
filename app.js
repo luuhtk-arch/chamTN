@@ -500,10 +500,11 @@ function updateHTKStabilityGate(result) {
     && Array.isArray(candidate?.corners) && candidate.corners.length === 4
     && (Number(result.matchedCornerCount) || 0) === 4
     && (Number(result.fiducialCount) || 0) >= (Number(result.minimumFiducials) || 5);
+  // Guide rectangles are visual alignment aids only. They no longer gate
+  // capture; the actual four-corner geometry and fiducial validation remain mandatory.
   const guideFit = geometryValid ? getGuideCornerContainment(candidate) : { count: 0, matches: [false, false, false, false] };
-  const guidePositionValid = guideFit.count >= 3;
 
-  if (!geometryValid || !guidePositionValid) {
+  if (!geometryValid) {
     cameraStabilitySamples.push({ valid: false, time: now, reason: result.reason || '' });
     if (cameraStabilitySamples.length > CAMERA_STABILITY_WINDOW) cameraStabilitySamples.shift();
     cameraStableReady = false;
@@ -513,9 +514,7 @@ function updateHTKStabilityGate(result) {
       resetHTKStability();
       autoLocked = false;
     }
-    const reason = !geometryValid
-      ? (result.reason || 'Đang tìm đủ 4 góc phiếu')
-      : `Mới có ${guideFit.count}/4 ô vuông góc nằm trong vùng căn chỉnh · cần ít nhất 3/4`;
+    const reason = result.reason || 'Đang nhận diện đủ 4 góc và mốc định vị của phiếu';
     return { ready: false, reason, guideFit };
   }
 
@@ -548,9 +547,9 @@ function updateHTKStabilityGate(result) {
     && span >= CAMERA_STABILITY_MIN_AGE_MS;
 
   if (cameraStableReady) {
-    return { ready: true, reason: `Phiếu ổn định · đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · ${validSamples.length}/3 lần kiểm tra đạt · sẵn sàng chụp`, guideFit };
+    return { ready: true, reason: `Phiếu ổn định · đã nhận đủ 4/4 góc và mốc định vị · ${validSamples.length}/3 lần kiểm tra đạt · sẵn sàng chụp`, guideFit };
   }
-  return { ready: false, reason: `Đã nhận đủ 4/4 góc · ${guideFit.count}/4 ô vuông đúng vùng · đang giữ ổn định (${validSamples.length}/3 lần kiểm tra)`, guideFit };
+  return { ready: false, reason: `Đã nhận đủ 4/4 góc và mốc định vị · đang giữ ổn định (${validSamples.length}/3 lần kiểm tra)`, guideFit };
 }
 
 function showWorkflowModal(id) {
@@ -873,7 +872,7 @@ function ensureKey(code) {
 function initWorker() {
   if (worker) return worker;
   try {
-    worker = new Worker('./scanner.worker.js?v=1.1.053');
+    worker = new Worker('./scanner.worker.js?v=1.1.056');
     worker.onmessage = (event) => {
       const { id, result, error, type, stage } = event.data || {};
       const pending = workerPending.get(id);
@@ -957,6 +956,7 @@ function overlayScoreText(value, notApplicable = false) {
   if (value == null || !Number.isFinite(Number(value))) return '—';
   return Number(value).toFixed(2).replace('.', ',');
 }
+
 
 async function addScoreSummaryOverlay(sourceBlob, record) {
   if (!sourceBlob || !record || record.scanValid === false) return sourceBlob;
@@ -2247,17 +2247,17 @@ async function processPhoto(bitmap, originalBlob, filename, options = {}) {
       }
     });
 
-    const refusalMessage = earlyRefusalMessage || getScanRefusalMessage(
+    let refusalMessage = earlyRefusalMessage || getScanRefusalMessage(
       scan, scanKeys, sessionForScan?.scoringExceptions || scoringExceptions, readSbd
     );
     if (refusalMessage) {
       trackScanEvent('scan_rejected');
       if (options.cameraCapture) {
         lastCameraIdentityRejected = true;
-        if (!earlyRefusalMessage) showCameraIdentityError(refusalMessage);
+        showCameraIdentityError(refusalMessage);
         $('qualityStatus').classList.remove('good');
         $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${escapeHtml(refusalMessage)} · chưa lưu kết quả</span>`;
-      } else if (!earlyRefusalMessage) {
+      } else {
         toast(refusalMessage, 5200);
       }
       return null;
@@ -2446,7 +2446,7 @@ function updateQualityUI(result) {
   $('markerQuality').textContent = result.fiducialCount ? `${result.fiducialCount}/${expectedMarkers} mốc ngoài · ${result.formLabel || FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : result.markerCount ? `${result.markerCount} ứng viên · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}` : `Chưa thấy mốc · ${FORM_TYPES[result.formType] || FORM_TYPES[getActiveFormType()]}`;
   $('sharpnessQuality').textContent = result.sharpness ? `${result.sharpness} · ảnh xem trước` : 'Chưa có';
   const matched = Number(result.matchedCornerCount ?? (result.selectedCandidate ? 4 : 0));
-  $('alignQuality').textContent = `${matched}/4 góc · ${guideFit.count}/4 ô trong vùng`;
+  $('alignQuality').textContent = `${matched}/4 góc thực tế · ${guideFit.count}/4 khung trùng (tham khảo)`;
   // Camera input remains in the native orientation supplied by the device.
 }
 
@@ -2699,6 +2699,53 @@ function stopCamera() {
   document.querySelectorAll('.guide-corner').forEach(node => node.classList.remove('matched'));
 }
 
+async function captureBestCameraFrame(video, canvas, formType, selectedCenter, frameCount = 3) {
+  if (!video?.videoWidth || !video?.videoHeight) throw new Error('Camera chưa có khung hình hợp lệ.');
+  let best = null;
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  for (let index = 0; index < frameCount; index++) {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) throw new Error('Không khởi tạo được vùng sao chép ảnh camera.');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => {
+      try { canvas.toBlob(resolve, 'image/jpeg', 0.94); }
+      catch (_) { resolve(null); }
+    });
+    if (blob) {
+      try {
+        const qualityBitmap = await createImageBitmap(blob);
+        const quality = await askWorker('captureQuality', qualityBitmap, { formType, selectedCenter });
+        const identityQuality = quality?.identityQuality || {};
+        const identitySharpness = Math.min(
+          Number(identityQuality.sbd?.sharpness) || 0,
+          Number(identityQuality.code?.sharpness) || 0
+        );
+        const identityGlare = Math.max(
+          Number(identityQuality.sbd?.clippedFraction) || 0,
+          Number(identityQuality.code?.clippedFraction) || 0
+        );
+        // Prefer a frame where both ID areas are legible, not merely a frame
+        // whose answer area or page border happens to be sharper. Glare is a
+        // ranking penalty only; it does not erase or invent image information.
+        const score = (quality?.geometryOk ? 100000 : 0)
+          + (Number(quality?.fiducialCount) || 0) * 20
+          + (Number(quality?.sharpness) || 0) * 35
+          + identitySharpness * 180
+          - Math.max(0, identityGlare - 0.72) * 1200
+          + (Number(quality?.selectedCandidate?.score) || 0);
+        if (!best || score > best.score) best = { blob, quality, score, frameIndex: index };
+      } catch (error) {
+        console.warn('Không đánh giá được một khung hình trong loạt chụp:', error);
+      }
+    }
+    if (index < frameCount - 1) await delay(85);
+  }
+  return best;
+}
+
 async function captureAndScan(fromAuto = false) {
   if (!cameraStream || scanBusy) return;
   const cooldownRemaining = Math.max(0, cameraPostScanReadyAt - Date.now());
@@ -2712,44 +2759,63 @@ async function captureAndScan(fromAuto = false) {
   rememberScanGroupValue();
   const video = $('cameraVideo');
   const canvas = $('cameraCanvas');
-  // Copy the native video pixels 1:1. No rotate, flip, crop or portrait canvas.
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  const ctx = canvas.getContext('2d', { alpha: false });
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.94));
-  if (!blob) { toast('Không tạo được ảnh từ camera.'); return; }
-  const candidateForScan = latestCameraCandidate?.corners?.length === 4
-    ? { corners: latestCameraCandidate.corners.map(point => ({ x: point.x, y: point.y })) } : null;
-  if (!candidateForScan) { toast('Chưa xác nhận được đủ 4 góc của phiếu. Chọn phiếu hoặc căn chỉnh lại.'); return; }
-
+  const liveCandidate = latestCameraCandidate?.corners?.length === 4 ? latestCameraCandidate : null;
+  if (!liveCandidate) { toast('Chưa xác nhận được đủ 4 góc của phiếu. Chọn phiếu hoặc căn chỉnh lại.'); return; }
+  const liveCorners = liveCandidate.corners.map(point => ({ x: point.x, y: point.y }));
   const selectedCenter = {
-    x: latestCameraCandidate.center?.x ?? candidateForScan.corners.reduce((sum, point) => sum + point.x, 0) / 4,
-    y: latestCameraCandidate.center?.y ?? candidateForScan.corners.reduce((sum, point) => sum + point.y, 0) / 4,
-    corners: candidateForScan.corners
+    x: liveCandidate.center?.x ?? liveCorners.reduce((sum, point) => sum + point.x, 0) / 4,
+    y: liveCandidate.center?.y ?? liveCorners.reduce((sum, point) => sum + point.y, 0) / 4,
+    corners: liveCorners
   };
-  const qualityBitmap = await createImageBitmap(canvas);
-  const finalQuality = await askWorker('captureQuality', qualityBitmap, {
-    formType: getActiveFormType(), selectedCenter
-  });
-  const finalGuideFit = getGuideCornerContainment(finalQuality.selectedCandidate);
-  if (!finalQuality.ok || finalGuideFit.count < 3) {
-    const finalReason = !finalQuality.ok
-      ? (finalQuality.reason || 'Ảnh chụp chưa đạt chất lượng')
-      : `Chỉ có ${finalGuideFit.count}/4 ô vuông góc nằm trong vùng căn chỉnh · cần ít nhất 3/4. Hãy đặt phiếu đúng khung.`;
+  $('captureBtn').disabled = true;
+  $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đang chọn ảnh rõ nhất trong 3 khung hình…</span>';
+  let bestFrame = null;
+  try {
+    bestFrame = await captureBestCameraFrame(video, canvas, getActiveFormType(), selectedCenter, 3);
+  } catch (error) {
+    console.warn('Không hoàn tất được loạt chụp camera:', error);
+  }
+  if (!bestFrame?.blob) {
+    autoLocked = false;
+    autoCaptureBlockedUntil = Date.now() + 900;
+    resetHTKStability();
+    $('captureBtn').disabled = true;
+    $('qualityStatus').classList.remove('good');
+    $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Không tạo được ảnh · camera sẽ thử lại</span>';
+    toast('Không tạo được ảnh từ camera. Hãy giữ máy ổn định rồi thử lại.');
+    return;
+  }
+  const finalQuality = bestFrame.quality;
+  if (!finalQuality?.ok) {
+    const finalReason = finalQuality?.reason || 'Ảnh chụp chưa đạt chất lượng';
     autoLocked = false;
     autoCaptureBlockedUntil = Date.now() + 1200;
     resetHTKStability();
     $('captureBtn').disabled = true;
     $('qualityStatus').classList.remove('good');
     $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${escapeHtml(finalReason)}</span>`;
-    $('sharpnessQuality').textContent = `${finalQuality.sharpness || 0} · ảnh chụp cuối`;
+    $('sharpnessQuality').textContent = `${finalQuality?.sharpness || 0} · tốt nhất trong 3 ảnh`;
     toast(finalReason, 4200);
     return;
   }
-
-  const bitmap = await createImageBitmap(canvas);
+  const blob = bestFrame.blob;
+  const candidateCorners = finalQuality.selectedCandidate?.corners?.length === 4
+    ? finalQuality.selectedCandidate.corners : liveCorners;
+  const candidateForScan = { corners: candidateCorners.map(point => ({ x: point.x, y: point.y })) };
+  let bitmap;
+  try { bitmap = await createImageBitmap(blob); }
+  catch (error) {
+    console.warn('Không mở được ảnh camera đã chọn:', error);
+    autoLocked = false;
+    autoCaptureBlockedUntil = Date.now() + 900;
+    resetHTKStability();
+    $('captureBtn').disabled = true;
+    $('qualityStatus').classList.remove('good');
+    $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Ảnh camera không đọc được · hãy thử lại</span>';
+    toast('Không mở được ảnh camera. Vui lòng thử lại.');
+    return;
+  }
+  $('sharpnessQuality').textContent = `${finalQuality.sharpness || 0} · chọn ảnh ${bestFrame.frameIndex + 1}/3`;
   selectedCameraCandidateCenter = null;
   latestCameraCandidate = null;
   cameraCandidates = [];
@@ -2765,8 +2831,8 @@ async function captureAndScan(fromAuto = false) {
   stableSince = 0;
   resetHTKStability();
   if (lastCameraIdentityRejected) {
-    // Do not immediately repeat the same failed identity scan. A manual retry
-    // remains possible; automatic mode unlocks after the sheet is moved/reacquired.
+    // Do not immediately repeat the same failed identity scan. The teacher can
+    // reposition/reacquire the sheet before the next scan attempt.
     autoLocked = true;
     badQualityFrames = 0;
     autoCaptureBlockedUntil = 0;
