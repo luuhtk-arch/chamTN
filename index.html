@@ -12,20 +12,20 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <meta name="description" content="Ứng dụng chấm phiếu trắc nghiệm bằng camera, hỗ trợ phiếu BGD-TVL và BGD-HTK.">
-  <title>Chấm TN · V.1.1.057</title>
-  <link rel="stylesheet" href="styles.css?v=1.1.057">
-  <link rel="stylesheet" href="theme-v1.1.057.css?v=1.1.057">
+  <title>Chấm TN · V.1.1.065</title>
+  <link rel="stylesheet" href="styles.css?v=1.1.065">
+  <link rel="stylesheet" href="theme-v1.1.057.css?v=1.1.065">
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script defer src="usage-stats-config.js?v=1.1.057"></script>
-  <script defer src="usage-stats.js?v=1.1.057"></script>
-  <script defer src="app.js?v=1.1.057"></script>
+  <script defer src="usage-stats-config.js?v=1.1.065"></script>
+  <script defer src="usage-stats.js?v=1.1.065"></script>
+  <script defer src="app.js?v=1.1.065"></script>
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="#" aria-label="Chấm TN">
       <span class="brand-mark"><img src="assets/icon-192.png" alt="Logo Chấm TN" width="42" height="42"></span>
-      <span><b>Chấm TN <i class="version-badge">V.1.1.057</i></b><small>Copyright @ by TVL</small></span>
+      <span><b>Chấm TN <i class="version-badge">V.1.1.065</i></b><small>Copyright @ by TVL</small></span>
     </a>
     <div class="topbar-right">
       <span class="privacy-pill"><i></i> Xử lý tại thiết bị</span>
@@ -143,6 +143,20 @@
             <input id="scanRoom" type="hidden"><input id="scanClass" type="hidden">
             <small>Chọn lại phòng/lớp đã nhập trước đó hoặc nhập tên mới. Nút Xóa chỉ xóa mục khỏi danh sách gợi ý, không xóa phiếu đã chấm.</small>
           </div>
+          <div class="scan-next-delay-panel" id="scanNextDelaySetting">
+            <label for="nextScanDelaySeconds">Thời gian chờ quét phiếu tiếp theo
+              <select id="nextScanDelaySeconds" class="control">
+                <option value="0">0 giây · Không chờ</option>
+                <option value="1">1 giây</option>
+                <option value="2">2 giây</option>
+                <option value="3">3 giây</option>
+                <option value="5" selected>5 giây · Mặc định</option>
+                <option value="8">8 giây</option>
+                <option value="10">10 giây</option>
+              </select>
+            </label>
+            <small>Thời gian nghỉ sau mỗi phiếu chấm thành công. Chỉ xuất hiện trước khi mở camera.</small>
+          </div>
           <div class="camera-stage" id="cameraStage">
             <video id="cameraVideo" playsinline muted></video>
             <canvas id="cameraCanvas" hidden></canvas>
@@ -202,7 +216,7 @@
       </div>
       <div class="panel results-panel">
         <div class="results-toolbar"><div><div class="panel-kicker">DANH SÁCH BÀI CHẤM</div><h3>Kết quả từng thí sinh</h3></div><div class="result-actions"><input id="resultSearch" class="control search-control" type="search" placeholder="Tìm SBD / mã đề / phòng / lớp"><label class="scope-field"><span>1. Chọn phiên</span><select id="resultSessionSelect" class="control scope-control result-session-control" aria-label="Bước 1: Chọn phiên làm việc"><option value="">Chọn phiên làm việc</option></select></label><label class="scope-field"><span>2. Chọn phòng hoặc lớp</span><select id="resultGroupSelect" class="control scope-control result-group-control" aria-label="Bước 2: Chọn phòng hoặc lớp" disabled><option value="__all__">Tất cả phòng/lớp trong phiên</option></select></label><button id="exportExcelBtn" class="button button-primary" type="button">↓ Xuất Excel</button><button id="exportRosterExcelBtn" class="button button-quiet" type="button">↓ Xuất theo Họ và tên, SBD</button><button id="exportImagesBtn" class="button button-quiet" type="button">↓ Xuất bộ ảnh</button><button id="exportPdfBtn" class="button button-primary" type="button">↓ Xuất PDF ảnh đã chấm</button></div></div>
-        <div class="table-wrap"><table class="results-table"><thead><tr><th scope="col">SBD</th><th scope="col">Điểm</th><th scope="col">Trạng thái</th><th scope="col">Ảnh</th></tr></thead><tbody id="resultsBody"><tr><td colspan="4" class="table-empty">Chưa có dữ liệu. Hãy chấm ảnh ở Bước 2.</td></tr></tbody></table></div>
+        <div class="table-wrap"><table class="results-table"><thead><tr><th scope="col">SBD</th><th scope="col">Điểm</th><th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead><tbody id="resultsBody"><tr><td colspan="4" class="table-empty">Chưa có dữ liệu. Hãy chấm ảnh ở Bước 2.</td></tr></tbody></table></div>
         <div class="table-foot"><span id="tableFootText">Kết quả được lưu trên trình duyệt hiện tại.</span><button id="clearResultsBtn" class="text-button danger-text" type="button" disabled title="Hãy chọn một phòng hoặc lớp cụ thể để xóa.">Xóa kết quả phòng/lớp này</button></div>
       </div>
       <div class="panel export-panel"><div class="export-panel-label"><div class="panel-kicker">LƯU TRỮ & ĐỐI SOÁT</div></div><div class="export-actions"><button id="exportOriginalsBtn" class="button button-quiet" type="button">Ảnh gốc</button><button id="exportOverlaysBtn" class="button button-quiet" type="button">Ảnh đã chấm</button><label class="button button-quiet file-button">Chấm lại từ ảnh gốc<input id="rescoreFiles" type="file" accept="image/*" multiple hidden></label></div></div>

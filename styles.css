@@ -2080,3 +2080,37 @@ body[data-form-type="BGD-HTK"] .guide-corner.br,body[data-form-type="BGD-HTK-NEW
 body[data-form-type="BGD-HTK"] .guide-corner.bl,body[data-form-type="BGD-HTK-NEW"] .guide-corner.bl{left:calc(3.20% - 36.5px)!important;bottom:calc(3.05% - 44px)!important;}
 @media(max-width:600px){.guide-corner{border-width:1.5px!important;}}
 
+
+
+/* V.1.1.065: selectable cooldown before the next camera scan (pre-camera screen only). */
+.scan-next-delay-panel{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:10px 0 13px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#f8fbf9;}
+.scan-next-delay-panel label{display:flex;align-items:center;gap:14px;min-width:0;color:#4e6259;font-size:11px;font-weight:750;}
+.scan-next-delay-panel .control{width:170px;min-width:140px;height:38px;font-size:12px;}
+.scan-next-delay-panel small{color:#87958e;font-size:10px;line-height:1.45;}
+body.camera-live #scanNextDelaySetting{display:none!important;}
+.result-row-actions{display:flex;align-items:center;justify-content:center;gap:6px;}
+.delete-record-btn{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:6px 9px;border:1px solid #f0d7d7;border-radius:8px;background:#fff5f5;color:#b74747;font-family:inherit;font-size:11px;font-weight:750;line-height:1.2;cursor:pointer;white-space:nowrap;}
+.delete-record-btn:hover{background:#ffeaea;border-color:#e8bcbc;}
+.delete-record-btn:focus-visible{outline:3px solid rgba(183,71,71,.20);outline-offset:2px;}
+@media(max-width:700px){
+  .scan-next-delay-panel{align-items:stretch;flex-direction:column;gap:6px;padding:11px 12px;}
+  .scan-next-delay-panel label{align-items:flex-start;flex-direction:column;gap:6px;font-size:12px;}
+  .scan-next-delay-panel .control{width:100%;height:42px;font-size:14px;}
+  .scan-next-delay-panel small{font-size:10px;}
+  .result-row-actions{gap:4px;}
+  .results-table .delete-record-btn{min-height:36px;padding:6px 6px;font-size:10px;}
+}
+
+@media(max-width:700px){
+  body:not(.camera-live) .results-table th:nth-child(1),body:not(.camera-live) .results-table td:nth-child(1){width:24%!important;}
+  body:not(.camera-live) .results-table th:nth-child(2),body:not(.camera-live) .results-table td:nth-child(2){width:15%!important;}
+  body:not(.camera-live) .results-table th:nth-child(3),body:not(.camera-live) .results-table td:nth-child(3){width:31%!important;}
+  body:not(.camera-live) .results-table th:nth-child(4),body:not(.camera-live) .results-table td:nth-child(4){width:30%!important;}
+  body:not(.camera-live) .results-table .result-row-actions{gap:3px;}
+  body:not(.camera-live) .results-table .view-image-btn{min-width:43px;padding-left:4px;padding-right:4px;font-size:10px;}
+  body:not(.camera-live) .results-table .delete-record-btn{min-width:42px;padding-left:4px;padding-right:4px;font-size:10px;}
+}
+@media(max-width:360px){
+  body:not(.camera-live) .results-table .view-image-btn{min-width:40px;font-size:9px;}
+  body:not(.camera-live) .results-table .delete-record-btn{min-width:39px;font-size:9px;}
+}

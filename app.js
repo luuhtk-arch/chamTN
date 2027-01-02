@@ -117,12 +117,36 @@ const CAMERA_STABILITY_MIN_VALID = 2;
 const CAMERA_STABILITY_MIN_AGE_MS = 800;
 const CAMERA_STABILITY_MOTION_PX = 4.2;
 const CAMERA_QUALITY_INTERVAL_MS = 400;
-const CAMERA_POST_SCAN_COOLDOWN_MS = 5000;
+const SCAN_NEXT_DELAY_STORAGE_KEY = 'cham_tn_next_scan_delay_seconds_v1';
+const SCAN_NEXT_DELAY_OPTIONS = [0, 1, 2, 3, 5, 8, 10];
+function getNextScanDelaySeconds() {
+  try {
+    const raw = localStorage.getItem(SCAN_NEXT_DELAY_STORAGE_KEY);
+    if (raw == null || raw === '') return 5;
+    const saved = Number(raw);
+    return SCAN_NEXT_DELAY_OPTIONS.includes(saved) ? saved : 5;
+  } catch (_) { return 5; }
+}
+function getNextScanDelayMs() { return getNextScanDelaySeconds() * 1000; }
+function initializeNextScanDelayControl() {
+  const select = $('nextScanDelaySeconds');
+  if (!select) return;
+  select.value = String(getNextScanDelaySeconds());
+  select.addEventListener('change', () => {
+    const seconds = Number(select.value);
+    const safeSeconds = SCAN_NEXT_DELAY_OPTIONS.includes(seconds) ? seconds : 5;
+    select.value = String(safeSeconds);
+    try { localStorage.setItem(SCAN_NEXT_DELAY_STORAGE_KEY, String(safeSeconds)); } catch (_) {}
+    toast(safeSeconds === 0
+      ? 'Đã đặt thời gian chờ 0 giây · có thể quét phiếu tiếp theo ngay khi sẵn sàng.'
+      : `Đã đặt thời gian chờ ${safeSeconds} giây giữa hai phiếu.`);
+  });
+}
 let cameraStabilitySamples = [];
 let cameraStableReady = false;
 let autoCaptureBlockedUntil = 0;
-// After a completed scan, only a fixed 5-second cooldown is applied. There is
-// deliberately no tracking of the previous sheet or wait-for-removal gate.
+// After a completed camera scan, apply the delay selected on the pre-camera screen.
+// The camera never waits for the previous sheet to disappear.
 let cameraPostScanReadyAt = 0;
 let cameraCandidates = [];
 let selectedCameraCandidateCenter = null;
@@ -2635,7 +2659,7 @@ async function pollCameraQuality() {
     const retryRemaining = Math.max(0, autoCaptureBlockedUntil - now);
 
     // The post-scan lock is time-only. It never waits for the previous sheet
-    // to disappear, and the same camera view can be evaluated again after 5 s.
+    // to disappear, and the same camera view can be evaluated again after the selected delay.
     if (cameraPostScanReadyAt && cooldownRemaining === 0) {
       cameraPostScanReadyAt = 0;
       autoLocked = false;
@@ -2840,12 +2864,13 @@ async function captureAndScan(fromAuto = false) {
     return;
   }
   if (scannedRecord) {
-    cameraPostScanReadyAt = Date.now() + CAMERA_POST_SCAN_COOLDOWN_MS;
+    cameraPostScanReadyAt = Date.now() + getNextScanDelayMs();
     autoCaptureBlockedUntil = 0;
     autoLocked = true;
     $('captureBtn').disabled = true;
     $('qualityStatus').classList.add('good');
-    $('qualityStatus').innerHTML = '<span class="status-dot"></span><span>Đã chấm xong · tạm khóa chụp 5 giây</span>';
+    const nextDelaySeconds = getNextScanDelaySeconds();
+    $('qualityStatus').innerHTML = `<span class="status-dot"></span><span>${nextDelaySeconds > 0 ? `Đã chấm xong · tạm khóa chụp ${nextDelaySeconds} giây` : 'Đã chấm xong · sẵn sàng quét phiếu tiếp theo'}</span>`;
   } else {
     autoLocked = false;
     autoCaptureBlockedUntil = Date.now() + 1400;
@@ -3078,15 +3103,18 @@ function updateResultsUI() {
       <td class="result-sbd"><b>${escapeHtml(r.sbd || '—')}</b></td>
       <td class="result-score">${scoreText === '—' ? '—' : `<span class="score-chip">${scoreText}</span>`}</td>
       <td class="result-status"><span class="status-chip ${state}">${escapeHtml(label)}</span></td>
-      <td class="result-image"><button class="view-image-btn" type="button" data-view-image="${escapeHtml(r.id)}" aria-label="Xem ảnh đã chấm phiếu ${escapeHtml(r.sbd || '')}">▧ Xem</button></td>
+      <td class="result-image"><div class="result-row-actions"><button class="view-image-btn" type="button" data-view-image="${escapeHtml(r.id)}" aria-label="Xem ảnh đã chấm phiếu ${escapeHtml(r.sbd || '')}">▧ Xem</button><button class="delete-record-btn" type="button" data-delete-record="${escapeHtml(r.id)}" aria-label="Xóa phiếu ${escapeHtml(r.sbd || '')}" title="Xóa riêng phiếu này">× Xóa</button></div></td>
     </tr>`;
   }).join('') : '<tr><td colspan="4" class="table-empty">Chưa có dữ liệu phù hợp.</td></tr>';
   $('resultsBody').querySelectorAll('[data-record]').forEach(tr => tr.addEventListener('click', (event) => {
-    if (event.target.closest('[data-view-image]')) return;
+    if (event.target.closest('[data-view-image], [data-delete-record]')) return;
     openEdit(tr.dataset.record);
   }));
   $('resultsBody').querySelectorAll('[data-view-image]').forEach(button => button.addEventListener('click', event => {
     event.preventDefault(); event.stopPropagation(); viewScannedImage(button.dataset.viewImage);
+  }));
+  $('resultsBody').querySelectorAll('[data-delete-record]').forEach(button => button.addEventListener('click', event => {
+    event.preventDefault(); event.stopPropagation(); deleteSingleRecord(button.dataset.deleteRecord);
   }));
   const scored = scoped.filter(r => Number.isFinite(r.score));
   const avg = scored.length ? scored.reduce((sum, r) => sum + r.score, 0) / scored.length : null;
@@ -3638,6 +3666,44 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+async function deleteSingleRecord(recordId) {
+  const record = records.find(item => item.id === recordId);
+  if (!record) { toast('Không tìm thấy phiếu cần xóa.'); return; }
+  const sessionLabel = sessionName(record.sessionId) || 'Phiên không xác định';
+  const scoreLabel = Number.isFinite(Number(record.score)) && record.score != null
+    ? `${Number(record.score).toFixed(2)} điểm` : 'chưa có điểm';
+  const identityLabel = record.sbd ? `SBD ${record.sbd}` : 'phiếu chưa rõ SBD';
+  const confirmed = confirm(
+    `XÓA PHIẾU NÀY?\n\n${identityLabel}\nMã đề: ${record.examCode || 'chưa rõ'}\nĐiểm: ${scoreLabel}\nPhiên: ${sessionLabel}\n\nẢnh gốc, ảnh đã chấm và kết quả của riêng phiếu này sẽ bị xóa. Các phiếu khác và danh sách học sinh vẫn được giữ nguyên.\n\nThao tác này không thể hoàn tác.`
+  );
+  if (!confirmed) return;
+
+  try {
+    // Delete the image first. If IndexedDB fails, keep the result row intact.
+    await deleteImage(recordId);
+  } catch (error) {
+    console.error('Không xóa được ảnh của phiếu:', error);
+    toast('Không xóa được ảnh trong bộ nhớ. Phiếu vẫn được giữ nguyên.');
+    return;
+  }
+
+  records = records.filter(item => item.id !== recordId);
+  if (currentEditId === recordId) closeEdit();
+  const wasLastScan = lastScanRecordId === recordId;
+  if (wasLastScan) {
+    lastScanRecordId = null;
+    const oldPreview = $('lastScanCard')?.querySelector('img');
+    if (oldPreview?.dataset.objectUrl) URL.revokeObjectURL(oldPreview.dataset.objectUrl);
+    $('lastScanCard').className = 'last-scan empty-state';
+    $('lastScanCard').innerHTML = '<div class="empty-icon">▧</div><b>Chưa có phiếu</b><span>Ảnh và kết quả sẽ xuất hiện tại đây.</span>';
+  }
+  saveState();
+  updateResultsUI();
+  renderSessionSelect();
+  if (wasLastScan) await restoreLastScan();
+  toast(`Đã xóa ${identityLabel} cùng ảnh gốc và ảnh đã chấm.`);
+}
+
 async function clearResults() {
   const sessionId = getSelectedResultSessionId();
   const selection = getSelectedResultGroup();
@@ -3746,6 +3812,7 @@ function wireEvents() {
   $('clearRosterBtn').addEventListener('click', clearRoster);
   $('downloadRosterTemplateBtn').addEventListener('click', downloadRosterTemplate);
   $('saveKeyBtn').addEventListener('click', () => closeManualAnswerModal(true));
+  initializeNextScanDelayControl();
   $('startCameraBtn').addEventListener('click', startCamera);
   $('stopCameraBtn').addEventListener('click', stopCamera);
   $('captureBtn').addEventListener('click', () => captureAndScan(false));
