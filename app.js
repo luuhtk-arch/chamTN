@@ -2602,6 +2602,10 @@ async function startCamera() {
   try {
     initWorker();
     const cameraVideo = $('cameraVideo');
+    const cameraStage = $('cameraStage');
+    // Keep the preview area out of the layout until the user actually opens
+    // the camera. Reveal it only after getUserMedia has returned a live stream.
+    // This avoids a large empty black panel on the pre-camera screen.
     // Prefer a higher native capture resolution while keeping every constraint
     // optional. Devices that cannot provide it may return their best available
     // mode; never upscale a low-resolution stream in software.
@@ -2615,6 +2619,7 @@ async function startCamera() {
     });
     cameraVideo.srcObject = cameraStream;
     cameraVideo.playsInline = true;
+    if (cameraStage) cameraStage.hidden = false;
     await cameraVideo.play();
     if (!cameraVideo.videoWidth || !cameraVideo.videoHeight) {
       await new Promise(resolve => cameraVideo.addEventListener('loadedmetadata', resolve, { once: true }));
@@ -2639,6 +2644,17 @@ async function startCamera() {
     toast('Camera đã mở. Hình ảnh giữ nguyên theo nguồn thiết bị.');
   } catch (err) {
     console.error(err);
+    // A failed camera start must not leave a blank preview panel or a live
+    // media track behind on Android browsers.
+    try { if (cameraStream) cameraStream.getTracks().forEach(track => track.stop()); } catch (_) {}
+    cameraStream = null;
+    $('cameraStage').hidden = true;
+    document.body.classList.remove('camera-live');
+    $('cameraVideo').pause();
+    $('cameraVideo').srcObject = null;
+    $('startCameraBtn').disabled = false;
+    $('stopCameraBtn').disabled = true;
+    $('captureBtn').disabled = true;
     toast('Không mở được camera. Hãy cấp quyền camera hoặc dùng HTTPS.');
   }
 }
@@ -2704,6 +2720,7 @@ function stopCamera() {
   cameraCandidates = []; selectedCameraCandidateCenter = null; latestCameraCandidate = null;
   $('sheetCandidateOverlay')?.classList.remove('visible');
   if ($('sheetCandidateOverlay')) $('sheetCandidateOverlay').innerHTML = '';
+  $('cameraStage').hidden = true;
   resetHTKStability();
   cameraPostScanReadyAt = 0; autoCaptureBlockedUntil = 0;
   hideCameraResultBanner();

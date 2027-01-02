@@ -316,3 +316,118 @@ body:not(.camera-live) [hidden]{display:none!important}
   body:not(.camera-live) .answer-entry-actions>.button,body:not(.camera-live) .answer-entry-actions>.file-button{font-size:9px!important}
 }
 /* Camera-live presentation continues to use the original styles.css rules. */
+
+/* V.1.1.066 – camera stage is only present after a camera stream opens. */
+#cameraStage[hidden]{display:none!important;visibility:hidden!important;}
+
+/* Android-safe camera metadata: use a simple flex row instead of the nested
+   grid layout that could collapse the room/class cell on some WebViews. */
+body.camera-live .scan-session-context{
+  display:flex!important;
+  flex-direction:row!important;
+  flex-wrap:nowrap!important;
+  align-items:stretch!important;
+  justify-content:space-between!important;
+  gap:10px!important;
+  width:auto!important;
+  height:auto!important;
+  min-height:48px!important;
+  max-height:none!important;
+  overflow:visible!important;
+}
+body.camera-live .scan-session-context>.scan-session-item:first-child,
+body.camera-live .scan-session-context>#scanLiveGroupContext{
+  display:flex!important;
+  flex:1 1 0!important;
+  flex-direction:column!important;
+  align-items:flex-start!important;
+  justify-content:center!important;
+  gap:3px!important;
+  min-width:0!important;
+  max-width:none!important;
+  width:auto!important;
+  overflow:visible!important;
+  white-space:normal!important;
+}
+body.camera-live .scan-session-context>.scan-session-divider:not(.scan-session-group-divider){
+  display:block!important;
+  flex:0 0 1px!important;
+  width:1px!important;
+  min-width:1px!important;
+  height:auto!important;
+  min-height:30px!important;
+  align-self:center!important;
+  background:rgba(255,255,255,.38)!important;
+}
+body.camera-live .scan-session-context .scan-session-subject,
+body.camera-live .scan-session-context .scan-session-group-divider{
+  display:none!important;
+}
+body.camera-live #scanLiveGroupContext{
+  visibility:visible!important;
+  opacity:1!important;
+  pointer-events:auto!important;
+  z-index:2!important;
+}
+body.camera-live #scanLiveGroupContext .scan-session-label,
+body.camera-live .scan-session-context>.scan-session-item:first-child .scan-session-label{
+  display:block!important;
+  width:auto!important;
+  max-width:100%!important;
+  margin:0!important;
+  color:rgba(255,255,255,.76)!important;
+  font-size:9px!important;
+  line-height:1.15!important;
+  letter-spacing:.06em!important;
+  white-space:nowrap!important;
+}
+body.camera-live #scanGroupDisplayValue{
+  display:block!important;
+  width:100%!important;
+  max-width:100%!important;
+  min-width:0!important;
+  margin:0!important;
+  color:#fff!important;
+  font-size:14px!important;
+  font-weight:850!important;
+  line-height:1.25!important;
+  text-align:left!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+  visibility:visible!important;
+}
+
+@media(max-width:700px){
+  body.camera-live .scan-session-context{
+    position:absolute!important;
+    z-index:10001!important;
+    top:54px!important;
+    top:calc(54px + env(safe-area-inset-top,0px))!important;
+    left:10px!important;
+    right:10px!important;
+    min-height:52px!important;
+    height:auto!important;
+    max-height:none!important;
+    margin:0!important;
+    padding:7px 10px!important;
+    border:1px solid rgba(255,255,255,.28)!important;
+    border-radius:10px!important;
+    background:rgba(8,18,28,.88)!important;
+    box-shadow:0 3px 14px rgba(0,0,0,.24)!important;
+    -webkit-backdrop-filter:blur(5px);
+    backdrop-filter:blur(5px);
+    overflow:visible!important;
+  }
+  body.camera-live .scan-session-context>.scan-session-item:first-child,
+  body.camera-live .scan-session-context>#scanLiveGroupContext{
+    flex:1 1 0!important;
+    min-width:0!important;
+    padding:1px 0!important;
+  }
+  body.camera-live #scanGroupDisplayValue{font-size:13px!important;}
+  body.camera-live .camera-stage{
+    top:116px!important;
+    top:calc(116px + env(safe-area-inset-top,0px))!important;
+  }
+}
